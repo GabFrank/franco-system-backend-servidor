@@ -143,6 +143,34 @@ public class UsuarioEmbeddingCacheService {
         return entries.size();
     }
 
+    /**
+     * Vectores de la galería de un usuario activo, para comparar 1:1 en el servidor. Si no está en el caché
+     * (o lo está refrescando) se lee de la base. Vacío = sin galería o usuario inactivo.
+     */
+    public List<double[]> vectoresDeUsuarioActivo(Long usuarioId) {
+        if (usuarioId == null) {
+            return Collections.emptyList();
+        }
+        for (CachedEntry entry : entries) {
+            if (entry.usuarioId.equals(usuarioId)) {
+                return entry.vectores;
+            }
+        }
+        return vectoresDesdeBase(usuarioId);
+    }
+
+    /** Igual que {@link #vectoresDeUsuarioActivo} pero siempre desde la base: no depende del momento del caché. */
+    public List<double[]> vectoresDesdeBase(Long usuarioId) {
+        if (usuarioId == null) {
+            return Collections.emptyList();
+        }
+        return usuarioRepository.findById(usuarioId)
+                .filter(u -> Boolean.TRUE.equals(u.getActivo()))
+                .flatMap(this::parseEntry)
+                .map(e -> e.vectores)
+                .orElse(Collections.emptyList());
+    }
+
     private java.util.Optional<CachedEntry> parseEntry(Usuario usuario) {
         if (usuario == null || usuario.getPersona() == null) {
             return java.util.Optional.empty();

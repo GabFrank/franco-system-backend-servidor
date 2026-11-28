@@ -18,6 +18,30 @@ type UsuarioSimilitud {
     margen: Float
 }
 
+"""Un frame de la camara: el vector del rostro y el puntaje de deteccion."""
+input FrameFacialInput {
+    embedding: [Float!]!
+    score: Float!
+}
+
+"""Verificacion 1:1 contra la galeria de un usuario, hecha en el servidor. No incluye la galeria."""
+type VerificacionRostro {
+    tieneRegistro: Boolean
+    aprobado: Boolean
+    """La del promedio de los frames validos; si no hubo suficientes, la del mejor frame. Dos decimales."""
+    similitud: Float
+    framesValidos: Int
+    """El rostro se parece mas a otro usuario enrolado que al elegido."""
+    otraPersona: Boolean
+    """No se pudo comparar contra los demas enrolados: no se aprueba, se reintenta."""
+    sinRespuesta: Boolean
+    """La similitud de cada frame recibido, en el mismo orden. Dos decimales."""
+    similitudesFrames: [Float]
+    """Promedio de los frames validos y su puntaje, para incorporarlo a la galeria despues de marcar."""
+    embedding: [Float]
+    score: Float
+}
+
 enum ResultadoIncorporacionEmbedding {
     OK
     RECHAZADO_SCORE
@@ -52,6 +76,10 @@ extend type Query {
     isUserFaceAuth(id:ID!):Int
     usuariosActivos:[Usuario]
     usuarioPorEmbedding(embedding: [Float], excludeIds: [Int]): UsuarioSimilitud
+    # Queries propias (no campos de Usuario): un desktop nuevo detecta si el central las conoce sin
+    # que se le rechace una query compartida.
+    verificarRostro(usuarioId: ID!, frames: [FrameFacialInput!]!): VerificacionRostro
+    tieneRegistroFacial(usuarioId: ID!): Boolean
     usuarioSearchPaginated(texto: String, page: Int, size: Int): UsuarioPage
     # Usuarios con al menos uno de los roles. Query aparte (no un argumento mas en
     # usuarioSearchPaginated) para que un desktop nuevo no rompa contra un central viejo.

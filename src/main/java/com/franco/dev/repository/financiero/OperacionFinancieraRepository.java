@@ -14,6 +14,16 @@ import java.util.Optional;
 public interface OperacionFinancieraRepository extends JpaRepository<OperacionFinanciera, Long> {
     Page<OperacionFinanciera> findAllByOrderByCreadoEnDescIdDesc(Pageable pageable);
 
+    /**
+     * Las que tocan alguna de esas cajas, más las solo bancarias (sin caja en ninguna punta). Siempre por
+     * {@code .id}: navegar a otro atributo de la caja mete un inner join y se perderían las bancarias.
+     */
+    @Query("select o from OperacionFinanciera o where o.cajaMayorOrigen.id in :cajaIds "
+            + "or o.cajaMayorDestino.id in :cajaIds "
+            + "or (o.cajaMayorOrigen.id is null and o.cajaMayorDestino.id is null) "
+            + "order by o.creadoEn desc, o.id desc")
+    Page<OperacionFinanciera> findVisibles(@Param("cajaIds") java.util.List<Long> cajaIds, Pageable pageable);
+
     /** Toma la operacion con lock pesimista: serializa dos anulaciones simultaneas de la misma. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from OperacionFinanciera o where o.id = :id")

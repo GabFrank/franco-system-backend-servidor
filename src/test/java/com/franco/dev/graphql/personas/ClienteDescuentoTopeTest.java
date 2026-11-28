@@ -16,7 +16,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.math.BigDecimal;
 import java.util.Optional;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import graphql.GraphQLException;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -58,5 +59,62 @@ class ClienteDescuentoTopeTest {
         ArgumentCaptor<Cliente> guardado = ArgumentCaptor.forClass(Cliente.class);
         verify(service).save(guardado.capture());
         assertEquals(0, new BigDecimal("25.00").compareTo(guardado.getValue().getDescuentoTopePorcentaje()));
+    }
+
+    private Cliente clienteConTope(String tope) {
+        Cliente c = new Cliente();
+        c.setId(9L);
+        c.setPersona(persona);
+        if (tope != null) c.setDescuentoTopePorcentaje(new BigDecimal(tope));
+        when(service.findById(9L)).thenReturn(Optional.of(c));
+        return c;
+    }
+
+    @Test
+    void sinTesoreriaGestionarNoGuarda() {
+        clienteConTope("25.00");
+        ReflectionTestUtils.setField(resolver, "seg", new TesoreriaSecurityFalso(9L, "VER PERSONAS"));
+        assertThrows(GraphQLException.class, () -> resolver.saveClienteDescuentoTope(9L, new BigDecimal("10")));
+        verify(service, never()).save(any());
+    }
+
+    @Test
+    void porcentajeFueraDeRangoSeRechaza() {
+        clienteConTope(null);
+        ReflectionTestUtils.setField(resolver, "seg", new TesoreriaSecurityFalso(9L, "TESORERIA GESTIONAR"));
+        for (String v : new String[]{"0", "-1", "100.01", "0.004"}) {
+            GraphQLException ex = assertThrows(GraphQLException.class,
+                    () -> resolver.saveClienteDescuentoTope(9L, new BigDecimal(v)), v);
+            assertEquals("El tope de descuento del cliente tiene que ser mayor a 0 y hasta 100. "
+                    + "Vacío = usa el tope general.", ex.getMessage());
+        }
+        verify(service, never()).save(any());
+    }
+
+    @Test
+    void guardaRedondeadoAEscala2() {
+        clienteConTope(null);
+        ReflectionTestUtils.setField(resolver, "seg", new TesoreriaSecurityFalso(9L, "TESORERIA GESTIONAR"));
+        Cliente r = resolver.saveClienteDescuentoTope(9L, new BigDecimal("33.333"));
+        assertEquals(new BigDecimal("33.33"), r.getDescuentoTopePorcentaje());
+    }
+
+    @Test
+    void nullQuitaElTope() {
+        clienteConTope("25.00");
+        ReflectionTestUtils.setField(resolver, "seg", new TesoreriaSecurityFalso(9L, "TESORERIA GESTIONAR"));
+        resolver.saveClienteDescuentoTope(9L, null);
+        ArgumentCaptor<Cliente> g = ArgumentCaptor.forClass(Cliente.class);
+        verify(service).save(g.capture());
+        assertNull(g.getValue().getDescuentoTopePorcentaje());
+    }
+
+    @Test
+    void clienteInexistente() {
+        ReflectionTestUtils.setField(resolver, "seg", new TesoreriaSecurityFalso(9L, "TESORERIA GESTIONAR"));
+        when(service.findById(99L)).thenReturn(Optional.empty());
+        GraphQLException ex = assertThrows(GraphQLException.class,
+                () -> resolver.saveClienteDescuentoTope(99L, new BigDecimal("10")));
+        assertEquals("No existe el cliente 99", ex.getMessage());
     }
 }

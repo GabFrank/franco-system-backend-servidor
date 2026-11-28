@@ -97,6 +97,8 @@ extend type Query {
 extend type Mutation {
     saveCliente(cliente:ClienteInput!):Cliente!
     deleteCliente(id:ID!):Boolean!
+    "Tope de descuento propio del cliente (%). porcentaje null = quita el tope y usa el general."
+    saveClienteDescuentoTope(clienteId:ID!, porcentaje:Float):Cliente!
 }
 
 enum TipoCliente {

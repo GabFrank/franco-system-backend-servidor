@@ -16,6 +16,7 @@ import com.franco.dev.service.personas.ClienteService;
 import com.franco.dev.service.personas.FuncionarioService;
 import com.franco.dev.service.personas.PersonaService;
 import com.franco.dev.service.personas.UsuarioService;
+import graphql.GraphQLException;
 import graphql.kickstart.tools.GraphQLMutationResolver;
 import graphql.kickstart.tools.GraphQLQueryResolver;
 import org.modelmapper.ModelMapper;
@@ -25,6 +26,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -100,6 +103,23 @@ public class ClienteGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
 
     /** Los roles con los que el desktop abre Clientes (VER USUARIOS) y Personas (VER PERSONAS). */
     static final String[] ROLES_CLIENTES = {"VER USUARIOS", "VER PERSONAS"};
+
+    /** Fija (o quita, con null) el tope de descuento propio del cliente. Exige TESORERIA GESTIONAR. */
+    public Cliente saveClienteDescuentoTope(Long clienteId, BigDecimal porcentaje) {
+        seg.requireGestionar();
+        BigDecimal pct = null;
+        if (porcentaje != null) {
+            pct = porcentaje.setScale(2, RoundingMode.HALF_UP);
+            if (pct.signum() <= 0 || pct.compareTo(new BigDecimal("100")) > 0) {
+                throw new GraphQLException("El tope de descuento del cliente tiene que ser mayor a 0 y hasta 100. "
+                        + "Vacío = usa el tope general.");
+            }
+        }
+        Cliente cliente = service.findById(clienteId)
+                .orElseThrow(() -> new GraphQLException("No existe el cliente " + clienteId));
+        cliente.setDescuentoTopePorcentaje(pct);
+        return service.save(cliente);
+    }
 
     public Cliente saveCliente(ClienteInput input) {
         seg.requireAnyRole(ROLES_CLIENTES);

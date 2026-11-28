@@ -21,26 +21,38 @@ import java.util.concurrent.ConcurrentHashMap;
 public class LimiteIntentosVerificacionFacial {
 
     static final int MAX_RECHAZOS = 60;
+    /** La búsqueda 1:N cuenta todas las consultas (la cámara consulta seguido mientras hay una cara). */
+    static final int MAX_BUSQUEDAS = 300;
     static final long VENTANA_MS = 10 * 60 * 1000L;
     /** Por encima de esta cantidad de claves se purgan las vencidas. */
     static final int MAX_CLAVES = 5000;
     static final String MENSAJE = "Demasiados intentos de verificación para esta persona. Espere unos minutos e intente de nuevo.";
+    static final String MENSAJE_GENERAL = "Demasiados intentos de verificación facial. Espere unos minutos e intente de nuevo.";
+    /** Cada consulta lleva su propia cuenta. */
+    public static final String VERIFICAR = "verificar";
+    public static final String BUSCAR = "buscar";
+    public static final String INCORPORAR = "incorporar";
 
     private final Map<String, Deque<Long>> rechazos = new ConcurrentHashMap<>();
     private Clock clock = Clock.systemUTC();
 
     /** Cuenta el intento, o lanza si la sesión agotó los de esa persona. */
     public void exigirDisponible(Long usuarioId) {
+        exigirDisponible(VERIFICAR, usuarioId);
+    }
+
+    /** Como {@link #exigirDisponible(Long)} para otra consulta; {@code usuarioId} null = sin persona elegida. */
+    public void exigirDisponible(String ambito, Long usuarioId) {
         long ahora = clock.millis();
         if (rechazos.size() > MAX_CLAVES) purgar(ahora);
-        String clave = clave(usuarioId);
+        String clave = clave(ambito, usuarioId);
         while (true) {
             Deque<Long> d = rechazos.computeIfAbsent(clave, k -> new ArrayDeque<>());
             synchronized (d) {
                 // La purga pudo sacarla del mapa entre el computeIfAbsent y el lock: se vuelve a tomar.
                 if (rechazos.get(clave) != d) continue;
                 vencer(d, ahora);
-                if (d.size() >= MAX_RECHAZOS) throw new GraphQLException(MENSAJE);
+                if (d.size() >= (BUSCAR.equals(ambito) ? MAX_BUSQUEDAS : MAX_RECHAZOS)) throw new GraphQLException(VERIFICAR.equals(ambito) ? MENSAJE : MENSAJE_GENERAL);
                 d.addLast(ahora);
                 return;
             }
@@ -49,13 +61,16 @@ public class LimiteIntentosVerificacionFacial {
 
     /** Aprobado: borra la cuenta. Sin registro facial: devuelve el lugar del intento. */
     public void registrar(Long usuarioId, VerificacionRostroResult r) {
-        String clave = clave(usuarioId);
         if (Boolean.TRUE.equals(r.getAprobado())) {
-            rechazos.remove(clave);
+            rechazos.remove(clave(VERIFICAR, usuarioId));
             return;
         }
-        if (Boolean.TRUE.equals(r.getTieneRegistro())) return;
-        Deque<Long> d = rechazos.get(clave);
+        if (!Boolean.TRUE.equals(r.getTieneRegistro())) devolver(VERIFICAR, usuarioId);
+    }
+
+    /** El intento no cuenta: devuelve su lugar. */
+    public void devolver(String ambito, Long usuarioId) {
+        Deque<Long> d = rechazos.get(clave(ambito, usuarioId));
         if (d == null) return;
         synchronized (d) {
             d.pollLast();
@@ -75,10 +90,10 @@ public class LimiteIntentosVerificacionFacial {
         while (!d.isEmpty() && ahora - d.peekFirst() >= VENTANA_MS) d.pollFirst();
     }
 
-    private static String clave(Long usuarioId) {
+    private static String clave(String ambito, Long usuarioId) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         String sesion = auth != null && auth.getName() != null ? auth.getName().trim().toUpperCase() : "";
-        return sesion + "|" + usuarioId;
+        return ambito + "|" + sesion + "|" + usuarioId;
     }
 
     void setClock(Clock clock) {

@@ -122,6 +122,25 @@ class LimiteIntentosVerificacionFacialTest {
         assertDoesNotThrow(() -> limite.exigirDisponible(0L));
     }
 
+    @Test
+    void cadaConsultaTieneSuCuenta() {
+        rechazar(7L, MAX_RECHAZOS);
+        assertDoesNotThrow(() -> limite.exigirDisponible(LimiteIntentosVerificacionFacial.INCORPORAR, 7L));
+        for (int i = 0; i < LimiteIntentosVerificacionFacial.MAX_BUSQUEDAS; i++) limite.exigirDisponible(LimiteIntentosVerificacionFacial.BUSCAR, null);
+        GraphQLException e = assertThrows(GraphQLException.class,
+                () -> limite.exigirDisponible(LimiteIntentosVerificacionFacial.BUSCAR, null));
+        assertEquals(LimiteIntentosVerificacionFacial.MENSAJE_GENERAL, e.getMessage());
+    }
+
+    @Test
+    void devolverNoCuenta() {
+        for (int i = 0; i < MAX_RECHAZOS * 3; i++) {
+            limite.exigirDisponible(LimiteIntentosVerificacionFacial.BUSCAR, null);
+            limite.devolver(LimiteIntentosVerificacionFacial.BUSCAR, null);
+        }
+        assertDoesNotThrow(() -> limite.exigirDisponible(LimiteIntentosVerificacionFacial.BUSCAR, null));
+    }
+
     private void rechazar(Long id, int veces) {
         for (int i = 0; i < veces; i++) {
             limite.exigirDisponible(id);

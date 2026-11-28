@@ -4,10 +4,12 @@ import com.franco.dev.config.multitenant.MultiTenantService;
 import com.franco.dev.domain.personas.Role;
 import com.franco.dev.domain.personas.Usuario;
 import com.franco.dev.domain.personas.UsuarioRole;
+import com.franco.dev.domain.personas.enums.ResultadoIncorporacionEmbedding;
 import com.franco.dev.domain.productos.Producto;
 import com.franco.dev.graphql.personas.input.FrameFacialInput;
 import com.franco.dev.graphql.personas.input.UsuarioInput;
 import com.franco.dev.service.financiero.TesoreriaSecurityService;
+import com.franco.dev.service.personas.LimiteIntentosVerificacionFacial;
 import com.franco.dev.service.personas.PersonaService;
 import com.franco.dev.service.personas.RoleService;
 import com.franco.dev.service.personas.UsuarioRoleService;
@@ -65,7 +67,7 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     private com.franco.dev.service.personas.VerificacionFacialService verificacionFacialService;
 
     @Autowired
-    private com.franco.dev.service.personas.LimiteIntentosVerificacionFacial limiteVerificacion;
+    private LimiteIntentosVerificacionFacial limiteVerificacion;
 
     public Optional<Usuario> usuario(Long id) {
         return service.findById(id);
@@ -216,12 +218,27 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
         return service.findAllActivos();
     }
 
+    /** Cuentan todas las búsquedas; las similitudes van con dos decimales, como en `verificarRostro`. */
     public UsuarioSimilitudResult usuarioPorEmbedding(List<Double> embedding, List<Integer> excludeIds) {
-        return service.findUsuarioByEmbedding(embedding, excludeIds);
+        limiteVerificacion.exigirDisponible(LimiteIntentosVerificacionFacial.BUSCAR, null);
+        UsuarioSimilitudResult r = service.findUsuarioByEmbedding(embedding, excludeIds);
+        if (r == null) return null;
+        return new UsuarioSimilitudResult(r.getUsuario(), dosDecimales(r.getSimilitud()),
+                dosDecimales(r.getSimilitudSegundo()), dosDecimales(r.getMargen()));
     }
 
+    private static Double dosDecimales(Double v) {
+        return v == null ? null : Math.round(v * 100.0) / 100.0;
+    }
+
+    /** Cuentan las capturas que no se incorporan. */
     public IncorporarEmbeddingMarcacionResult incorporarEmbeddingMarcacion(Long usuarioId, List<Double> embedding, Double score) {
-        return service.incorporarEmbeddingMarcacion(usuarioId, embedding, score);
+        limiteVerificacion.exigirDisponible(LimiteIntentosVerificacionFacial.INCORPORAR, usuarioId);
+        IncorporarEmbeddingMarcacionResult r = service.incorporarEmbeddingMarcacion(usuarioId, embedding, score);
+        if (r != null && r.getResultado() == ResultadoIncorporacionEmbedding.OK) {
+            limiteVerificacion.devolver(LimiteIntentosVerificacionFacial.INCORPORAR, usuarioId);
+        }
+        return r;
     }
 
     /** Verifica frames de la cámara contra la galería del usuario en el servidor (marcar horario). */

@@ -41,8 +41,14 @@ public class OperacionFinancieraService {
     private final TesoreriaSecurityService seguridad;
     private final com.franco.dev.repository.financiero.CajaVirtualConfiguracionRepository cajaConfiguracionRepository;
 
-    public Page<OperacionFinanciera> findAll(Pageable pageable) {
-        return repository.findAllByOrderByCreadoEnDescIdDesc(pageable);
+    /**
+     * {@code visibles} = las cajas que el usuario puede ver (como {@code CajaVirtualService.findAll}): null = todas
+     * (superusuario o proceso de sistema). Las solo bancarias entran siempre: las cuentas no tienen acceso por caja.
+     */
+    public Page<OperacionFinanciera> findAll(java.util.List<Long> visibles, Pageable pageable) {
+        if (visibles == null) return repository.findAllByOrderByCreadoEnDescIdDesc(pageable);
+        // «in ()» no es válido en JPQL: sin cajas visibles se pasa un id que no existe y quedan solo las bancarias.
+        return repository.findVisibles(visibles.isEmpty() ? java.util.Collections.singletonList(-1L) : visibles, pageable);
     }
 
     private void req(boolean cond, String msg) { if (!cond) throw new GraphQLException(msg); }

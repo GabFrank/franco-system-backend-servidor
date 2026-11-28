@@ -58,12 +58,30 @@ public class OperacionFinancieraGraphQL implements GraphQLQueryResolver, GraphQL
 
     public Page<OperacionFinanciera> operacionesFinancieras(int page, int size) {
         seg.requireVer();
-        return service.findAll(PageRequest.of(page, size));
+        return service.findAll(seg.cajasVisiblesIds(), PageRequest.of(page, size));
     }
 
     public OperacionFinanciera operacionFinanciera(Long id) {
         seg.requireVer();
-        return service.porId(id);
+        OperacionFinanciera op = service.porId(id);
+        if (op != null) exigirLecturaDeAlgunaCaja(op);
+        return op;
+    }
+
+    /**
+     * Como el resto de la caja mayor: el rol habilita, el acceso a la caja delimita. Alcanza con leer una de sus
+     * cajas (una transferencia la ve quien lee la que envía o la que recibe). Una operación solo bancaria sigue
+     * con el rol, como los movimientos de banco: las cuentas no tienen acceso por usuario.
+     */
+    private void exigirLecturaDeAlgunaCaja(OperacionFinanciera op) {
+        java.util.List<Long> cajas = new java.util.ArrayList<>();
+        // Solo el id: no inicializa el proxy LAZY.
+        if (op.getCajaMayorOrigen() != null) cajas.add(op.getCajaMayorOrigen().getId());
+        if (op.getCajaMayorDestino() != null) cajas.add(op.getCajaMayorDestino().getId());
+        if (cajas.isEmpty() || seg.esProcesoDeSistema()) return;
+        if (cajas.stream().noneMatch(seg::puedeLeerCaja)) {
+            throw new graphql.GraphQLException("No tenes acceso a esta caja. Pediselo a su responsable.");
+        }
     }
 
     /** Movimientos de una cuenta, con los mismos filtros opcionales que la caja mayor (sin moneda: la cuenta tiene una). */

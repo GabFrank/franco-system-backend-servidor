@@ -70,8 +70,7 @@ public class OperacionFinancieraGraphQL implements GraphQLQueryResolver, GraphQL
 
     /**
      * Como el resto de la caja mayor: el rol habilita, el acceso a la caja delimita. Alcanza con leer una de sus
-     * cajas (una transferencia la ve quien lee la que envía o la que recibe). Una operación solo bancaria sigue
-     * con el rol, como los movimientos de banco: las cuentas no tienen acceso por usuario.
+     * cajas (una transferencia la ve quien lee la que envía o la que recibe).
      */
     private void exigirLecturaDeAlgunaCaja(OperacionFinanciera op) {
         java.util.List<Long> cajas = new java.util.ArrayList<>();

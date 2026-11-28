@@ -43,7 +43,7 @@ public class OperacionFinancieraService {
 
     /**
      * {@code visibles} = las cajas que el usuario puede ver (como {@code CajaVirtualService.findAll}): null = todas
-     * (superusuario o proceso de sistema). Las solo bancarias entran siempre: las cuentas no tienen acceso por caja.
+     * (superusuario o proceso de sistema). Las que no tocan ninguna caja mayor no dependen de esa lista.
      */
     public Page<OperacionFinanciera> findAll(java.util.List<Long> visibles, Pageable pageable) {
         if (visibles == null) return repository.findAllByOrderByCreadoEnDescIdDesc(pageable);

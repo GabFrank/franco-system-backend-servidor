@@ -64,6 +64,9 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     @Autowired
     private com.franco.dev.service.personas.VerificacionFacialService verificacionFacialService;
 
+    @Autowired
+    private com.franco.dev.service.personas.LimiteIntentosVerificacionFacial limiteVerificacion;
+
     public Optional<Usuario> usuario(Long id) {
         return service.findById(id);
     }
@@ -223,7 +226,10 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
 
     /** Verifica frames de la cámara contra la galería del usuario en el servidor (marcar horario). */
     public VerificacionRostroResult verificarRostro(Long usuarioId, List<FrameFacialInput> frames) {
-        return verificacionFacialService.verificar(usuarioId, frames);
+        limiteVerificacion.exigirDisponible(usuarioId);
+        VerificacionRostroResult r = verificacionFacialService.verificar(usuarioId, frames);
+        limiteVerificacion.registrar(usuarioId, r);
+        return r;
     }
 
     /** Sí/no, sin datos. */

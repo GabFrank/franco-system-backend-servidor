@@ -33,6 +33,13 @@ public class PersonaGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
             com.franco.dev.service.operaciones.compras.ComprasSecurityService.ROLES_COMPRAS.stream())
             .toArray(String[]::new);
 
+    /** Buscar persona: las pantallas de alta de personas y, además, nominar o emitir una factura legal. */
+    static final String[] ROLES_BUSCAR_PERSONA = java.util.stream.Stream.concat(java.util.Arrays.stream(ROLES_PERSONAS),
+            java.util.stream.Stream.of(com.franco.dev.service.financiero.FacturacionSecurityService.VER,
+                    com.franco.dev.service.financiero.FacturacionSecurityService.EMITIR)).toArray(String[]::new);
+    static final String VER_PERSONAS = "VER PERSONAS";
+    static final String EDITAR_PERSONAS = "EDITAR PERSONAS";
+
     @Autowired
     private com.franco.dev.service.financiero.TesoreriaSecurityService seg;
 
@@ -60,6 +67,7 @@ public class PersonaGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     }
 
     public List<Persona> personaSearch(String texto) {
+        seg.requireAnyRole(ROLES_BUSCAR_PERSONA);
         return service.findByAll(texto);
     }
 
@@ -72,6 +80,7 @@ public class PersonaGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     }
 
     public List<Persona> personas(int page, int size) {
+        seg.requireAnyRole(VER_PERSONAS, EDITAR_PERSONAS);
         Pageable pageable = PageRequest.of(page, size);
         return service.findAll(pageable);
     }
@@ -143,6 +152,7 @@ public class PersonaGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     }
 
     public Long countPersona() {
+        seg.requireAnyRole(VER_PERSONAS, EDITAR_PERSONAS);
         return service.count();
     }
 

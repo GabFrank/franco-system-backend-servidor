@@ -73,7 +73,7 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     }
 
     public List<Usuario> usuarios(int page, int size) {
-        seg.requireAnyRole(PersonaGraphQL.ROLES_PERSONAS);
+        seg.requireAnyRole(VER_USUARIOS, EDITAR_USUARIOS);
         Pageable pageable = PageRequest.of(page, size);
         return service.findAll(pageable);
     }
@@ -159,7 +159,7 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     }
 
     public Long countUsuario() {
-        seg.requireAnyRole(PersonaGraphQL.ROLES_PERSONAS);
+        seg.requireAnyRole(VER_USUARIOS, EDITAR_USUARIOS);
         return service.count();
     }
 
@@ -192,7 +192,7 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     }
 
     public Integer isUserFaceAuth(Long id) {
-        seg.requireAnyRole(PersonaGraphQL.ROLES_PERSONAS);
+        seg.requireAnyRole(VER_USUARIOS, EDITAR_USUARIOS);
         return service.isUserFaceAuth(id);
     }
 

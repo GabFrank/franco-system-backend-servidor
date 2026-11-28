@@ -84,8 +84,16 @@ class ConsultasPersonasUsuariosRolTest {
     }
 
     @Test
-    void laPantallaDeUsuariosPasaTodas() {
-        pasa("VER USUARIOS", consultas().keySet().toArray(new String[0]));
+    void laPantallaDeUsuariosVeUsuariosPeroNoElListadoDePersonas() {
+        pasa("VER USUARIOS", "usuarios", "countUsuario", "isUserFaceAuth", "usuarioSearchPaginated",
+                "usuarioSearchPaginatedPorRoles", "usuarioSearchPaginatedConFiltros", "personaSearch");
+        rechaza("VER USUARIOS", "personas", "countPersona");
+    }
+
+    @Test
+    void laPantallaDePersonasVePersonasPeroNoUsuarios() {
+        pasa("VER PERSONAS", "personas", "countPersona", "personaSearch");
+        rechaza("VER PERSONAS", "usuarios", "countUsuario", "isUserFaceAuth", "usuarioSearchPaginated");
     }
 
     @Test
@@ -101,7 +109,14 @@ class ConsultasPersonasUsuariosRolTest {
         // add-cuenta-bancaria (tesorería) y facturas legales en el central (ANALISIS DE CAJA): dependen de ROLES_COMPRAS.
         pasa("TESORERIA VER", "personaSearch");
         pasa("ANALISIS DE CAJA", "personaSearch");
-        pasa("RRHH VER", "personaSearch", "personas", "countPersona", "usuarios", "countUsuario");
+        pasa("RRHH VER", "personaSearch");
+        // Nominar una factura legal (FACTURACION EMITIR) y el listado de facturas (FACTURACION VER).
+        pasa("FACTURACION EMITIR", "personaSearch");
+        pasa("FACTURACION VER", "personaSearch");
+        rechaza("FACTURACION EMITIR", "personas", "usuarios", "usuarioSearchPaginated");
+        // Los listados completos no tienen pantalla que los use: solo los roles de usuarios / personas.
+        rechaza("TESORERIA VER", "usuarios", "countUsuario", "isUserFaceAuth", "personas", "countPersona");
+        rechaza("RRHH VER", "usuarios", "personas");
         rechaza("TESORERIA CAJA", "personaSearch", "personas", "usuarios");
     }
 }

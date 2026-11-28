@@ -60,6 +60,7 @@ public class PersonaGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     }
 
     public List<Persona> personaSearch(String texto) {
+        seg.requireAnyRole(ROLES_PERSONAS);
         return service.findByAll(texto);
     }
 
@@ -72,6 +73,7 @@ public class PersonaGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     }
 
     public List<Persona> personas(int page, int size) {
+        seg.requireAnyRole(ROLES_PERSONAS);
         Pageable pageable = PageRequest.of(page, size);
         return service.findAll(pageable);
     }
@@ -143,6 +145,7 @@ public class PersonaGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     }
 
     public Long countPersona() {
+        seg.requireAnyRole(ROLES_PERSONAS);
         return service.count();
     }
 

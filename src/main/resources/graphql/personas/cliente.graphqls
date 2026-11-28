@@ -8,6 +8,7 @@ type Cliente {
     contactos: [Contacto]
     usuario: Usuario
     saldo: Float
+    descuentoTopePorcentaje: Float
     codigo: String
     sucursal: Sucursal
     tributa: Boolean

@@ -109,6 +109,8 @@ public class ClienteGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
         Cliente e = m.map(input, Cliente.class);
         // el input no trae el saldo de la cuenta corriente: sin esto cada edicion lo dejaba en null
         if (previo != null) e.setSaldoActual(previo.getSaldoActual());
+        // el input no trae el tope de descuento propio: se cambia con su mutation, no con cada edicion
+        if (previo != null) e.setDescuentoTopePorcentaje(previo.getDescuentoTopePorcentaje());
         // ClienteInput no trae creadoEn: sin esto cada edicion lo dejaba en null
         if (previo != null) e.setCreadoEn(previo.getCreadoEn());
         if (input.getActivo() == null) {

@@ -18,6 +18,10 @@ public class VerificacionRostroResult {
     private Integer framesValidos;
     /** El rostro se parece más a otro usuario enrolado que al elegido. */
     private Boolean otraPersona;
+    /** No se pudo comparar contra los demás enrolados: no se aprueba, se reintenta. */
+    private Boolean sinRespuesta;
+    /** La similitud de cada frame recibido, en el mismo orden. Dos decimales. */
+    private List<Double> similitudesFrames;
     /** Promedio de los frames válidos y su puntaje: para incorporarlo a la galería después de marcar. */
     private List<Double> embedding;
     private Double score;

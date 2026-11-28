@@ -109,6 +109,18 @@ class VerificacionFacialServiceTest {
         assertEquals(1.0, r.getSimilitud());
         for (int i = 0; i < PROMEDIO_DESKTOP.length; i++) assertEquals(PROMEDIO_DESKTOP[i], r.getEmbedding().get(i), 1e-12);
         assertEquals((0.9 + 0.7 + 0.65) / 3, r.getScore(), 1e-12);
+        assertFalse(r.getSinRespuesta());
+        // Una por frame, en el orden recibido: el cliente muestra el % y reinicia con el frame que no alcanza.
+        assertEquals(Arrays.asList(1.0, 1.0, 1.0, 0.16, 1.0), r.getSimilitudesFrames());
+    }
+
+    @Test
+    void sinRespuestaDelUnoANNoAprueba() {
+        when(cache.findBestMatch(any(), any())).thenReturn(null);
+        VerificacionRostroResult r = service.verificar(YO, framesDeReferencia());
+        assertFalse(r.getAprobado());
+        assertTrue(r.getSinRespuesta());
+        assertFalse(r.getOtraPersona());
     }
 
     @Test
@@ -119,6 +131,7 @@ class VerificacionFacialServiceTest {
         assertEquals(1, r.getFramesValidos());
         assertEquals(1.0, r.getSimilitud());
         assertNull(r.getEmbedding());
+        assertEquals(Arrays.asList(1.0, 0.16, 1.0), r.getSimilitudesFrames());
         verify(cache, never()).findBestMatch(any(), any());
     }
 

@@ -47,32 +47,36 @@ public class VerificacionFacialService {
         validar(usuarioId, frames);
         List<double[]> galeria = cache.vectoresDeUsuarioActivo(usuarioId);
         if (galeria.isEmpty()) {
-            return new VerificacionRostroResult(false, false, null, 0, false, null, null);
+            return new VerificacionRostroResult(false, false, null, 0, false, false, null, null, null);
         }
 
         List<FrameFacialInput> validos = new ArrayList<>();
+        List<Double> similitudesFrames = new ArrayList<>(frames.size());
         double mejorFrame = 0.0;
         for (FrameFacialInput frame : frames) {
             double similitud = maximaSimilitud(toArray(frame.getEmbedding()), galeria);
+            similitudesFrames.add(redondear(similitud));
             mejorFrame = Math.max(mejorFrame, similitud);
             if (frame.getScore() >= SCORE_MINIMO_FRAME && similitud >= UMBRAL_SIMILITUD_FRAME) {
                 validos.add(frame);
             }
         }
         if (validos.size() < FRAMES_MINIMOS) {
-            return new VerificacionRostroResult(true, false, redondear(mejorFrame), validos.size(), false, null, null);
+            return new VerificacionRostroResult(true, false, redondear(mejorFrame), validos.size(), false, false,
+                    similitudesFrames, null, null);
         }
 
         double[] promedio = promediarConScore(validos);
         double similitud = maximaSimilitud(promedio, galeria);
         List<Double> promedioLista = toList(promedio);
         UsuarioSimilitudResult mejor = cache.findBestMatch(promedioLista, null);
-        boolean otraPersona = mejor != null && mejor.getUsuario() != null
-                && !usuarioId.equals(mejor.getUsuario().getId());
-        boolean aprobado = similitud >= UMBRAL_SIMILITUD_FINAL && !otraPersona;
+        // Sin respuesta del 1:N (p. ej. el caché recargándose) no se aprueba: el cliente reintenta, como antes.
+        boolean sinRespuesta = mejor == null || mejor.getUsuario() == null;
+        boolean otraPersona = !sinRespuesta && !usuarioId.equals(mejor.getUsuario().getId());
+        boolean aprobado = similitud >= UMBRAL_SIMILITUD_FINAL && !sinRespuesta && !otraPersona;
         double score = validos.stream().mapToDouble(FrameFacialInput::getScore).average().orElse(0.0);
         return new VerificacionRostroResult(true, aprobado, redondear(similitud), validos.size(), otraPersona,
-                promedioLista, score);
+                sinRespuesta, similitudesFrames, promedioLista, score);
     }
 
     private static void validar(Long usuarioId, List<FrameFacialInput> frames) {

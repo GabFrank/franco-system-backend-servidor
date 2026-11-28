@@ -214,7 +214,7 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
         return verificacionFacialService.verificar(usuarioId, frames);
     }
 
-    /** Sí/no, sin datos: para elegir entre verificar y enrolar sin bajar la galería. */
+    /** Sí/no, sin datos. */
     public Boolean tieneRegistroFacial(Long usuarioId) {
         return verificacionFacialService.tieneRegistroFacial(usuarioId);
     }

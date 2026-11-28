@@ -33,6 +33,10 @@ type VerificacionRostro {
     framesValidos: Int
     """El rostro se parece mas a otro usuario enrolado que al elegido."""
     otraPersona: Boolean
+    """No se pudo comparar contra los demas enrolados: no se aprueba, se reintenta."""
+    sinRespuesta: Boolean
+    """La similitud de cada frame recibido, en el mismo orden. Dos decimales."""
+    similitudesFrames: [Float]
     """Promedio de los frames validos y su puntaje, para incorporarlo a la galeria despues de marcar."""
     embedding: [Float]
     score: Float

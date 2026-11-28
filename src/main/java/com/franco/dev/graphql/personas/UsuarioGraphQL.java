@@ -32,6 +32,12 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     static final String EDITAR_USUARIOS = "EDITAR USUARIOS";
     static final String VER_FUNCIONARIOS = "VER FUNCIONARIOS";
     static final String RRHH_GESTIONAR = "RRHH GESTIONAR";
+    static final String VER_USUARIOS = "VER USUARIOS";
+    /** El buscador de usuario: la pantalla de usuarios, gestionar accesos de una caja mayor y el solicitante de un gasto. */
+    static final String[] ROLES_BUSCADOR_USUARIO = java.util.stream.Stream.concat(
+            java.util.stream.Stream.of(VER_USUARIOS, EDITAR_USUARIOS, TesoreriaSecurityService.ANALISIS_DE_CAJA,
+                    TesoreriaSecurityService.CAJA),
+            java.util.Arrays.stream(TesoreriaSecurityService.TODOS)).toArray(String[]::new);
     /** El wizard de funcionario borra el usuario que acaba de crear si falla un paso posterior. */
     static final int MINUTOS_ROLLBACK_WIZARD = 15;
 
@@ -67,21 +73,25 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     }
 
     public List<Usuario> usuarios(int page, int size) {
+        seg.requireAnyRole(VER_USUARIOS, EDITAR_USUARIOS);
         Pageable pageable = PageRequest.of(page, size);
         return service.findAll(pageable);
     }
 
     public com.franco.dev.config.multitenant.CustomPage<Usuario> usuarioSearchPaginated(String texto, Integer page, Integer size) {
+        seg.requireAnyRole(ROLES_BUSCADOR_USUARIO);
         org.springframework.data.domain.Page<Usuario> pageResult = service.findbyIdOrPersonaPaginated(texto, page, size);
         return new com.franco.dev.config.multitenant.CustomPageImpl<>(pageResult.getContent(), pageResult.getPageable(), pageResult.getTotalElements(), null);
     }
 
     public com.franco.dev.config.multitenant.CustomPage<Usuario> usuarioSearchPaginatedPorRoles(String texto, Integer page, Integer size, List<Long> roleIds) {
+        seg.requireAnyRole(VER_USUARIOS, EDITAR_USUARIOS);
         org.springframework.data.domain.Page<Usuario> pageResult = service.findbyIdOrPersonaPaginated(texto, page, size, roleIds);
         return new com.franco.dev.config.multitenant.CustomPageImpl<>(pageResult.getContent(), pageResult.getPageable(), pageResult.getTotalElements(), null);
     }
 
     public com.franco.dev.config.multitenant.CustomPage<Usuario> usuarioSearchPaginatedConFiltros(String texto, Integer page, Integer size, List<Long> roleIds, Boolean activo) {
+        seg.requireAnyRole(VER_USUARIOS, EDITAR_USUARIOS);
         org.springframework.data.domain.Page<Usuario> pageResult = service.findbyIdOrPersonaPaginated(texto, page, size, roleIds, activo);
         return new com.franco.dev.config.multitenant.CustomPageImpl<>(pageResult.getContent(), pageResult.getPageable(), pageResult.getTotalElements(), null);
     }
@@ -154,6 +164,7 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     }
 
     public Long countUsuario() {
+        seg.requireAnyRole(VER_USUARIOS, EDITAR_USUARIOS);
         return service.count();
     }
 
@@ -186,6 +197,7 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     }
 
     public Integer isUserFaceAuth(Long id) {
+        seg.requireAnyRole(VER_USUARIOS, EDITAR_USUARIOS);
         return service.isUserFaceAuth(id);
     }
 

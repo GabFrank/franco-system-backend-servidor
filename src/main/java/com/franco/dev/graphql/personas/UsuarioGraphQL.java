@@ -5,6 +5,7 @@ import com.franco.dev.domain.personas.Role;
 import com.franco.dev.domain.personas.Usuario;
 import com.franco.dev.domain.personas.UsuarioRole;
 import com.franco.dev.domain.productos.Producto;
+import com.franco.dev.graphql.personas.input.FrameFacialInput;
 import com.franco.dev.graphql.personas.input.UsuarioInput;
 import com.franco.dev.service.financiero.TesoreriaSecurityService;
 import com.franco.dev.service.personas.PersonaService;
@@ -53,6 +54,9 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
 
     @Autowired
     private MultiTenantService multiTenantService;
+
+    @Autowired
+    private com.franco.dev.service.personas.VerificacionFacialService verificacionFacialService;
 
     public Optional<Usuario> usuario(Long id) {
         return service.findById(id);
@@ -203,5 +207,15 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
 
     public IncorporarEmbeddingMarcacionResult incorporarEmbeddingMarcacion(Long usuarioId, List<Double> embedding, Double score) {
         return service.incorporarEmbeddingMarcacion(usuarioId, embedding, score);
+    }
+
+    /** Verifica frames de la cámara contra la galería del usuario en el servidor (marcar horario). */
+    public VerificacionRostroResult verificarRostro(Long usuarioId, List<FrameFacialInput> frames) {
+        return verificacionFacialService.verificar(usuarioId, frames);
+    }
+
+    /** Sí/no, sin datos: para elegir entre verificar y enrolar sin bajar la galería. */
+    public Boolean tieneRegistroFacial(Long usuarioId) {
+        return verificacionFacialService.tieneRegistroFacial(usuarioId);
     }
 }

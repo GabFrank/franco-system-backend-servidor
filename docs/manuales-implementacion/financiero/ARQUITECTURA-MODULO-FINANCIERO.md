@@ -97,6 +97,15 @@ CAMBIO_DIVISA (egreso+ingreso caja), DEPOSITO_BANCARIO (egreso caja + entrada ba
 (salida banco + ingreso caja), TRANSFERENCIA_ENTRE_CAJAS (salida+entrada caja), TRANSFERENCIA_BANCARIA
 (banco→banco, **no toca caja**). Los que tocan dos lados lockean en orden canónico.
 
+**Quién registró y quién anuló (desk #721).** `OperacionFinanciera` expone `usuario` (quien la registró) y
+`anulacion { motivo, usuario, fecha }`. La operación solo guarda `anulado`: el resto lo resuelve
+`OperacionFinancieraFieldResolver` leyendo el primer contra-movimiento `ANULACION` de sus patas (caja; si no
+tiene patas de caja, banco). Todas las patas se anulan en la misma transacción con el mismo usuario y motivo,
+así que cualquiera sirve, y vale también para las anuladas antes del campo. El motivo se recorta del texto
+`ANULACION: <motivo> (mov #N)` que arman `TesoreriaService.revertir` y `BancoLedgerService.revertir`: si se
+cambia ese formato, el detalle muestra la descripción entera (no se rompe). El desktop pide estos campos solo en
+el detalle y, si el central no los conoce, repite la consulta sin ellos.
+
 ## 5. CPC / CPP (doble ledger)
 - **CPC** (`CobroCreditoService`): `VentaCredito`/`Cuota` como cuenta por cobrar; cobro por banco,
   parcial nativo (`monto_cobrado`/`estado_cobro`), tolerancia de redondeo, doble ledger

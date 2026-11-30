@@ -50,7 +50,10 @@ public class PersonasResumenService {
         Pageable pageable = PageRequest.of(p, s);
         if (t.isEmpty()) {
             if (p > 0) return new PageImpl<>(Collections.emptyList(), pageable, 0);
-            return personas.buscarResumen(SIN_ID, "%", SIN_DOCUMENTO, PageRequest.of(0, Math.min(s, MAXIMO_SIN_TEXTO)));
+            // Sin texto hay una sola página: el total es lo que vuelve, así el buscador no ofrece «siguiente».
+            Pageable primera = PageRequest.of(0, Math.min(s, MAXIMO_SIN_TEXTO));
+            List<Persona> contenido = personas.buscarResumen(SIN_ID, "%", SIN_DOCUMENTO, primera).getContent();
+            return new PageImpl<>(contenido, primera, contenido.size());
         }
         if (t.length() < MINIMO_TEXTO) return new PageImpl<>(Collections.emptyList(), pageable, 0);
         return personas.buscarResumen(id(t), like(t), documento(t, porDocumento), pageable);

@@ -7,9 +7,11 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 
 import java.util.Collections;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -79,9 +81,15 @@ class PersonasResumenServiceTest {
         Page<Persona> segunda = servicio.buscarPersonas(null, 1, 15, false);
         assertTrue(segunda.getContent().isEmpty());
         verifyNoInteractions(personas);
-        servicio.buscarPersonas("%", 0, 50, false);
+        Persona una = new Persona();
+        when(personas.buscarResumen(anyLong(), anyString(), anyString(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(una), PageRequest.of(0, 20), 5934));
+        Page<Persona> primera = servicio.buscarPersonas("%", 0, 50, false);
         ArgumentCaptor<Pageable> p = ArgumentCaptor.forClass(Pageable.class);
         verify(personas).buscarResumen(eq(-1L), eq("%"), eq("•"), p.capture());
         assertEquals(PersonasResumenService.MAXIMO_SIN_TEXTO, p.getValue().getPageSize());
+        // Una sola página: sin «siguiente» que vuelva vacía.
+        assertEquals(1, primera.getTotalElements());
+        assertFalse(primera.hasNext());
     }
 }

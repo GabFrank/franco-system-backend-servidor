@@ -79,7 +79,7 @@ class PersonasResumenServiceTest {
         Page<Persona> segunda = servicio.buscarPersonas(null, 1, 15, false);
         assertTrue(segunda.getContent().isEmpty());
         verifyNoInteractions(personas);
-        servicio.buscarPersonas("", 0, 50, false);
+        servicio.buscarPersonas("%", 0, 50, false);
         ArgumentCaptor<Pageable> p = ArgumentCaptor.forClass(Pageable.class);
         verify(personas).buscarResumen(eq(-1L), eq("%"), eq("•"), p.capture());
         assertEquals(PersonasResumenService.MAXIMO_SIN_TEXTO, p.getValue().getPageSize());

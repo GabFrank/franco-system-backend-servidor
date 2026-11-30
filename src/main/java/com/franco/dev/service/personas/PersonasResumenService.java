@@ -38,13 +38,13 @@ public class PersonasResumenService {
     }
 
     public List<Usuario> buscarUsuarios(String texto, boolean porDocumento) {
-        String t = texto == null ? "" : texto.trim();
+        String t = limpiar(texto);
         if (t.length() < MINIMO_TEXTO) return Collections.emptyList();
         return usuarios.buscarResumen(id(t), like(t), documento(t, porDocumento), PageRequest.of(0, MAXIMO_FILAS));
     }
 
     public Page<Persona> buscarPersonas(String texto, Integer page, Integer size, boolean porDocumento) {
-        String t = texto == null ? "" : texto.trim();
+        String t = limpiar(texto);
         int p = page == null || page < 0 ? 0 : page;
         int s = size == null || size <= 0 ? 15 : Math.min(size, MAXIMO_FILAS);
         Pageable pageable = PageRequest.of(p, s);
@@ -54,6 +54,12 @@ public class PersonasResumenService {
         }
         if (t.length() < MINIMO_TEXTO) return new PageImpl<>(Collections.emptyList(), pageable, 0);
         return personas.buscarResumen(id(t), like(t), documento(t, porDocumento), pageable);
+    }
+
+    /** Los buscadores del desktop mandan «%» con el campo vacío: es lo mismo que sin texto. */
+    static String limpiar(String texto) {
+        String t = texto == null ? "" : texto.trim();
+        return "%".equals(t) ? "" : t;
     }
 
     static long id(String t) {

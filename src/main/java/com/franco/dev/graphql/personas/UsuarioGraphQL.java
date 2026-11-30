@@ -19,6 +19,7 @@ import graphql.kickstart.tools.GraphQLMutationResolver;
 import graphql.kickstart.tools.GraphQLQueryResolver;
 import org.modelmapper.ModelMapper;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
@@ -70,16 +71,35 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     @Autowired
     private LimiteIntentosVerificacionFacial limiteVerificacion;
 
+    /**
+     * Control de rol en las lecturas de usuarios (`personas.lecturas.restringidas`, apagado por defecto). Prendido,
+     * un usuario sin {@link PersonaGraphQL#ROLES_LECTURA_PERSONAS} lee solo lo suyo; los buscadores y selectores
+     * usan las consultas acotadas de {@link PersonasResumenGraphQL}. Se lee al arrancar.
+     */
+    @Value("${personas.lecturas.restringidas:false}")
+    private boolean lecturasRestringidas;
+
     public Optional<Usuario> usuario(Long id) {
+        if (lecturasRestringidas && !esTitular(seg, id)) seg.requireAnyRole(PersonaGraphQL.ROLES_LECTURA_PERSONAS);
         return service.findById(id);
     }
 
     public Usuario usuarioPorPersonaId(Long id) {
+        if (lecturasRestringidas && !PersonaGraphQL.esPersonaPropia(seg, id)) {
+            seg.requireAnyRole(PersonaGraphQL.ROLES_LECTURA_PERSONAS);
+        }
         return service.findByPersonaId(id);
     }
 
     public List<Usuario> usuarioSearch(String texto) {
+        if (lecturasRestringidas) seg.requireAnyRole(PersonaGraphQL.ROLES_LECTURA_PERSONAS);
         return service.findbyIdOrPersona(texto);
+    }
+
+    /** `id` es el usuario de la sesión. */
+    static boolean esTitular(TesoreriaSecurityService seg, Long id) {
+        Usuario yo = seg.currentUsuario();
+        return yo != null && id != null && id.equals(yo.getId());
     }
 
     public List<Usuario> usuarios(int page, int size) {
@@ -233,11 +253,20 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
      * @return Lista de usuarios activos ordenados por nombre
      */
     public List<Usuario> usuariosActivos() {
+        if (lecturasRestringidas) seg.requireAnyRole(PersonaGraphQL.ROLES_LECTURA_PERSONAS);
         return service.findAllActivos();
     }
 
-    /** Cuentan todas las búsquedas; las similitudes van con dos decimales, como en `verificarRostro`. */
     public UsuarioSimilitudResult usuarioPorEmbedding(List<Double> embedding, List<Integer> excludeIds) {
+        if (lecturasRestringidas) seg.requireAnyRole(PersonaGraphQL.ROLES_LECTURA_PERSONAS);
+        return buscarPorEmbedding(embedding, excludeIds);
+    }
+
+    /**
+     * La búsqueda sin control de rol: la usa también `usuarioPorEmbeddingResumen`, abierta a cualquier sesión.
+     * Cuentan todas las búsquedas; las similitudes van con dos decimales, como en `verificarRostro`.
+     */
+    UsuarioSimilitudResult buscarPorEmbedding(List<Double> embedding, List<Integer> excludeIds) {
         limiteVerificacion.exigirDisponible(LimiteIntentosVerificacionFacial.BUSCAR, null);
         UsuarioSimilitudResult r = service.findUsuarioByEmbedding(embedding, excludeIds);
         if (r == null) return null;

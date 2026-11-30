@@ -61,7 +61,7 @@ public class PersonasResumenGraphQL implements GraphQLQueryResolver {
 
     /** Igual que `usuarioPorEmbedding` (mismo tope de consultas), con el usuario acotado. */
     public UsuarioSimilitudResumen usuarioPorEmbeddingResumen(List<Double> embedding, List<Integer> excludeIds) {
-        UsuarioSimilitudResult r = usuarioGraphQL.usuarioPorEmbedding(embedding, excludeIds);
+        UsuarioSimilitudResult r = usuarioGraphQL.buscarPorEmbedding(embedding, excludeIds);
         if (r == null) return null;
         return new UsuarioSimilitudResumen(UsuarioResumen.de(r.getUsuario()), r.getSimilitud(), r.getSimilitudSegundo(),
                 r.getMargen());

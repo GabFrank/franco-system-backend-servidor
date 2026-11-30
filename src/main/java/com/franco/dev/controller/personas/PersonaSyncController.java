@@ -59,6 +59,8 @@ public class PersonaSyncController {
     @PostMapping
     public ResponseEntity<Persona> savePersona(@RequestBody PersonaSyncRequest request) {
         exigirImagenesValidas(request.getImagenes());
+        if (PersonaService.esDocumentoParcial(request.getDocumento()))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El documento tiene que estar completo");
         boolean isCreate = request.getId() == null;
         String documento = isCreate ? normalizarDocumento(request.getDocumento()) : null;
         if (documento != null) {
@@ -289,7 +291,7 @@ public class PersonaSyncController {
     @GetMapping("/{id}/imagen")
     public ResponseEntity<?> getPersonaImage(@PathVariable Long id) {
         Persona persona = personaService.findById(id).orElse(null);
-        if (persona == null || persona.getImagenes() == null) {
+        if (persona == null || persona.getImagenes() == null || !puedeVerFoto(persona)) {
             return ResponseEntity.notFound().build();
         }
         String primera = java.util.Arrays.stream(persona.getImagenes().split(","))
@@ -303,6 +305,13 @@ public class PersonaSyncController {
         return ResponseEntity.ok()
                 .contentType(tipo)
                 .body(new FileSystemResource(file.toFile()));
+    }
+
+    /** La foto de una persona: ella misma, RRHH o ADMIN. */
+    private boolean puedeVerFoto(Persona persona) {
+        com.franco.dev.domain.personas.Usuario yo = seg.currentUsuario();
+        if (yo != null && yo.getPersona() != null && persona.getId().equals(yo.getPersona().getId())) return true;
+        return seg.hasAnyRole("RRHH VER", "RRHH GESTIONAR");
     }
 
     /** null si el nombre no es un archivo de la carpeta de fotos de perfil (con symlinks resueltos). */

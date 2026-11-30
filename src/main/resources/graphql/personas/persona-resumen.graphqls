@@ -1,0 +1,44 @@
+# Usuarios y personas para buscadores y selectores.
+type PersonaResumen {
+    id: ID
+    nombre: String
+    apodo: String
+    documentoParcial: String
+}
+
+type UsuarioResumen {
+    id: ID
+    nickname: String
+    activo: Boolean
+    persona: PersonaResumen
+}
+
+type UsuarioSimilitudResumen {
+    usuario: UsuarioResumen
+    similitud: Float
+    similitudSegundo: Float
+    margen: Float
+}
+
+type PersonaResumenPage {
+    getTotalPages: Int
+    getTotalElements: Int
+    getNumberOfElements: Int
+    isFirst: Boolean
+    isLast: Boolean
+    hasNext: Boolean
+    hasPrevious: Boolean
+    getContent: [PersonaResumen]
+}
+
+extend type Query {
+    usuarioResumen(id: ID!): UsuarioResumen
+    usuarioResumenPorPersonaId(personaId: ID!): UsuarioResumen
+    personaResumen(id: ID!): PersonaResumen
+    # Mínimo 2 caracteres, hasta 50 filas.
+    usuariosResumen(texto: String): [UsuarioResumen]
+    usuariosActivosResumen: [UsuarioResumen]
+    # Hasta 50 por página.
+    personasResumen(texto: String, page: Int, size: Int): PersonaResumenPage
+    usuarioPorEmbeddingResumen(embedding: [Float], excludeIds: [Int]): UsuarioSimilitudResumen
+}

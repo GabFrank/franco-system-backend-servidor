@@ -36,6 +36,7 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     static final String VER_FUNCIONARIOS = "VER FUNCIONARIOS";
     static final String RRHH_GESTIONAR = "RRHH GESTIONAR";
     static final String VER_USUARIOS = "VER USUARIOS";
+    static final String RRHH_VER = "RRHH VER";
     /** El buscador de usuario: la pantalla de usuarios, gestionar accesos de una caja mayor y el solicitante de un gasto. */
     static final String[] ROLES_BUSCADOR_USUARIO = java.util.stream.Stream.concat(
             java.util.stream.Stream.of(VER_USUARIOS, EDITAR_USUARIOS, TesoreriaSecurityService.ANALISIS_DE_CAJA,
@@ -178,6 +179,7 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     }
 
     public Boolean verificarUsuario(String nickname) {
+        seg.requireAnyRole(PersonaGraphQL.ROLES_LECTURA_PERSONAS);
         Boolean res = service.existsByNickname(nickname);
         return res;
     }
@@ -201,8 +203,19 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
         return service.saveUserImage(id, type, image, embedding, embeddingGaleriaJson);
     }
 
+    /** Las fotos de un usuario: él mismo, RRHH o ADMIN; para los demás, ninguna (el avatar queda con iniciales). */
     public List<String> getUsuarioImages(Long id, String type) {
+        if (!"perfil".equals(type) && !"auth".equals(type)) {
+            throw new GraphQLException("Tipo de imagen no válido.");
+        }
+        if (!puedeVerFotos(id)) return java.util.Collections.emptyList();
         return service.getUserImages(id, type);
+    }
+
+    private boolean puedeVerFotos(Long usuarioId) {
+        Usuario yo = seg.currentUsuario();
+        if (yo != null && yo.getId().equals(usuarioId)) return true;
+        return seg.hasAnyRole(RRHH_VER, RRHH_GESTIONAR);
     }
 
     public Integer isUserFaceAuth(Long id) {

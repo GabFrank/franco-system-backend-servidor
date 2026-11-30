@@ -168,7 +168,22 @@ class PersonaSyncControllerTest {
     }
 
     @Test
+    void laFotoDeOtraPersonaSinRolNoSeSirveYLaPropiaSi() throws Exception {
+        Path perfil = Files.createDirectories(imagenes.resolve("personas").resolve("perfil"));
+        Files.write(perfil.resolve("7_perfil1.png"), new byte[]{1, 2, 3});
+        persona.setImagenes("7_perfil1.png");
+        sesion("VENTA TOUCH");
+        // Igual que si no hubiera foto.
+        assertEquals(HttpStatus.NOT_FOUND, c.getPersonaImage(7L).getStatusCode());
+        TesoreriaSecurityFalso seg = new TesoreriaSecurityFalso(9L, "VENTA TOUCH");
+        seg.currentUsuario().setPersona(persona);
+        ReflectionTestUtils.setField(c, "seg", seg);
+        assertEquals(HttpStatus.OK, c.getPersonaImage(7L).getStatusCode());
+    }
+
+    @Test
     void laFotoSeSirveSoloDesdeLaCarpetaDePerfil() throws Exception {
+        sesion("RRHH VER");
         Path perfil = Files.createDirectories(imagenes.resolve("personas").resolve("perfil"));
         Files.write(perfil.resolve("12_perfil1.png"), new byte[]{1, 2, 3});
         Path secreto = Files.write(imagenes.resolve("secreto.env"), new byte[]{9});
@@ -204,6 +219,7 @@ class PersonaSyncControllerTest {
 
     @Test
     void unSymlinkDentroDeLaCarpetaQueApuntaAfueraNoSeSirve() throws Exception {
+        sesion("RRHH VER");
         Path perfil = Files.createDirectories(imagenes.resolve("personas").resolve("perfil"));
         Path secreto = Files.write(imagenes.resolve("secreto.env"), new byte[]{9});
         Files.createSymbolicLink(perfil.resolve("12_perfil2.png"), secreto);
@@ -214,6 +230,7 @@ class PersonaSyncControllerTest {
 
     @Test
     void laPrimeraFotoNoVaciaSeSirveAunqueHayaUnaComaAdelante() throws Exception {
+        sesion("RRHH VER");
         Path perfil = Files.createDirectories(imagenes.resolve("personas").resolve("perfil"));
         Files.write(perfil.resolve("12_perfil3.png"), new byte[]{1});
         persona.setImagenes(" ,12_perfil3.png");

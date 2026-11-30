@@ -39,6 +39,11 @@ public class PersonaService extends CrudService<Persona, PersonaRepository, Long
         return repository.findByAll(texto.toUpperCase(), pageable);
     }
 
+    /** Documento truncado («•••456»): no es válido. */
+    public static boolean esDocumentoParcial(String documento) {
+        return documento != null && documento.contains("•");
+    }
+
     public Persona findByDocumento(String texto) {
         return repository.findByDocumento(texto);
     }
@@ -57,6 +62,8 @@ public class PersonaService extends CrudService<Persona, PersonaRepository, Long
 
     @Override
     public Persona save(Persona entity) {
+        if (esDocumentoParcial(entity.getDocumento()))
+            throw new graphql.GraphQLException("El documento tiene que estar completo.");
         if (entity.getId() == null) {
             entity.setCreadoEn(LocalDateTime.now());
         }

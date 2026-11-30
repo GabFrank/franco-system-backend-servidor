@@ -33,6 +33,9 @@ public class PersonaGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
             com.franco.dev.service.operaciones.compras.ComprasSecurityService.ROLES_COMPRAS.stream())
             .toArray(String[]::new);
 
+    /** Lecturas de personas y usuarios: los mismos roles que dan de alta personas (constante aparte de la de escritura). */
+    public static final String[] ROLES_LECTURA_PERSONAS = ROLES_PERSONAS.clone();
+
     /** Buscar persona: las pantallas de alta de personas y, además, nominar o emitir una factura legal. */
     static final String[] ROLES_BUSCAR_PERSONA = java.util.stream.Stream.concat(java.util.Arrays.stream(ROLES_PERSONAS),
             java.util.stream.Stream.of(com.franco.dev.service.financiero.FacturacionSecurityService.VER,
@@ -87,6 +90,8 @@ public class PersonaGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
 
     public Persona savePersona(PersonaInput input) {
         seg.requireAnyRole(PersonaGraphQL.ROLES_PERSONAS);
+        if (PersonaService.esDocumentoParcial(input.getDocumento()))
+            throw new GraphQLException("El documento tiene que estar completo.");
         if (!PersonaService.imagenesValidas(input.getImagenes()))
             throw new GraphQLException("La imagen tiene que ser un nombre de archivo, no una ruta.");
         Persona e;

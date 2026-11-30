@@ -22,6 +22,15 @@ public interface UsuarioRepository extends HelperRepository<Usuario, Long> {
             "where CAST(u.id as text) like %?1% or UPPER(p.nombre) like %?1% or UPPER(u.nickname) like %?1% or p.documento like %?1% or CAST(p.id as text) like %?1%")
     public List<Usuario> findbyIdOrPersona(String texto);
 
+    /** Buscador acotado: id de usuario o de persona exacto, nickname o nombre parcial, documento completo. */
+    @Query("select u from Usuario u join u.persona p " +
+            "where u.id = :id or p.id = :id " +
+            "or UPPER(u.nickname) like :like escape '!' or UPPER(p.nombre) like :like escape '!' " +
+            "or p.documento = :documento " +
+            "order by p.nombre, u.id")
+    List<Usuario> buscarResumen(@Param("id") Long id, @Param("like") String like, @Param("documento") String documento,
+                                org.springframework.data.domain.Pageable pageable);
+
     @Query(
             value = "select u from Usuario u " +
                     "join u.persona p " +

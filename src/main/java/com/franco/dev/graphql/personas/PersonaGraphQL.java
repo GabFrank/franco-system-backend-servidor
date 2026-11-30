@@ -14,6 +14,7 @@ import graphql.kickstart.tools.GraphQLMutationResolver;
 import graphql.kickstart.tools.GraphQLQueryResolver;
 import org.modelmapper.ModelMapper;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
@@ -65,8 +66,19 @@ public class PersonaGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     @Autowired
     private MultiTenantService multiTenantService;
 
+    /** Control de rol en las lecturas de personas: ver `UsuarioGraphQL#lecturasRestringidas`. */
+    @Value("${personas.lecturas.restringidas:false}")
+    private boolean lecturasRestringidas;
+
     public Optional<Persona> persona(Long id) {
+        if (lecturasRestringidas && !esPersonaPropia(seg, id)) seg.requireAnyRole(ROLES_LECTURA_PERSONAS);
         return service.findById(id);
+    }
+
+    /** `personaId` es la persona del usuario de la sesión. */
+    static boolean esPersonaPropia(com.franco.dev.service.financiero.TesoreriaSecurityService seg, Long personaId) {
+        com.franco.dev.domain.personas.Usuario yo = seg.currentUsuario();
+        return yo != null && yo.getPersona() != null && personaId != null && personaId.equals(yo.getPersona().getId());
     }
 
     public List<Persona> personaSearch(String texto) {
@@ -75,6 +87,7 @@ public class PersonaGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     }
 
     public CustomPage<Persona> personaSearchPage(String texto, Integer page, Integer size) {
+        if (lecturasRestringidas) seg.requireAnyRole(ROLES_LECTURA_PERSONAS);
         int p = (page == null || page < 0) ? 0 : page;
         int s = (size == null || size <= 0) ? 15 : size;
         Pageable pageable = PageRequest.of(p, s);

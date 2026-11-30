@@ -5,8 +5,10 @@ import com.franco.dev.domain.personas.Funcionario;
 import com.franco.dev.domain.personas.Persona;
 import com.franco.dev.domain.personas.Usuario;
 import com.franco.dev.service.personas.*;
+import com.franco.dev.service.rrhh.RrhhSecurityService;
 import graphql.kickstart.tools.GraphQLResolver;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.util.Optional;
@@ -29,6 +31,12 @@ public class PersonaResolver implements GraphQLResolver<Persona> {
     @Autowired
     private ProveedorService proveedorService;
 
+    @Autowired
+    private RrhhSecurityService rrhhSecurityService;
+
+    @Value("${personas.embedding-facial.restringido:false}")
+    private boolean embeddingRestringido;
+
     public Boolean isFuncionario(Persona p){
         return funcionarioService.findByPersonaId(p.getId())!=null;
     }
@@ -45,8 +53,16 @@ public class PersonaResolver implements GraphQLResolver<Persona> {
         return usuarioService.findByPersonaId(p.getId())!=null;
     }
 
+    /** Con {@code personas.embedding-facial.restringido}: el titular, RRHH GESTIONAR o ADMIN; los demás, null. */
     public String embeddingFacial(Persona p) {
-        return p.getEmbedding();
+        if (!embeddingRestringido || p.getEmbedding() == null) return p.getEmbedding();
+        Usuario yo = rrhhSecurityService.currentUsuario();
+        if (yo == null || Boolean.FALSE.equals(yo.getActivo())) return null;
+        boolean titular = yo.getPersona() != null && p.getId().equals(yo.getPersona().getId());
+        if (titular || rrhhSecurityService.hasAnyRole(RrhhSecurityService.GESTIONAR)) {
+            return p.getEmbedding();
+        }
+        return null;
     }
 
 }

@@ -44,6 +44,10 @@ import com.franco.dev.service.operaciones.PrecioCobrado;
 import com.franco.dev.service.operaciones.VentaItemService;
 import com.franco.dev.service.operaciones.VentaObservacionService;
 import com.franco.dev.service.impresion.ImpresionService;
+import com.franco.dev.service.impresion.DatosCajaReporte;
+import com.franco.dev.service.financiero.ConteoService;
+import com.franco.dev.domain.financiero.Conteo;
+import com.franco.dev.domain.financiero.PdvCaja;
 import com.franco.dev.service.operaciones.VentaService;
 import com.franco.dev.domain.operaciones.CobroDetalle;
 import com.franco.dev.domain.operaciones.dto.ReporteVentaItemDto;
@@ -144,6 +148,9 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
 
     @Autowired
     private CobroDetalleService cobroDetalleService;
+
+    @Autowired
+    private ConteoService conteoService;
 
     @Autowired
     private VentaObservacionService ventaObservacionService;
@@ -742,6 +749,10 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
             String fechaInicio,
             String fechaFin,
             Long usuarioId) {
+        // La caja se filtra solo por id: sin sucursal se mezclaría la caja de igual número de todas las sucursales
+        if (idCaja != null && sucId == null) {
+            throw new GraphQLException("Para el reporte de una caja hace falta su sucursal");
+        }
 
         // Cargar todas las ventas sin límite de paginación
         Pageable allPages = PageRequest.of(0, Integer.MAX_VALUE);
@@ -870,7 +881,33 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
                 totales.general, totales.efectivo, totales.tarjeta,
                 totales.convenio, totales.transferencia, totales.otros,
                 totalDescuentos, totalCanceladas,
-                usuario);
+                usuario,
+                idCaja != null ? datosCajaReporte(idCaja, sucId) : null);
+    }
+
+    /**
+     * Bloque «Caja» del reporte de ventas: los mismos números que la pestaña de la caja (conteos por moneda y el
+     * «Total General» del balance). Una caja que el central todavía no tiene sale sin bloque.
+     */
+    private DatosCajaReporte datosCajaReporte(Long cajaId, Long sucId) {
+        PdvCaja caja = pdvCajaService.findById(cajaId, sucId);
+        if (caja == null) return null;
+        Double totalVentas = null;
+        List<Object[]> sumario = service.getRepository().sumarioVentasPorCajaAndSurusal(cajaId, sucId);
+        if (!sumario.isEmpty() && sumario.get(0)[15] != null) {
+            totalVentas = ((Number) sumario.get(0)[15]).doubleValue(); // totalGeneral, como PdvCajaService.generarBalance
+        }
+        return DatosCajaReporte.de(caja, totalesConteo(caja.getConteoApertura()),
+                totalesConteo(caja.getConteoCierre()), totalVentas);
+    }
+
+    /** {Gs, Rs, Ds} del conteo, como ConteoResolver.totalGs/Rs/Ds; null sin conteo. */
+    private Double[] totalesConteo(Conteo conteo) {
+        if (conteo == null) return null;
+        return new Double[]{
+                conteoService.getTotalPorMoneda(conteo.getId(), 1L, conteo.getSucursalId()),
+                conteoService.getTotalPorMoneda(conteo.getId(), 2L, conteo.getSucursalId()),
+                conteoService.getTotalPorMoneda(conteo.getId(), 3L, conteo.getSucursalId())};
     }
 
     public String reporteGenericVentasDetallado(

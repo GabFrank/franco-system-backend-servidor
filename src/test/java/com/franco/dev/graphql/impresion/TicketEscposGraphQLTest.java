@@ -59,7 +59,6 @@ class TicketEscposGraphQLTest {
     void setUp() {
         MockitoAnnotations.openMocks(this);
         when(pdvCajaService.getRepository()).thenReturn(pdvCajaRepository);
-        ventaGraphQL.ventaItemGraphQL = ventaItemGraphQL;
     }
 
     @Test

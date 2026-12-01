@@ -189,4 +189,15 @@ class VentaGraphQLReimpresionTest {
         assertTrue(resolver.reimprimirVenta(79270L, "ticket", null, 24L));
         verifyNoInteractions(printingService);
     }
+
+    @Test
+    void sinCajaSoloPasaConElRol() throws Exception {
+        Venta v = venta(6L);
+        v.setCaja(null);
+        when(service.findById(new EmbebedPrimaryKey(79270L, 24L))).thenReturn(Optional.of(v));
+        when(ventaItemGraphQL.ventaItemListPorVentaId(79270L, 24L)).thenReturn(items());
+
+        resolver.reimprimirVenta(79270L, "ticket", null, 24L);
+        verify(seg).requireUsuarioORol(eq(Collections.emptyList()), eq(TesoreriaSecurityService.ANALISIS_DE_CAJA));
+    }
 }

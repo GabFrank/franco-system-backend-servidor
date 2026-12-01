@@ -5,6 +5,7 @@ import com.franco.dev.domain.financiero.FacturaLegalItem;
 import com.franco.dev.domain.financiero.PdvCaja;
 import com.franco.dev.domain.operaciones.Venta;
 import com.franco.dev.graphql.operaciones.VentaGraphQL;
+import com.franco.dev.graphql.operaciones.VentaItemGraphQL;
 import com.franco.dev.graphql.financiero.FacturaLegalGraphQL;
 import com.franco.dev.service.financiero.FacturaLegalItemService;
 import com.franco.dev.service.financiero.FacturaLegalService;
@@ -44,7 +45,9 @@ public class TicketEscposGraphQL implements GraphQLQueryResolver {
     @Autowired private PdvCajaService pdvCajaService;
     @Autowired private ImpresionService impresionService;
     @Autowired private TesoreriaSecurityService seg;
+    // VentaGraphQL llega como proxy (aspecto de seguridad): sus campos no se leen desde acá.
     @Autowired private VentaGraphQL ventaGraphQL;
+    @Autowired private VentaItemGraphQL ventaItemGraphQL;
 
     public String ticketEscpos(TicketEscposTipo tipo, Long id, Long sucId, String local) throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -76,7 +79,7 @@ public class TicketEscposGraphQL implements GraphQLQueryResolver {
                     facturaLegalGraphQL.printTicket58mmFactura(facturaLegal.getVenta(), facturaLegal, items, null, out);
                 } else {
                     ventaGraphQL.printTicket58mm(venta, venta.getCobro(),
-                            ventaGraphQL.ventaItemGraphQL.ventaItemListPorVentaId(venta.getId(), sucId),
+                            ventaItemGraphQL.ventaItemListPorVentaId(venta.getId(), sucId),
                             new ArrayList<>(), true, local, out);
                 }
                 break;

@@ -54,6 +54,8 @@ class ReporteVentasJrxmlTest {
     private static JasperPrint llenar(DatosCajaReporte caja, int filas) throws Exception {
         File f = ResourceUtils.getFile("classpath:reports/reporte-ventas.jrxml");
         JasperReport jr = JasperCompileManager.compileReport(f.getAbsolutePath());
+        // El runner de CI no tiene Verdana (los servidores sí); el test lee textos y posiciones, no mide la fuente
+        jr.setProperty("net.sf.jasperreports.awt.ignore.missing.font", "true");
         Map<String, Object> p = new HashMap<>();
         p.put("fechaReporte", "01/12/2026 10:00");
         p.put("usuario", "MR");

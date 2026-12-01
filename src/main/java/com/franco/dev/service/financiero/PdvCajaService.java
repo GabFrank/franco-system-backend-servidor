@@ -605,7 +605,8 @@ public class PdvCajaService extends CrudService<PdvCaja, PdvCajaRepository, Long
                 predicates.add(cb.equal(root.get("usuario").get("id"), cajeroId));
             }
             if (verificado != null) {
-                predicates.add(cb.equal(root.get("verificado"), verificado));
+                // verificado NULL (cajas recien replicadas del filial) cuenta como no verificada.
+                predicates.add(cb.equal(cb.coalesce(root.<Boolean>get("verificado"), false), verificado));
             }
             if (inicio != null && fin != null) {
                 predicates.add(cb.between(root.get("creadoEn"), inicio, fin));

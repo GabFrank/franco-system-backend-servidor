@@ -1758,7 +1758,8 @@ public class ImpresionService {
             Double totalOtros,
             Double totalDescuentos,
             Double totalCanceladas,
-            Usuario usuario) {
+            Usuario usuario,
+            DatosCajaReporte caja) {
         try {
             ClassPathResource resource = new ClassPathResource("reports/reporte-ventas.jrxml");
             InputStream inputStream = resource.getInputStream();
@@ -1790,6 +1791,7 @@ public class ImpresionService {
             parameters.put("totalTransferencia", totalTransferencia != null ? totalTransferencia : 0.0);
             parameters.put("totalOtros", totalOtros != null ? totalOtros : 0.0);
             parameters.put("cantidadVentas", itemList != null ? (long) itemList.size() : 0L);
+            ponerDatosCaja(parameters, caja);
             JasperPrint jasperPrint = JasperFillManager.fillReport(jasperReport, parameters, dataSource);
             byte[] pdfBytes = JasperExportManager.exportReportToPdf(jasperPrint);
             return Base64.getEncoder().encodeToString(pdfBytes);
@@ -1800,6 +1802,18 @@ public class ImpresionService {
             e.printStackTrace();
             return null;
         }
+    }
+
+    /** Bloque «Caja» de reporte-ventas.jrxml: sin caja no se pone nada y el bloque no se imprime. */
+    static void ponerDatosCaja(Map<String, Object> parameters, DatosCajaReporte caja) {
+        if (caja == null) return;
+        parameters.put("cajaId", caja.getCajaId());
+        parameters.put("cajaCajero", caja.getCajero());
+        parameters.put("cajaFechaApertura", caja.getFechaApertura());
+        parameters.put("cajaFechaCierre", caja.getFechaCierre());
+        parameters.put("cajaMontoApertura", caja.getMontoApertura());
+        parameters.put("cajaMontoCierre", caja.getMontoCierre());
+        parameters.put("cajaTotalVentas", caja.getTotalVentas());
     }
 
     public String imprimirReporteGenericVentasDetallado(

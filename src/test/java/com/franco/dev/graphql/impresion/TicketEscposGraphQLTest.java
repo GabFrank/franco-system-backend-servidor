@@ -41,6 +41,8 @@ class TicketEscposGraphQLTest {
     @Mock private PdvCajaRepository pdvCajaRepository;
     @Mock private ImpresionService impresionService;
     @Mock private com.franco.dev.service.financiero.TesoreriaSecurityService seg;
+    @Mock private com.franco.dev.graphql.operaciones.VentaGraphQL ventaGraphQL;
+    @Mock private com.franco.dev.graphql.operaciones.VentaItemGraphQL ventaItemGraphQL;
     @InjectMocks private TicketEscposGraphQL resolver;
 
     private static final byte[] TICKET = {0x1b, 0x40, 'O', 'K', 0x0a};
@@ -57,6 +59,7 @@ class TicketEscposGraphQLTest {
     void setUp() {
         MockitoAnnotations.openMocks(this);
         when(pdvCajaService.getRepository()).thenReturn(pdvCajaRepository);
+        ventaGraphQL.ventaItemGraphQL = ventaItemGraphQL;
     }
 
     @Test
@@ -150,5 +153,55 @@ class TicketEscposGraphQLTest {
         assertEquals(TICKET_B64, resolver.ticketEscpos(TicketEscposTipo.BALANCE, 2L, 24L, null));
         verify(seg).requireUsuarioORol(eq(Collections.singletonList(8L)),
                 eq(com.franco.dev.service.financiero.TesoreriaSecurityService.ANALISIS_DE_CAJA));
+    }
+
+    private static com.franco.dev.domain.operaciones.Venta venta() {
+        com.franco.dev.domain.operaciones.Venta venta = new com.franco.dev.domain.operaciones.Venta();
+        venta.setId(79270L);
+        venta.setSucursalId(24L);
+        venta.setCobro(new com.franco.dev.domain.operaciones.Cobro());
+        return venta;
+    }
+
+    @Test
+    void ventaSinFacturaEsElMismoTicketQueReimprimirVenta() throws Exception {
+        com.franco.dev.domain.operaciones.Venta venta = venta();
+        List<com.franco.dev.domain.operaciones.VentaItem> items =
+                Collections.singletonList(new com.franco.dev.domain.operaciones.VentaItem());
+        when(ventaGraphQL.ventaParaReimprimir(79270L, 24L)).thenReturn(venta);
+        when(ventaItemGraphQL.ventaItemListPorVentaId(79270L, 24L)).thenReturn(items);
+        doAnswer(escribeEnArgumento(6)).when(ventaGraphQL).printTicket58mm(any(), any(), any(), any(), any(), any(),
+                any(OutputStream.class));
+
+        assertEquals(TICKET_B64, resolver.ticketEscpos(TicketEscposTipo.VENTA, 79270L, 24L, "CAJA 1"));
+        verify(ventaGraphQL).printTicket58mm(same(venta), same(venta.getCobro()), same(items), eq(Collections.emptyList()),
+                eq(true), eq("CAJA 1"), any(OutputStream.class));
+        verifyNoInteractions(facturaLegalItemService);
+    }
+
+    @Test
+    void ventaConFacturaImprimeLaFactura() throws Exception {
+        com.franco.dev.domain.operaciones.Venta venta = venta();
+        FacturaLegal factura = new FacturaLegal();
+        factura.setId(513827L);
+        factura.setVenta(venta);
+        List<FacturaLegalItem> items = Collections.singletonList(new FacturaLegalItem());
+        when(ventaGraphQL.ventaParaReimprimir(79270L, 24L)).thenReturn(venta);
+        when(facturaLegalGraphQL.facturaLegalPorVenta(79270L, 24L)).thenReturn(factura);
+        when(facturaLegalItemService.findByFacturaLegalId(513827L, 24L)).thenReturn(items);
+        doAnswer(escribeEnArgumento(4)).when(facturaLegalGraphQL).printTicket58mmFactura(any(), any(), any(), any(),
+                any(OutputStream.class));
+
+        assertEquals(TICKET_B64, resolver.ticketEscpos(TicketEscposTipo.VENTA, 79270L, 24L, null));
+        verify(facturaLegalGraphQL).printTicket58mmFactura(same(venta), same(factura), same(items), isNull(),
+                any(OutputStream.class));
+        verify(ventaGraphQL, never()).printTicket58mm(any(), any(), any(), any(), any(), any(), any(OutputStream.class));
+    }
+
+    @Test
+    void ventaSinAccesoOInexistenteNoArmaNada() throws Exception {
+        when(ventaGraphQL.ventaParaReimprimir(any(), any())).thenThrow(new GraphQLException("No autorizado"));
+        assertThrows(GraphQLException.class, () -> resolver.ticketEscpos(TicketEscposTipo.VENTA, 79270L, 24L, null));
+        verifyNoInteractions(facturaLegalGraphQL, facturaLegalItemService, ventaItemGraphQL);
     }
 }

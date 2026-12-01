@@ -3,6 +3,8 @@ package com.franco.dev.graphql.impresion;
 import com.franco.dev.domain.financiero.FacturaLegal;
 import com.franco.dev.domain.financiero.FacturaLegalItem;
 import com.franco.dev.domain.financiero.PdvCaja;
+import com.franco.dev.domain.operaciones.Venta;
+import com.franco.dev.graphql.operaciones.VentaGraphQL;
 import com.franco.dev.graphql.financiero.FacturaLegalGraphQL;
 import com.franco.dev.service.financiero.FacturaLegalItemService;
 import com.franco.dev.service.financiero.FacturaLegalService;
@@ -16,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 
@@ -26,6 +29,7 @@ import java.util.List;
  * <ul>
  *   <li>FACTURA: "Reimprimir" de la lista de facturas (reimprimirFacturaLegal).</li>
  *   <li>BALANCE: "Imprimir Cierre" de la caja (imprimirBalance).</li>
+ *   <li>VENTA: "Reimprimir" de la lista de ventas de la caja (reimprimirVenta).</li>
  * </ul>
  * Nunca busca impresora (printerName va null). Devuelve null si el renderer no escribio nada y lanza
  * si lo pedido no existe. Las impresiones por servidor no pasan por aca y no cambian.
@@ -40,6 +44,7 @@ public class TicketEscposGraphQL implements GraphQLQueryResolver {
     @Autowired private PdvCajaService pdvCajaService;
     @Autowired private ImpresionService impresionService;
     @Autowired private TesoreriaSecurityService seg;
+    @Autowired private VentaGraphQL ventaGraphQL;
 
     public String ticketEscpos(TicketEscposTipo tipo, Long id, Long sucId, String local) throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -61,6 +66,19 @@ public class TicketEscposGraphQL implements GraphQLQueryResolver {
                 }
                 seg.requireUsuarioORol(PdvCajaGraphQL.duenio(caja), TesoreriaSecurityService.ANALISIS_DE_CAJA);
                 impresionService.printBalance(pdvCajaService.generarBalance(caja), null, local, out);
+                break;
+            }
+            case VENTA: {
+                Venta venta = ventaGraphQL.ventaParaReimprimir(id, sucId);
+                FacturaLegal facturaLegal = facturaLegalGraphQL.facturaLegalPorVenta(venta.getId(), venta.getSucursalId());
+                if (facturaLegal != null) {
+                    List<FacturaLegalItem> items = facturaLegalItemService.findByFacturaLegalId(facturaLegal.getId(), sucId);
+                    facturaLegalGraphQL.printTicket58mmFactura(facturaLegal.getVenta(), facturaLegal, items, null, out);
+                } else {
+                    ventaGraphQL.printTicket58mm(venta, venta.getCobro(),
+                            ventaGraphQL.ventaItemGraphQL.ventaItemListPorVentaId(venta.getId(), sucId),
+                            new ArrayList<>(), true, local, out);
+                }
                 break;
             }
         }

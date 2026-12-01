@@ -32,7 +32,7 @@ class RetiroIngresoServiceTest {
         retiroRepository = mock(RetiroRepository.class);
         procesador = mock(RetiroTesoreriaProcesador.class);
         CajaVirtualService cajaVirtualService = mock(CajaVirtualService.class);
-        service = new RetiroIngresoService(retiroRepository, procesador, cajaVirtualService);
+        service = new RetiroIngresoService(retiroRepository, procesador, cajaVirtualService, mock(CajaSinRetiroService.class));
 
         cargado = new Retiro();   // lo que devuelve el lock: sin estado, sin movimiento
         when(retiroRepository.lockByIdAndSucursalId(7L, 1L)).thenReturn(Optional.of(cargado));
@@ -84,5 +84,22 @@ class RetiroIngresoServiceTest {
         GraphQLException e = assertThrows(GraphQLException.class, () -> service.ingresarACajaMayor(99L, 1L, 3L, null));
 
         assertTrue(e.getMessage().contains("no encontrado"), e.getMessage());
+    }
+
+    @Test
+    void un_retiro_de_una_caja_ya_ingresada_sin_retiro_se_rechaza_con_el_motivo() {
+        CajaSinRetiroService cajaSinRetiro = mock(CajaSinRetiroService.class);
+        CajaVirtualService cajaVirtualService = mock(CajaVirtualService.class);
+        RetiroIngresoService conGuarda = new RetiroIngresoService(retiroRepository, procesador, cajaVirtualService, cajaSinRetiro);
+        cargado.setCajaSalidaId(9L);
+        enLaBase(null, null);
+        when(cajaSinRetiro.ingresoActivo(9L, 1L)).thenReturn(Optional.of("La caja #9 ya se ingresó sin retiro en X por Y"));
+
+        graphql.GraphQLException e = org.junit.jupiter.api.Assertions.assertThrows(graphql.GraphQLException.class,
+                () -> conGuarda.ingresarACajaMayor(7L, 1L, 3L, null));
+
+        org.junit.jupiter.api.Assertions.assertTrue(e.getMessage().endsWith(CajaSinRetiroService.ANULAR_ANTES_DEL_RETIRO), e.getMessage());
+        verify(procesador, never()).procesar(any(), any(), any());
+        org.junit.jupiter.api.Assertions.assertNull(cargado.getCajaVirtualId());
     }
 }

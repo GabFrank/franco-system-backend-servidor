@@ -38,6 +38,7 @@ public class RetiroTesoreriaProcesador {
     private final CajaVirtualService cajaVirtualService;
     private final TesoreriaService tesoreriaService;
     private final SucursalService sucursalService;
+    private final CajaSinRetiroService cajaSinRetiro;
 
     /** Postea el ingreso a la caja mayor y marca el retiro, todo en una transacción.
      *  {@code usuario} = responsable del ingreso (operador de tesorería); el poller pasa null. */
@@ -57,6 +58,12 @@ public class RetiroTesoreriaProcesador {
         if (situacion.getMovimientoCajaVirtualId() != null) return false;
         if (situacion.estaCancelado()) {
             log.warn("RetiroTesoreriaProcesador: el retiro {}/{} está cancelado, no se ingresa", retiroId, sucursalId);
+            return false;
+        }
+        // Su caja ya entró sin retiro: se saltea (el ingreso directo y la verificación lo rechazan con el motivo).
+        if (cajaSinRetiro.ingresoActivo(fresh.getCajaSalidaId(), sucursalId).isPresent()) {
+            log.warn("RetiroTesoreriaProcesador: la caja {}/{} del retiro {} ya se ingresó sin retiro, no se ingresa",
+                    fresh.getCajaSalidaId(), sucursalId, retiroId);
             return false;
         }
         CajaVirtual caja = cajaVirtualService.findById(fresh.getCajaVirtualId()).orElse(null);

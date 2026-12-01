@@ -190,6 +190,7 @@ class CajaSinRetiroServiceTest {
         assertRechaza(Collections.singletonList(monto(2L, "-5")), "no puede ser negativo");
         assertRechaza(Collections.singletonList(monto(1L, "1000.5")), "admite hasta 0 decimales");
         assertRechaza(Arrays.asList(monto(1L, "1000"), monto(1L, "0")), "repetida");
+        assertRechaza(Collections.singletonList(monto(4L, "10")), "guaraníes, reales y dólares");
         verifyNoInteractions(tesoreria, bloqueo);
     }
 

@@ -44,6 +44,8 @@ public class CajaSinRetiroService {
 
     static final String ESPERA_LOCK = "15s";
     static final int TOPE_OBSERVACION = 200;
+    /** Gs, R$ y US$: las monedas del retiro, las únicas que muestra el aviso de lo ingresado. */
+    static final List<Long> MONEDAS = java.util.Arrays.asList(1L, 2L, 3L);
     private static final DateTimeFormatter FECHA = DateTimeFormatter.ofPattern("dd/MM/yy HH:mm");
 
     private final PdvCajaRepository pdvCajaRepository;
@@ -180,6 +182,9 @@ public class CajaSinRetiroService {
         java.util.Set<Long> vistas = new java.util.HashSet<>();
         for (MontoMoneda m : montos != null ? montos : Collections.<MontoMoneda>emptyList()) {
             if (m == null || m.getMonedaId() == null || m.getMonto() == null) continue;
+            if (!MONEDAS.contains(m.getMonedaId())) {
+                throw new GraphQLException("Solo se ingresan guaraníes, reales y dólares.");
+            }
             Moneda moneda = monedaService.findById(m.getMonedaId())
                     .orElseThrow(() -> new GraphQLException("Moneda no encontrada: " + m.getMonedaId()));
             if (!vistas.add(moneda.getId())) {

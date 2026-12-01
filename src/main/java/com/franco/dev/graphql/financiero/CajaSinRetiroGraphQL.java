@@ -38,7 +38,11 @@ public class CajaSinRetiroGraphQL implements GraphQLQueryResolver, GraphQLMutati
                 Object monedaId = m.get("monedaId");
                 if (monedaId != null) mm.setMonedaId(Long.valueOf(monedaId.toString()));
                 Object monto = m.get("monto");
-                if (monto != null) mm.setMonto(new BigDecimal(monto.toString()));
+                try {
+                    if (monto != null) mm.setMonto(new BigDecimal(monto.toString()));
+                } catch (NumberFormatException e) {
+                    throw new graphql.GraphQLException("Monto inválido: " + monto);
+                }
                 lista.add(mm);
             }
         }

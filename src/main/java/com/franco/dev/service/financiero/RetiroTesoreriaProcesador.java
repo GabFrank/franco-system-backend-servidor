@@ -62,7 +62,8 @@ public class RetiroTesoreriaProcesador {
         }
         // Su caja ya entró sin retiro: se saltea (el ingreso directo y la verificación lo rechazan con el motivo).
         if (cajaSinRetiro.ingresoActivo(fresh.getCajaSalidaId(), sucursalId).isPresent()) {
-            log.warn("RetiroTesoreriaProcesador: la caja {}/{} del retiro {} ya se ingresó sin retiro, no se ingresa",
+            // debug: el poller lo vuelve a ver cada minuto hasta que alguien anule ese ingreso.
+            log.debug("RetiroTesoreriaProcesador: la caja {}/{} del retiro {} ya se ingresó sin retiro, no se ingresa",
                     fresh.getCajaSalidaId(), sucursalId, retiroId);
             return false;
         }

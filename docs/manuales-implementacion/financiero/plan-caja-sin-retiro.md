@@ -262,3 +262,45 @@ Los datos de prueba se restauran al final: anular los movimientos y borrar las f
   pedido.
 - El poller `RetiroTesoreriaScheduler` está apagado por defecto. La guarda se prueba con su test unitario,
   no por pantalla.
+
+## Auditoría del diff (paso 8, 2026-12-01)
+
+Tres ejes fijos de §2.2; los condicionales no aplican (el diff no toca release ni escribe tablas replicadas). Sin
+hallazgos bloqueantes.
+
+| Eje | Hallazgo | Qué se hizo |
+|---|---|---|
+| Fijo 1 | Ninguna vía para que TESORERIA CAJA cargue o anule: `ingresarCajaSinRetiro` y `anularCajaSinRetiro` exigen GESTIONAR; ningún input acepta `origenTipo` del cliente | — |
+| Fijo 1 | El texto de la guarda le muestra al acotado la caja mayor y el usuario del ingreso | Aceptado: es lo mismo que ya ve en `cajasSinRetiro` y en el aviso de `retirosIngresadosDeCaja` |
+| Fijo 2 | `montosValidos` aceptaba cualquier moneda y el aviso solo suma 1/2/3 | Solo Gs, R$ y US$ (test) |
+| Fijo 2 | Un monto no numérico daba `NumberFormatException` | `GraphQLException` con texto claro |
+| Fijo 2 | El poller logueaba un `warn` cada minuto por un retiro salteado | Baja a `debug` |
+| Fijo 3 | Contrato desktop/central coincide; central viejo sin aviso; desktop viejo sin roturas | — |
+| Fijo 3 | Un error de `cajasSinRetiro` soltaba la clave del aviso y repetía consultas al paginar | El error no toca la clave |
+| Fijo 3 | Doble clic en «Ingresar» abría dos confirmaciones; monedas que no cargan dejaban el diálogo vacío y mudo | Guarda `confirmando` (spec) y aviso |
+| CLAUDE.md desktop | El template llamaba una función y un getter | Campos precalculados (`_nombre`, `hayMontos`) |
+
+## Pruebas por pantalla (paso 9, 2026-12-01)
+
+Central de la rama en `:8081` (base local, réplica apagada) y desktop `ng serve -c web` en `127.0.0.1:4200`, usuario MR,
+caja mayor 20.
+
+1. Caja 1184 → aparecen tres cajas #1184 (sucursales distintas) sin retiros; se ingresó la de KM2 con 500.000 Gs +
+   150,50 R$ y observación: dos INGRESO `CAJA_SIN_RETIRO` (1129, 1130), saldo correcto, aviso verde con montos.
+2. Dos `ingresarCajaSinRetiro` simultáneos de la 1183 → entra uno, el otro se rechaza con el motivo; repetir la 1184
+   se rechaza. Doble clic en «Ingresar» abre una sola confirmación.
+3. Caja abierta (1187) y caja con retiro vigente (1166) → no aparecen y la mutation las rechaza. Caja con un único
+   retiro cancelado (1167, retiro 1006 pasado a CANCELADO por SQL) → aparece.
+4. Anular desde el dashboard solo la línea en R$ → se revierten las dos monedas; la caja vuelve a ofrecer «Ingresar
+   montos». Anular la 1183 (una moneda) también.
+5. Retiro 1006 rehabilitado con la 1167 ingresada → «Confirmar e ingresar» de la verificación y
+   `ingresarRetiroACajaMayor` lo rechazan con «…anulá ese ingreso desde la caja mayor antes de procesar este retiro»;
+   el retiro queda intacto.
+6. Rol acotado (GERENTE12, caja 19 de la suc 12): ve la caja 4400/12, no ve la 24; `ingresarCajaSinRetiro` y anular
+   rechazan por rol. En pantalla (rol simulado) el bloque se ve sin el botón, con «La carga tesorería».
+7. Caja reabierta (fecha de cierre a null por SQL con ingreso activo) → el aviso agrega «La caja se reabrió…».
+8. Central viejo (`cajasSinRetiro` redirigida al alpha, que responde `FieldUndefined`) → sin bloque ni avisos de error;
+   la lista de retiros sigue igual.
+
+Restaurado al terminar: retiro 1006 en CONCLUIDO, fecha de cierre de la 1167, `localStorage` del navegador. Los saldos de
+la caja 20 volvieron a los originales; quedan como historial los cuatro movimientos anulados y sus contra-movimientos.

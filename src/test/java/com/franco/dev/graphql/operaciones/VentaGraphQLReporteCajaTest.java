@@ -5,6 +5,7 @@ import com.franco.dev.domain.financiero.PdvCaja;
 import com.franco.dev.repository.operaciones.VentaRepository;
 import com.franco.dev.service.financiero.ConteoService;
 import com.franco.dev.service.financiero.PdvCajaService;
+import com.franco.dev.service.financiero.TesoreriaSecurityService;
 import com.franco.dev.service.impresion.DatosCajaReporte;
 import com.franco.dev.service.impresion.ImpresionService;
 import com.franco.dev.service.operaciones.VentaService;
@@ -33,6 +34,7 @@ class VentaGraphQLReporteCajaTest {
     @Mock private PdvCajaService pdvCajaService;
     @Mock private ConteoService conteoService;
     @Mock private ImpresionService impresionService;
+    @Mock private TesoreriaSecurityService seg; // sin stub: deja pasar
     @Mock private SucursalService sucursalService; // nombre de la sucursal del filtro
     @InjectMocks private VentaGraphQL resolver;
 
@@ -68,11 +70,25 @@ class VentaGraphQLReporteCajaTest {
                 any(), any(), any(), any(), any(), any());
     }
 
+    /** El PDF de una caja lleva sus conteos y su balance: el mismo acceso que su lista de ventas. */
+    @Test
+    void cajaAjenaSinRolSeRechazaSinArmarElReporte() {
+        PdvCaja caja = new PdvCaja();
+        caja.setId(1461L);
+        caja.setSucursalId(23L);
+        when(pdvCajaService.findById(1461L, 23L)).thenReturn(caja);
+        doThrow(new GraphQLException("No autorizado")).when(seg).requireUsuarioORol(any(), any());
+        assertThrows(GraphQLException.class, () -> reporte(1461L, 23L));
+        verify(service, never()).onGenericSearch(any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any());
+        verifyNoInteractions(impresionService, conteoService);
+    }
+
     @Test
     void sinCajaNoHayBloqueNiSeLeeCaja() {
         assertEquals("PDF", reporte(null, 23L));
         assertNull(datosEnviados());
-        verifyNoInteractions(pdvCajaService, conteoService);
+        verifyNoInteractions(pdvCajaService, conteoService, seg);
     }
 
     @Test

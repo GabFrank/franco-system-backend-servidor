@@ -753,6 +753,8 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
         if (idCaja != null && sucId == null) {
             throw new GraphQLException("Para el reporte de una caja hace falta su sucursal");
         }
+        // Con caja, el mismo acceso que su lista de ventas (dueño o lectura de caja): el PDF lleva sus conteos y balance
+        if (idCaja != null) PdvCajaGraphQL.exigirLecturaDeCaja(seg, pdvCajaService, idCaja, sucId);
 
         // Cargar todas las ventas sin límite de paginación
         Pageable allPages = PageRequest.of(0, Integer.MAX_VALUE);

@@ -14,6 +14,7 @@ import graphql.kickstart.tools.GraphQLMutationResolver;
 import graphql.kickstart.tools.GraphQLQueryResolver;
 import org.modelmapper.ModelMapper;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
@@ -32,6 +33,16 @@ public class PersonaGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
                     "VER FUNCIONARIOS", "CREAR FUNCIONARIOS", "EDITAR FUNCIONARIOS", "RRHH VER", "RRHH GESTIONAR"),
             com.franco.dev.service.operaciones.compras.ComprasSecurityService.ROLES_COMPRAS.stream())
             .toArray(String[]::new);
+
+    /** Lecturas de personas y usuarios: los mismos roles que dan de alta personas (constante aparte de la de escritura). */
+    public static final String[] ROLES_LECTURA_PERSONAS = ROLES_PERSONAS.clone();
+
+    /** Buscar persona: las pantallas de alta de personas y, además, nominar o emitir una factura legal. */
+    static final String[] ROLES_BUSCAR_PERSONA = java.util.stream.Stream.concat(java.util.Arrays.stream(ROLES_PERSONAS),
+            java.util.stream.Stream.of(com.franco.dev.service.financiero.FacturacionSecurityService.VER,
+                    com.franco.dev.service.financiero.FacturacionSecurityService.EMITIR)).toArray(String[]::new);
+    static final String VER_PERSONAS = "VER PERSONAS";
+    static final String EDITAR_PERSONAS = "EDITAR PERSONAS";
 
     @Autowired
     private com.franco.dev.service.financiero.TesoreriaSecurityService seg;
@@ -55,15 +66,28 @@ public class PersonaGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     @Autowired
     private MultiTenantService multiTenantService;
 
+    /** Control de rol en las lecturas de personas: ver `UsuarioGraphQL#lecturasRestringidas`. */
+    @Value("${personas.lecturas.restringidas:false}")
+    private boolean lecturasRestringidas;
+
     public Optional<Persona> persona(Long id) {
+        if (lecturasRestringidas && !esPersonaPropia(seg, id)) seg.requireAnyRole(ROLES_LECTURA_PERSONAS);
         return service.findById(id);
     }
 
+    /** `personaId` es la persona del usuario de la sesión. */
+    static boolean esPersonaPropia(com.franco.dev.service.financiero.TesoreriaSecurityService seg, Long personaId) {
+        com.franco.dev.domain.personas.Usuario yo = seg.currentUsuario();
+        return yo != null && yo.getPersona() != null && personaId != null && personaId.equals(yo.getPersona().getId());
+    }
+
     public List<Persona> personaSearch(String texto) {
+        seg.requireAnyRole(ROLES_BUSCAR_PERSONA);
         return service.findByAll(texto);
     }
 
     public CustomPage<Persona> personaSearchPage(String texto, Integer page, Integer size) {
+        if (lecturasRestringidas) seg.requireAnyRole(ROLES_LECTURA_PERSONAS);
         int p = (page == null || page < 0) ? 0 : page;
         int s = (size == null || size <= 0) ? 15 : size;
         Pageable pageable = PageRequest.of(p, s);
@@ -72,12 +96,15 @@ public class PersonaGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     }
 
     public List<Persona> personas(int page, int size) {
+        seg.requireAnyRole(VER_PERSONAS, EDITAR_PERSONAS);
         Pageable pageable = PageRequest.of(page, size);
         return service.findAll(pageable);
     }
 
     public Persona savePersona(PersonaInput input) {
         seg.requireAnyRole(PersonaGraphQL.ROLES_PERSONAS);
+        if (PersonaService.esDocumentoParcial(input.getDocumento()))
+            throw new GraphQLException("El documento tiene que estar completo.");
         if (!PersonaService.imagenesValidas(input.getImagenes()))
             throw new GraphQLException("La imagen tiene que ser un nombre de archivo, no una ruta.");
         Persona e;
@@ -143,6 +170,7 @@ public class PersonaGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     }
 
     public Long countPersona() {
+        seg.requireAnyRole(VER_PERSONAS, EDITAR_PERSONAS);
         return service.count();
     }
 

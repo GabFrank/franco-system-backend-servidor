@@ -55,7 +55,8 @@ public interface PdvCajaRepository extends HelperRepository<PdvCaja, Long>, JpaS
             "(:cajaId is null or c.id = :cajaId) and " +
             "(:maletinId is null or m.id = :maletinId) and " +
             "(:cajeroId is null or u.id = :cajeroId) and " +
-            "(:verificado is null or c.verificado = :verificado) and " +
+            // Las cajas nacen en el filial con verificado NULL: NULL cuenta como no verificada.
+            "(:verificado is null or coalesce(c.verificado, false) = :verificado) and " +
             "(:activo is null or c.activo = :activo) and " +
             "((:cajaId is not null) or (cast(:fechaInicio as timestamp) is null or cast(:fechaFin as timestamp) is null) or c.creadoEn between :fechaInicio and :fechaFin) and " +
             // Turno: minuto del día en la zona del negocio (no la de la sesión), rotado para que el turno sea un rango (CajaTurnos.rango).
@@ -112,7 +113,7 @@ public interface PdvCajaRepository extends HelperRepository<PdvCaja, Long>, JpaS
             "    AND (CAST(:maletinId AS text) IS NULL OR c.maletin_id = CAST(CAST(:maletinId AS text) AS bigint)) " +
             "    AND (CAST(:maletinDescripcion AS text) IS NULL OR lower(m.descripcion) LIKE CAST(:maletinDescripcion AS text)) " +
             "    AND (CAST(:cajeroId AS text) IS NULL OR c.usuario_id = CAST(CAST(:cajeroId AS text) AS bigint)) " +
-            "    AND (CAST(:verificado AS text) IS NULL OR c.verificado = CAST(CAST(:verificado AS text) AS boolean)) " +
+            "    AND (CAST(:verificado AS text) IS NULL OR COALESCE(c.verificado, false) = CAST(CAST(:verificado AS text) AS boolean)) " +
             "    AND (CAST(:inicio AS text) IS NULL OR CAST(:fin AS text) IS NULL " +
             "         OR c.creado_en BETWEEN CAST(CAST(:inicio AS text) AS timestamp) AND CAST(CAST(:fin AS text) AS timestamp)) " +
             "), est AS ( " +

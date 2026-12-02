@@ -5,5 +5,7 @@ public enum TicketEscposTipo {
     /** Una factura legal (id + sucursal). Igual que "Reimprimir" de la lista de facturas. */
     FACTURA,
     /** El balance de cierre de una caja (id + sucursal). Igual que "Imprimir Cierre". */
-    BALANCE
+    BALANCE,
+    /** Una venta (id + sucursal): su factura si la tiene, si no su ticket. Igual que reimprimirVenta. */
+    VENTA
 }

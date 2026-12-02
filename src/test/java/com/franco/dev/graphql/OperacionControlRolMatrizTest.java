@@ -55,7 +55,7 @@ class OperacionControlRolMatrizTest {
                 f(DevolucionGraphQL.class, "imprimirTicketRetiroProveedor", TRANSF),
                 f(PedidoGraphQL.class, "imprimirPedidoPDF", compras),
                 f(PedidoGraphQL.class, "imprimirPedidoTicket", compras),
-                f(VentaGraphQL.class, "reimprimirVenta"),
+                // reimprimirVenta: dueño de la caja o ANALISIS DE CAJA, depende de la venta (VentaGraphQLReimpresionTest)
                 f(FacturaCorreoGraphQL.class, "enviarFacturaLegalPorCorreo", "ANALISIS DE CAJA"),
                 f(CajaObservacionGraphQL.class, "saveCajaObservacion", "ANALISIS DE CAJA"),
                 f(CajaObservacionGraphQL.class, "deleteCajaObservacion"),

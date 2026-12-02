@@ -160,6 +160,7 @@ class ControlRolMatrizTest {
                 f(PrecioDeliveryGraphQL.class, "savePrecioDelivery"), f(PrecioDeliveryGraphQL.class, "deletePrecioDelivery"),
                 // clientes y personas
                 f(com.franco.dev.graphql.personas.ClienteGraphQL.class, "saveCliente", VU, "VER PERSONAS"),
+                f(com.franco.dev.graphql.personas.ClienteGraphQL.class, "saveClienteDescuentoTope", GEST),
                 f(com.franco.dev.graphql.personas.ClienteGraphQL.class, "deleteCliente"),
                 f(com.franco.dev.graphql.personas.ClienteAdicionalGraphQL.class, "saveClienteAdicional"),
                 f(com.franco.dev.graphql.personas.ClienteAdicionalGraphQL.class, "deleteClienteAdicional"),

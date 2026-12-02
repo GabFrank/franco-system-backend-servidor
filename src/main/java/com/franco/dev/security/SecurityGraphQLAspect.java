@@ -47,11 +47,12 @@ public class SecurityGraphQLAspect {
 
 
     /**
-     * Matches all beans that implement {@link graphql.kickstart.tools.GraphQLQueryResolver} as
-     * {@code UserMutation}, {@code UserQuery}
-     * extend GraphQLResolver interface
+     * Los beans de queries y los de mutations. Hasta la issue #177 solo miraba
+     * GraphQLQueryResolver: una clase con solo mutations no exigia login, y por el websocket
+     * /subscriptions (que no pide token) se podia llamar sin sesion. Las subscriptions
+     * (GraphQLSubscriptionResolver) quedan afuera: su token se resuelve aparte.
      */
-    @Pointcut("target(graphql.kickstart.tools.GraphQLQueryResolver)")
+    @Pointcut("target(graphql.kickstart.tools.GraphQLQueryResolver) || target(graphql.kickstart.tools.GraphQLMutationResolver)")
     private void allGraphQLResolverMethods() {
         //leave empty
     }

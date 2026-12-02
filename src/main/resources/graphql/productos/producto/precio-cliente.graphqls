@@ -1,0 +1,21 @@
+"Cliente habilitado para un precio reservado. Un precio sin reservas activas es para todos."
+type PrecioCliente {
+    id: ID!
+    precioPorSucursal: PrecioPorSucursal
+    cliente: Cliente
+    activo: Boolean
+    creadoEn: Date
+    usuarioNickname: String
+}
+
+extend type Query {
+    "Clientes habilitados (activos) para un precio."
+    clientesDePrecio(precioId: Int!): [PrecioCliente]
+}
+
+extend type Mutation {
+    "Reserva el precio para estos clientes (todo o nada). Un precio principal no se puede reservar."
+    reservarPrecioParaClientes(precioId: Int!, clienteIds: [Int]!): [PrecioCliente]!
+    "Quita un cliente de la reserva (queda inactivo). Sin clientes activos el precio vuelve a ser para todos."
+    quitarClienteDePrecio(id: Int!): PrecioCliente!
+}

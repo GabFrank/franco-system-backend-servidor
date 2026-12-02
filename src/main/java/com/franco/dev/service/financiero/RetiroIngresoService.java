@@ -27,6 +27,7 @@ public class RetiroIngresoService {
     private final RetiroRepository retiroRepository;
     private final RetiroTesoreriaProcesador procesador;
     private final CajaVirtualService cajaVirtualService;
+    private final CajaSinRetiroService cajaSinRetiro;
 
     @Transactional
     public Retiro ingresarACajaMayor(Long retiroId, Long sucursalId, Long cajaVirtualId,
@@ -47,6 +48,9 @@ public class RetiroIngresoService {
         if (s.estaCancelado()) {
             throw new GraphQLException("El retiro #" + retiroId + " está cancelado: habilitalo antes de ingresarlo.");
         }
+        cajaSinRetiro.ingresoActivo(r.getCajaSalidaId(), sucursalId).ifPresent(texto -> {
+            throw new GraphQLException(texto + CajaSinRetiroService.ANULAR_ANTES_DEL_RETIRO);
+        });
         cajaVirtualService.findById(cajaVirtualId)
                 .orElseThrow(() -> new GraphQLException("Caja mayor no encontrada: " + cajaVirtualId));
 

@@ -44,6 +44,11 @@ public interface RetiroRepository extends HelperRepository<Retiro, EmbebedPrimar
     java.util.Optional<Retiro> lockByIdAndSucursalId(@org.springframework.data.repository.query.Param("id") Long id,
                                                      @org.springframework.data.repository.query.Param("sucId") Long sucId);
 
+    /** ¿La caja del PDV tiene algún retiro que no esté cancelado? Un estado nulo cuenta como vigente. */
+    @Query("select count(r) > 0 from Retiro r where r.cajaSalidaId = :cajaId and r.sucursalId = :sucId "
+            + "and (r.estado is null or r.estado <> com.franco.dev.domain.financiero.enums.EstadoRetiro.CANCELADO)")
+    boolean existsVigenteDeCaja(@Param("cajaId") Long cajaId, @Param("sucId") Long sucId);
+
     /** Estado y vínculo con la caja mayor, de la base (ver {@link RetiroSituacion}). Vacío si el retiro no existe. */
     @Query("select new com.franco.dev.repository.financiero.RetiroSituacion(r.estado, r.movimientoCajaVirtualId, r.cajaVirtualId) "
             + "from Retiro r where r.id = :id and r.sucursalId = :sucId")

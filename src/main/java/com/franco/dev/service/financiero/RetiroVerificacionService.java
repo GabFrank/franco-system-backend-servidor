@@ -46,6 +46,7 @@ public class RetiroVerificacionService {
     private final TesoreriaService tesoreriaService;
     private final TesoreriaSecurityService seguridad;
     private final com.franco.dev.service.empresarial.SucursalService sucursalService;
+    private final CajaSinRetiroService cajaSinRetiro;
 
     /** Lo que el usuario contó de una moneda. */
     @Data
@@ -97,6 +98,10 @@ public class RetiroVerificacionService {
                 .orElse(retiro.getEstado() == com.franco.dev.domain.financiero.enums.EstadoRetiro.CANCELADO)) {
             throw new GraphQLException("El retiro #" + retiroId + " está cancelado: habilitalo antes de verificarlo.");
         }
+        // Su caja ya entró sin retiro (el retiro llegó tarde, se habilitó o la caja se reabrió): la plata entraría dos veces.
+        cajaSinRetiro.ingresoActivo(retiro.getCajaSalidaId(), sucursalId).ifPresent(texto -> {
+            throw new GraphQLException(texto + CajaSinRetiroService.ANULAR_ANTES_DEL_RETIRO);
+        });
 
         CajaVirtual caja = cajaVirtualService.findById(cajaVirtualId)
                 .orElseThrow(() -> new GraphQLException("Caja mayor no encontrada: " + cajaVirtualId));

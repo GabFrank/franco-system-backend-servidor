@@ -35,7 +35,8 @@ class RetiroVerificacionConteoVacioTest {
         RetiroVerificacionService service = new RetiroVerificacionService(retiroRepository, retiroDetalleService,
                 verificacionRepository, casoRepository, mock(MovimientoCajaVirtualRepository.class), cajaVirtualService,
                 mock(MonedaService.class), tesoreria, mock(TesoreriaSecurityService.class),
-                mock(com.franco.dev.service.empresarial.SucursalService.class));
+                mock(com.franco.dev.service.empresarial.SucursalService.class),
+                mock(CajaSinRetiroService.class));
 
         Retiro retiro = new Retiro();
         retiro.setId(1151L);

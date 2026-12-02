@@ -52,6 +52,9 @@ class RolTesoreriaCajaMatrizTest {
             "RetiroGraphQL.retirosFlotantes",
             // El aviso de procesados del mismo diálogo: el servicio recorta igual que los flotantes.
             "RetiroGraphQL.retirosIngresadosDeCaja",
+            // Las cajas sin retiros del mismo diálogo: solo lectura, mismo recorte por sucursal. Cargarlas
+            // (ingresarCajaSinRetiro) es solo de GESTIONAR, decisión de Franco (2026-12-01).
+            "CajaSinRetiroGraphQL.cajasSinRetiro",
             "RetiroVerificacionGraphQL.verificarRetiro",
             // Vueltos: la lista exige lectura de la caja y el registro escritura sobre la caja del egreso.
             "VueltoEgresoGraphQL.egresosParaVuelto",

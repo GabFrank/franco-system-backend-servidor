@@ -48,6 +48,13 @@ public interface PdvCajaRepository extends HelperRepository<PdvCaja, Long>, JpaS
 
     PdvCaja findByIdAndSucursalId(Long id, Long sucId);
 
+    /** Las cajas con ese número: el id se repite entre sucursales. Sin sucursal, en todas. */
+    @Query("select c from PdvCaja c where c.id = :cajaId and (:sucId is null or c.sucursalId = :sucId) order by c.sucursalId")
+    List<PdvCaja> findByIdEnSucursal(@Param("cajaId") Long cajaId, @Param("sucId") Long sucId);
+
+    @Query("select c from PdvCaja c where c.id = :cajaId and c.sucursalId in :sucIds order by c.sucursalId")
+    List<PdvCaja> findByIdEnSucursales(@Param("cajaId") Long cajaId, @Param("sucIds") List<Long> sucIds);
+
     @Query(value = "select c from PdvCaja c " +
             "join c.maletin m " +
             "join c.usuario u " +

@@ -83,7 +83,8 @@ public class ReporteMovimientosCajaService {
             "CHEQUE", "Cheque",
             "ACREDITACION_POS", "Acreditación POS",
             "MALETIN", "Maletín",
-            "VUELTO", "Vuelto");
+            "VUELTO", "Vuelto",
+            "CAJA_SIN_RETIRO", "Caja sin retiro");
 
     /** tipoMovimientoLabels del dashboard: el fallback cuando el origen no aporta (MANUAL o ausente). */
     static final Map<String, String> TIPO_CAJA_LABELS = etiquetas(

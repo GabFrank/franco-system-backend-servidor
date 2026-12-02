@@ -90,6 +90,15 @@ public interface MovimientoCajaVirtualRepository extends JpaRepository<Movimient
     List<MovimientoCajaVirtual> findByOrigenTipoAndOrigenIdAndOrigenSucursalIdAndActivoTrue(
             OrigenMovimientoTipo origenTipo, Long origenId, Long origenSucursalId);
 
+    /**
+     * Los movimientos activos con el mismo origen (tipo, id y sucursal) que este, él incluido, por id ascendente.
+     * Un activo nulo cuenta como activo. Se lee sin lock: es la lista que después se lockea en ese orden.
+     */
+    @Query("select h.id from MovimientoCajaVirtual m, MovimientoCajaVirtual h where m.id = :id"
+            + " and h.origenTipo = m.origenTipo and h.origenId = m.origenId and h.origenSucursalId = m.origenSucursalId"
+            + " and (h.activo is null or h.activo = true) order by h.id asc")
+    List<Long> findIdsActivosDelMismoOrigen(@Param("id") Long id);
+
     /** Igual que el anterior, también con los ya revertidos: para saber en qué cajas estuvo un retiro. */
     List<MovimientoCajaVirtual> findByOrigenTipoAndOrigenIdAndOrigenSucursalId(
             OrigenMovimientoTipo origenTipo, Long origenId, Long origenSucursalId);

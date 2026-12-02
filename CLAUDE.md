@@ -104,7 +104,7 @@ La clase `com.franco.dev.config.UserDevPropertiesEnvironmentPostProcessor` (regi
 
 - JWT-based stateless authentication
 - `SecurityConfig.java` configura HttpSecurity, JWT filter, CORS
-- `SecurityGraphQLAspect` para seguridad declarativa en resolvers (`@AdminSecured`, `@Unsecured`)
+- `SecurityGraphQLAspect` exige login en todo resolver de query o mutation (salvo `@Unsecured`). **Los roles no van en el token ni en anotaciones**: cada resolver llama a su `*SecurityService` (`TesoreriaSecurityService`, `RrhhSecurityService`, etc.), que lee los roles de la base (issue #177). `@AdminSecured` se borro: nunca funciono.
 - Endpoints protegidos: `/graphql/**`, `/subscriptions/**`
 - Endpoints publicos: `/public/**`, `/login`
 - CSRF deshabilitado, CORS habilitado

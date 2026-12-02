@@ -29,7 +29,6 @@ public class JwtGenerator {
         Claims claims = Jwts.claims()
                 .setSubject(jwtUser.getNickname());
         claims.put("nickname", String.valueOf(jwtUser.getNickname()));
-        claims.put("roles", jwtUser.getRoles());
 
 
         return Jwts.builder()

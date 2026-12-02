@@ -11,11 +11,11 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.authentication.dao.AbstractUserDetailsAuthenticationProvider;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 @Component
@@ -50,8 +50,9 @@ public class JwtAuthenticationProvider extends AbstractUserDetailsAuthentication
         if (jwtUser == null) {
             throw new BadCredentialsException("Token de sesion invalido");
         }
-        List<GrantedAuthority> grantedAuthorities = AuthorityUtils
-                .commaSeparatedStringToAuthorityList(String.valueOf(jwtUser.getRoles()));
+        // Sin autoridades: los roles se leen de la base en cada request (los *SecurityService),
+        // no del token. Antes esto armaba la autoridad literal "null" (issue #177).
+        List<GrantedAuthority> grantedAuthorities = Collections.emptyList();
         return new JwtUserDetails(jwtUser.getNickname(), jwtUser.getPassword(),
                 token,
                 grantedAuthorities);

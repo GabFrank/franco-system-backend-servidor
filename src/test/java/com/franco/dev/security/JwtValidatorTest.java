@@ -160,6 +160,26 @@ class JwtValidatorTest {
                 () -> p.authenticate(new JwtAuthenticationToken(tokenDelFilial("MR", claveNueva()))));
     }
 
+    // --- roles: se leen de la base en cada request (*SecurityService), no del token (#177) ---
+
+    @Test
+    void elTokenNuevoNoLlevaClaimRoles() {
+        JwtClaves c = claves(claveNueva(), "", true);
+        String token = new JwtGenerator(mock(UsuarioService.class), c).generate(usuario("MR"));
+        Claims body = Jwts.parser().setSigningKey(c.firma()).parseClaimsJws(token).getBody();
+        assertFalse(body.containsKey("roles"));
+    }
+
+    @Test
+    void elProviderNoInventaLaAutoridadNull() {
+        JwtClaves c = claves(LEGACY, "", true);
+        JwtAuthenticationProvider p = new JwtAuthenticationProvider(mock(UsuarioService.class));
+        ReflectionTestUtils.setField(p, "validator", new JwtValidator(c));
+
+        Authentication ok = p.authenticate(new JwtAuthenticationToken(tokenViejoDelCentral("MR")));
+        assertTrue(ok.getAuthorities().isEmpty());
+    }
+
     private static JwtUser usuario(String nickname) {
         JwtUser u = new JwtUser();
         u.setNickname(nickname);

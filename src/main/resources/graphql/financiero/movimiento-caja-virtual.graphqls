@@ -48,6 +48,7 @@ enum OrigenMovimientoTipo {
     ACREDITACION_POS
     MALETIN
     VUELTO
+    CAJA_SIN_RETIRO
 }
 
 input MovimientoCajaVirtualInput {

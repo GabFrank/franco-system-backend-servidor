@@ -1,0 +1,39 @@
+"""
+Una caja del PDV sin retiros, para «Ingresar retiro de PDV»: cerrada y sin ingresar, o ya ingresada sin retiro
+(los datos del ingreso, desde cajaVirtualNombre, son null mientras no se ingresó). abierta con ingreso = se
+reabrió después de cargarla.
+"""
+type CajaSinRetiro {
+    cajaId: Int
+    sucursalId: Int
+    sucursalNombre: String
+    cajero: String
+    fechaCierre: Date
+    abierta: Boolean
+    cajaVirtualNombre: String
+    usuario: String
+    ingresadoEn: Date
+    montoGs: Float
+    montoRs: Float
+    montoDs: Float
+}
+
+"El efectivo de una moneda que llegó de una caja sin retiro."
+input MontoMonedaCajaInput {
+    monedaId: ID!
+    monto: Float!
+}
+
+extend type Query {
+    "Las cajas con ese número que no tienen retiros: cerradas sin ingresar, o ya ingresadas sin retiro."
+    cajasSinRetiro(cajaId: ID!, sucId: ID, cajaVirtualDestinoId: ID): [CajaSinRetiro]!
+}
+
+extend type Mutation {
+    """
+    Ingresa a la caja mayor el efectivo de una caja del PDV que cerró sin retiros (por ejemplo, sin luz en la
+    sucursal): un ingreso por moneda. Se anula desde la caja mayor, todas las monedas juntas.
+    """
+    ingresarCajaSinRetiro(cajaId: ID!, sucId: ID!, cajaVirtualId: ID!, montos: [MontoMonedaCajaInput!]!,
+                          observacion: String): Boolean
+}

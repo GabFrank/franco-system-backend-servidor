@@ -38,7 +38,7 @@ class RetiroTesoreriaProcesadorTest {
         com.franco.dev.service.empresarial.SucursalService sucursalService =
                 mock(com.franco.dev.service.empresarial.SucursalService.class);
         procesador = new RetiroTesoreriaProcesador(retiroRepository, retiroDetalleService, cajaVirtualService,
-                tesoreriaService, sucursalService);
+                tesoreriaService, sucursalService, mock(CajaSinRetiroService.class));
 
         caja = new CajaVirtual(); caja.setId(5L);
         gs = new Moneda(); gs.setId(10L); gs.setDenominacion("GUARANIES");
@@ -126,5 +126,22 @@ class RetiroTesoreriaProcesadorTest {
         org.mockito.InOrder orden = inOrder(retiroRepository);
         orden.verify(retiroRepository).lockByIdAndSucursalId(1L, 2L);
         orden.verify(retiroRepository).findSituacion(1L, 2L);
+    }
+
+    @Test
+    void un_retiro_de_una_caja_ya_ingresada_sin_retiro_se_saltea_sin_postear() {
+        CajaSinRetiroService cajaSinRetiro = mock(CajaSinRetiroService.class);
+        RetiroTesoreriaProcesador conGuarda = new RetiroTesoreriaProcesador(retiroRepository, retiroDetalleService,
+                cajaVirtualService, tesoreriaService, mock(com.franco.dev.service.empresarial.SucursalService.class),
+                cajaSinRetiro);
+        Retiro r = retiro(null);
+        r.setCajaSalidaId(9L);
+        enLaBase(r);
+        when(cajaSinRetiro.ingresoActivo(9L, 2L)).thenReturn(Optional.of("La caja #9 ya se ingresó sin retiro"));
+
+        assertFalse(conGuarda.procesar(1L, 2L, null));
+
+        verify(tesoreriaService, never()).registrar(any());
+        assertNull(r.getMovimientoCajaVirtualId());
     }
 }

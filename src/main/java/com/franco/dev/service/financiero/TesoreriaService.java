@@ -227,6 +227,9 @@ public class TesoreriaService {
         if (datos != null && datos.esPataDeTransferencia()) {
             return anularTransferencia(datos, motivo, usuario);
         }
+        if (datos != null && datos.getOrigenTipo() == OrigenMovimientoTipo.CAJA_SIN_RETIRO) {
+            return anularCajaSinRetiro(movimientoId, motivo, usuario);
+        }
         // Con lock: sin él, dos anulaciones del mismo movimiento (dos usuarios, o un reintento tras
         // una respuesta perdida) pasaban las dos y posteaban dos contra-movimientos.
         MovimientoCajaVirtual orig = movimientoRepository.lockById(movimientoId)
@@ -254,6 +257,32 @@ public class TesoreriaService {
         }
         // El límite de antigüedad (CN4) lo aplica revertir(), igual que a los módulos dueños.
         return revertir(orig, motivo, usuario);
+    }
+
+    /**
+     * El ingreso de una caja del PDV sin retiro se anula entero: todas sus monedas (mismo origen, id y sucursal). Una
+     * sola dejaría la caja marcada como ingresada y con el ingreso a medias. Los ids se leen sin lock y después se
+     * lockean por id ascendente, que es también el orden de moneda en que se postearon: dos anulaciones no se
+     * cruzan. Si otra anulación ganó, {@link #revertir} lo detecta y se deshace todo.
+     */
+    private MovimientoCajaVirtual anularCajaSinRetiro(Long movimientoId, String motivo, Usuario usuario) {
+        // Es plata cargada sin declaración del PDV: la anula quien la puede cargar (decisión de Franco, 2026-12-01).
+        seguridad.requireGestionar();
+        List<Long> ids = movimientoRepository.findIdsActivosDelMismoOrigen(movimientoId);
+        if (!ids.contains(movimientoId)) {
+            throw new GraphQLException("El movimiento #" + movimientoId + " ya está anulado.");
+        }
+        List<MovimientoCajaVirtual> movs = new java.util.ArrayList<>();
+        for (Long id : ids) {
+            movs.add(movimientoRepository.lockById(id)
+                    .orElseThrow(() -> new GraphQLException("Movimiento no encontrado: " + id)));
+        }
+        MovimientoCajaVirtual delPedido = null;
+        for (MovimientoCajaVirtual m : movs) {
+            MovimientoCajaVirtual contra = revertir(m, motivo, usuario);
+            if (m.getId().equals(movimientoId)) delPedido = contra;
+        }
+        return delPedido;
     }
 
     private static final String SIN_CONTRAPARTE = "No se pudo identificar la otra pata de esta transferencia:"

@@ -58,8 +58,13 @@ public class PrecioClienteService {
         if (Boolean.TRUE.equals(precio.getPrincipal())) {
             throw new GraphQLException("Un precio principal no se puede reservar: elegí otro precio como principal primero.");
         }
-        Set<Long> ids = new LinkedHashSet<>(clienteIds != null ? clienteIds : Collections.emptyList());
-        ids.remove(null);
+        // El schema declara [Int]: graphql-java entrega Integer aunque la firma diga Long (borrado de tipos).
+        Set<Long> ids = new LinkedHashSet<>();
+        if (clienteIds != null) {
+            for (Object id : clienteIds) {
+                if (id instanceof Number) ids.add(((Number) id).longValue());
+            }
+        }
         if (ids.isEmpty()) throw new GraphQLException("Elegí al menos un cliente.");
         if (ids.contains(0L)) throw new GraphQLException("El consumidor final no puede tener precios reservados.");
 

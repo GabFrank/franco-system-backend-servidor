@@ -70,6 +70,23 @@ class PrecioClienteServiceTest {
     }
 
     @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void reservarConIdsQueLleganComoIntegerDelGraphQL() {
+        // [Int] del schema: graphql-java entrega Integer aunque el metodo declare List<Long> (borrado de tipos).
+        List ids = Arrays.asList(55, 60);
+        service.reservar(10L, ids, autor);
+        verify(repository, times(2)).save(any());
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void reservarClienteCeroComoIntegerRechaza() {
+        List ids = Collections.singletonList(0);
+        assertEquals("El consumidor final no puede tener precios reservados.",
+                mensaje(() -> service.reservar(10L, ids, autor)));
+    }
+
+    @Test
     void reservarPrecioPrincipalRechaza() {
         precio.setPrincipal(true);
         assertEquals("Un precio principal no se puede reservar: elegí otro precio como principal primero.",

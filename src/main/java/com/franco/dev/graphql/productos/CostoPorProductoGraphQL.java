@@ -12,6 +12,7 @@ import com.franco.dev.fmc.service.PushNotificationService;
 import com.franco.dev.graphql.productos.input.CostoPorProductoInput;
 import com.franco.dev.service.empresarial.SucursalService;
 import com.franco.dev.service.personas.UsuarioService;
+import com.franco.dev.service.productos.CosteoMoneda;
 import com.franco.dev.service.productos.CostosPorProductoService;
 import com.franco.dev.service.productos.ProductoService;
 import graphql.kickstart.tools.GraphQLMutationResolver;
@@ -24,6 +25,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import com.franco.dev.utilitarios.Paginacion;
 import org.springframework.stereotype.Component;
 
@@ -43,6 +45,9 @@ public class CostoPorProductoGraphQL implements GraphQLQueryResolver, GraphQLMut
 
     @Autowired
     private CostosPorProductoService service;
+
+    @Autowired
+    private CosteoMoneda costeoMoneda;
 
     @SuppressWarnings("unused")
     @Autowired
@@ -69,7 +74,8 @@ public class CostoPorProductoGraphQL implements GraphQLQueryResolver, GraphQLMut
     @Autowired
     private Environment env;
     public Page<CostoPorProducto> costosPorProductoId(Long id, Integer page, Integer size) {
-        Pageable pageable = Paginacion.of(page, size);
+        // La derivada no tiene orden: el mas nuevo primero, y paginas sin repetidos (#674).
+        Pageable pageable = Paginacion.of(page, size, Sort.by(Sort.Direction.DESC, "id"));
         return service.findByProductoId(id, pageable);
     }
 
@@ -79,6 +85,15 @@ public class CostoPorProductoGraphQL implements GraphQLQueryResolver, GraphQLMut
         CostoPorProducto referenciaAnterior = obtenerReferenciaAnterior(input);
         ModelMapper m = new ModelMapper();
         CostoPorProducto e = m.map(input, CostoPorProducto.class);
+        if (input.getCostoMedioCosteo() != null) {
+            costeoMoneda.ajusteManual(e, input.getCostoMedioCosteo(), input.getMonedaCosteoId());
+        } else {
+            // ModelMapper arma un stub de monedaCosteo con un monedaCosteoId suelto: sin valor no hay costeo
+            e.setMonedaCosteo(null);
+            e.setCotizacionCosteo(null);
+            e.setCostoMedioCosteo(null);
+            e.setUltimoPrecioCompraCosteo(null);
+        }
         e = service.save(e);
         enviarNotificacionAjusteCosto(input, e, referenciaAnterior);
         return e;

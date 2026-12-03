@@ -58,9 +58,9 @@ public interface MovimientoCajaVirtualRepository extends JpaRepository<Movimient
     /** ¿Existe el contra-movimiento de este movimiento? Un inactivo sin contra es un dato roto, no una anulación. */
     boolean existsByOrigenTipoAndOrigenId(OrigenMovimientoTipo origenTipo, Long origenId);
 
-    Page<MovimientoCajaVirtual> findByCajaVirtualIdOrderByCreadoEnDesc(Long cajaVirtualId, Pageable pageable);
+    Page<MovimientoCajaVirtual> findByCajaVirtualIdOrderByCreadoEnDescIdDesc(Long cajaVirtualId, Pageable pageable);
 
-    Page<MovimientoCajaVirtual> findByCajaVirtualIdAndCreadoEnBetweenOrderByCreadoEnDesc(
+    Page<MovimientoCajaVirtual> findByCajaVirtualIdAndCreadoEnBetweenOrderByCreadoEnDescIdDesc(
             Long cajaVirtualId, LocalDateTime inicio, LocalDateTime fin, Pageable pageable);
 
     List<MovimientoCajaVirtual> findByCajaVirtualIdAndActivoTrue(Long cajaVirtualId);
@@ -72,6 +72,13 @@ public interface MovimientoCajaVirtualRepository extends JpaRepository<Movimient
     List<MovimientoCajaVirtual> findByOrigenTipoAndOrigenIdAndActivoTrueOrderByCajaVirtualIdAscIdAsc(
             OrigenMovimientoTipo origenTipo, Long origenId);
 
+    /** Contra-movimientos de la anulación de una operación financiera (los de sus patas de caja), por id. */
+    @Query("select c from MovimientoCajaVirtual c where c.origenTipo = com.franco.dev.domain.financiero.enums.OrigenMovimientoTipo.ANULACION"
+            + " and c.origenId in (select m.id from MovimientoCajaVirtual m"
+            + " where m.origenTipo = com.franco.dev.domain.financiero.enums.OrigenMovimientoTipo.OPERACION_FINANCIERA"
+            + " and m.origenId = :operacionId) order by c.id asc")
+    List<MovimientoCajaVirtual> findAnulacionesDeOperacion(@Param("operacionId") Long operacionId);
+
     /**
      * Igual que el anterior pero acotado a la sucursal del documento de origen.
      *
@@ -82,6 +89,15 @@ public interface MovimientoCajaVirtualRepository extends JpaRepository<Movimient
      */
     List<MovimientoCajaVirtual> findByOrigenTipoAndOrigenIdAndOrigenSucursalIdAndActivoTrue(
             OrigenMovimientoTipo origenTipo, Long origenId, Long origenSucursalId);
+
+    /**
+     * Los movimientos activos con el mismo origen (tipo, id y sucursal) que este, él incluido, por id ascendente.
+     * Un activo nulo cuenta como activo. Se lee sin lock: es la lista que después se lockea en ese orden.
+     */
+    @Query("select h.id from MovimientoCajaVirtual m, MovimientoCajaVirtual h where m.id = :id"
+            + " and h.origenTipo = m.origenTipo and h.origenId = m.origenId and h.origenSucursalId = m.origenSucursalId"
+            + " and (h.activo is null or h.activo = true) order by h.id asc")
+    List<Long> findIdsActivosDelMismoOrigen(@Param("id") Long id);
 
     /** Igual que el anterior, también con los ya revertidos: para saber en qué cajas estuvo un retiro. */
     List<MovimientoCajaVirtual> findByOrigenTipoAndOrigenIdAndOrigenSucursalId(
@@ -98,7 +114,7 @@ public interface MovimientoCajaVirtualRepository extends JpaRepository<Movimient
             + "and (:tipo is null or cast(m.tipoMovimiento as string) = :tipo) "
             + "and (:monedaId is null or m.moneda.id = :monedaId) "
             + "and (:soloActivos = false or m.activo = true) "
-            + "order by m.creadoEn desc";
+            + "order by m.creadoEn desc, m.id desc";
 
     @Query(FILTER_JPQL)
     Page<MovimientoCajaVirtual> filter(@Param("cajaId") Long cajaId,

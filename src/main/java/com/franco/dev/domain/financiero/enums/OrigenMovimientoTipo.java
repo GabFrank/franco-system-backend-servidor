@@ -33,5 +33,8 @@ public enum OrigenMovimientoTipo {
     MALETIN,
     /** Ingreso con el que se devuelve lo que sobró de un egreso (origenId = el egreso). Anulable desde la
      *  caja mayor: al anularlo, el egreso vuelve a tener pendiente. */
-    VUELTO
+    VUELTO,
+    /** Efectivo de una caja del PDV que cerró sin retiros (origenId = la caja, origenSucursalId = su sucursal):
+     *  lo carga tesorería con los montos que llegaron. Anulable desde la caja mayor, todas sus monedas juntas. */
+    CAJA_SIN_RETIRO
 }

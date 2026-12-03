@@ -57,7 +57,8 @@ class RetiroVerificacionConteoValidoTest {
         service = new RetiroVerificacionService(retiroRepository, retiroDetalleService, verificacionRepository,
                 casoRepository, mock(MovimientoCajaVirtualRepository.class), cajaVirtualService, monedaService,
                 tesoreria, mock(TesoreriaSecurityService.class),
-                mock(com.franco.dev.service.empresarial.SucursalService.class));
+                mock(com.franco.dev.service.empresarial.SucursalService.class),
+                mock(CajaSinRetiroService.class));
 
         Retiro retiro = new Retiro();
         retiro.setId(1151L);
@@ -115,6 +116,30 @@ class RetiroVerificacionConteoValidoTest {
     void una_moneda_inexistente_se_rechaza_con_mensaje_claro() {
         GraphQLException e = rechazo(conteo(1, "1000000"), conteo(2, "100"), conteo(99, "5"));
         assertEquals("La moneda 99 no existe.", e.getMessage());
+    }
+
+    @Test
+    void una_moneda_no_declarada_e_inactiva_se_rechaza() {
+        Moneda usInactiva = moneda(3, "DOLAR", 2);
+        usInactiva.setActivo(false);
+        when(monedaService.findById(3L)).thenReturn(Optional.of(usInactiva));
+        GraphQLException e = rechazo(conteo(1, "1000000"), conteo(2, "100"), conteo(3, "50"));
+        assertTrue(e.getMessage().contains("DOLAR") && e.getMessage().contains("inactiva"), e.getMessage());
+    }
+
+    @Test
+    void una_moneda_declarada_e_inactiva_se_acepta() {
+        RS.setActivo(false);
+        try {
+            when(verificacionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+            com.franco.dev.domain.financiero.MovimientoCajaVirtual mov = new com.franco.dev.domain.financiero.MovimientoCajaVirtual();
+            mov.setId(78L);
+            when(tesoreria.registrar(any())).thenReturn(mov);
+            assertDoesNotThrow(() -> service.verificar(1151L, 24L, 3L,
+                    Arrays.asList(conteo(1, "1000000"), conteo(2, "100")), false, null, null));
+        } finally {
+            RS.setActivo(null);
+        }
     }
 
     @Test

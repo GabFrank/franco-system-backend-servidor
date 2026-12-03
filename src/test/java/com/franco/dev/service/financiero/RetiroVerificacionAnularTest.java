@@ -51,7 +51,8 @@ class RetiroVerificacionAnularTest {
         service = new RetiroVerificacionService(retiroRepository, mock(RetiroDetalleService.class),
                 verificacionRepository, casoRepository, movimientoRepository, mock(CajaVirtualService.class),
                 mock(MonedaService.class), tesoreriaService, seguridad,
-                mock(com.franco.dev.service.empresarial.SucursalService.class));
+                mock(com.franco.dev.service.empresarial.SucursalService.class),
+                mock(CajaSinRetiroService.class));
 
         verificacion = new RetiroVerificacion();
         verificacion.setId(30L);

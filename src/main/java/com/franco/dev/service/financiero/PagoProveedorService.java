@@ -765,7 +765,8 @@ public class PagoProveedorService {
         }
         Map<Long, Cheque> chequePorRef = new LinkedHashMap<>();
         for (Map.Entry<Long, LineaPago> e : primeraLineaCheque.entrySet()) {
-            chequePorRef.put(e.getKey(), emitirCheque(e.getValue(), sumaChequeRef.get(e.getKey()), provNombre, etiquetaPago, usuario));
+            chequePorRef.put(e.getKey(), emitirCheque(e.getValue(), sumaChequeRef.get(e.getKey()), provNombre, etiquetaPago, usuario,
+                    proveedor));
         }
 
         // 4) Detalles (uno por línea) apuntando al movimiento consolidado + evento, y saldar cada solicitud.
@@ -845,7 +846,8 @@ public class PagoProveedorService {
     }
 
     /** Emite un cheque físico (total = suma de sus partes). Diferido reserva saldo; contado debita. */
-    private Cheque emitirCheque(LineaPago l, BigDecimal total, String provNombre, String etiquetaPago, Usuario usuario) {
+    private Cheque emitirCheque(LineaPago l, BigDecimal total, String provNombre, String etiquetaPago, Usuario usuario,
+                                com.franco.dev.domain.personas.Proveedor proveedor) {
         if (l.getChequeraId() == null) throw new GraphQLException("La forma de pago con cheque requiere una chequera");
         Chequera chequera = chequeraRepository.findById(l.getChequeraId())
                 .orElseThrow(() -> new GraphQLException("Chequera no encontrada"));
@@ -859,6 +861,8 @@ public class PagoProveedorService {
         cheque.setBeneficiario(l.getBeneficiario() != null ? l.getBeneficiario() : provNombre);
         cheque.setNominal(l.getNominal() != null ? l.getNominal() : Boolean.TRUE);
         cheque.setConcepto(etiquetaPago);
+        // A quién se le pagó, para el tablero de cheques (issue #601). Null en los pagos sin proveedor (RRHH, gastos).
+        cheque.setProveedor(proveedor);
         return chequeGestionService.emitir(cheque, usuario);
     }
 
@@ -870,6 +874,14 @@ public class PagoProveedorService {
      */
     @Transactional
     public Pago anularPagoCpp(Long pagoId, String motivo, Usuario usuario) {
+        return anularPagoCpp(pagoId, motivo, null, usuario);
+    }
+
+    /** {@code anulacionCheque}: motivo de la lista para todos los cheques del pago (#807); null = como antes. */
+    @Transactional
+    public Pago anularPagoCpp(Long pagoId, String motivo,
+                              com.franco.dev.graphql.financiero.input.AnulacionChequeInput anulacionCheque, Usuario usuario) {
+        ChequeGestionService.validarAnulacionCheque(anulacionCheque);
         // Con lock: el pago se puede anular desde su fila de caja y desde su fila de banco. Sin el,
         // dos anulaciones simultaneas pasan las dos el chequeo de CANCELADO y cada una postea su
         // contra-movimiento (TesoreriaService.revertir no mira si el original ya esta revertido).
@@ -914,7 +926,7 @@ public class PagoProveedorService {
         for (PagoSolicitudDetalle d : detalles) {
             if (d.getChequeId() != null) {
                 // Cheque: diferido libera la reserva; contado revierte su movimiento bancario (no bloquea).
-                chequeGestionService.anularPorPago(d.getChequeId(), razon, usuario);
+                chequeGestionService.anularPorPago(d.getChequeId(), razon, anulacionCheque, usuario);
             } else if (d.getMovimientoCajaVirtualId() != null && cajaRevertidas.add(d.getMovimientoCajaVirtualId())) {
                 tesoreriaService.revertir(tesoreriaService.findMovimiento(d.getMovimientoCajaVirtualId()), razon, usuario);
             } else if (d.getMovimientoBancarioId() != null && bancoRevertidas.add(d.getMovimientoBancarioId())) {

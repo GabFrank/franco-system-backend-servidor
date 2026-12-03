@@ -39,7 +39,8 @@ class RetiroVerificacionRolCajaTest {
         service = new RetiroVerificacionService(retiroRepository, mock(RetiroDetalleService.class),
                 mock(RetiroVerificacionRepository.class), mock(RetiroCasoRepository.class),
                 mock(MovimientoCajaVirtualRepository.class), cajaVirtualService, mock(MonedaService.class),
-                mock(TesoreriaService.class), seguridad, mock(com.franco.dev.service.empresarial.SucursalService.class));
+                mock(TesoreriaService.class), seguridad, mock(com.franco.dev.service.empresarial.SucursalService.class),
+                mock(CajaSinRetiroService.class));
 
         caja = new CajaVirtual();
         caja.setId(CAJA);

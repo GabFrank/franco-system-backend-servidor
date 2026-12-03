@@ -38,6 +38,7 @@ public class RetiroTesoreriaProcesador {
     private final CajaVirtualService cajaVirtualService;
     private final TesoreriaService tesoreriaService;
     private final SucursalService sucursalService;
+    private final CajaSinRetiroService cajaSinRetiro;
 
     /** Postea el ingreso a la caja mayor y marca el retiro, todo en una transacción.
      *  {@code usuario} = responsable del ingreso (operador de tesorería); el poller pasa null. */
@@ -59,6 +60,13 @@ public class RetiroTesoreriaProcesador {
             log.warn("RetiroTesoreriaProcesador: el retiro {}/{} está cancelado, no se ingresa", retiroId, sucursalId);
             return false;
         }
+        // Su caja ya entró sin retiro: se saltea (el ingreso directo y la verificación lo rechazan con el motivo).
+        if (cajaSinRetiro.ingresoActivo(fresh.getCajaSalidaId(), sucursalId).isPresent()) {
+            // debug: el poller lo vuelve a ver cada minuto hasta que alguien anule ese ingreso.
+            log.debug("RetiroTesoreriaProcesador: la caja {}/{} del retiro {} ya se ingresó sin retiro, no se ingresa",
+                    fresh.getCajaSalidaId(), sucursalId, retiroId);
+            return false;
+        }
         CajaVirtual caja = cajaVirtualService.findById(fresh.getCajaVirtualId()).orElse(null);
         if (caja == null) {
             log.warn("RetiroTesoreriaProcesador: caja mayor {} no existe (retiro {})", fresh.getCajaVirtualId(), fresh.getId());
@@ -77,7 +85,7 @@ public class RetiroTesoreriaProcesador {
         String nombreSucursal = sucursalService.findById(fresh.getSucursalId())
                 .map(com.franco.dev.domain.empresarial.Sucursal::getNombre)
                 .orElse("Sucursal " + fresh.getSucursalId());
-        String descripcion = "Retiro #" + fresh.getId() + " - " + nombreSucursal;
+        String descripcion = RetiroDescripcion.de(fresh, nombreSucursal);
 
         Long ultimoMovId = null;
         for (Map.Entry<Long, Double> e : porMoneda.entrySet()) {

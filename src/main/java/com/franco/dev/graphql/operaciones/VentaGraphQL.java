@@ -44,6 +44,10 @@ import com.franco.dev.service.operaciones.PrecioCobrado;
 import com.franco.dev.service.operaciones.VentaItemService;
 import com.franco.dev.service.operaciones.VentaObservacionService;
 import com.franco.dev.service.impresion.ImpresionService;
+import com.franco.dev.service.impresion.DatosCajaReporte;
+import com.franco.dev.service.financiero.ConteoService;
+import com.franco.dev.domain.financiero.Conteo;
+import com.franco.dev.domain.financiero.PdvCaja;
 import com.franco.dev.service.operaciones.VentaService;
 import com.franco.dev.domain.operaciones.CobroDetalle;
 import com.franco.dev.domain.operaciones.dto.ReporteVentaItemDto;
@@ -83,6 +87,7 @@ import javax.imageio.ImageIO;
 import javax.print.PrintService;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.io.OutputStream;
 import java.text.NumberFormat;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -143,6 +148,9 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
 
     @Autowired
     private CobroDetalleService cobroDetalleService;
+
+    @Autowired
+    private ConteoService conteoService;
 
     @Autowired
     private VentaObservacionService ventaObservacionService;
@@ -233,10 +241,30 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
         }
     }
 
-    public void printTicket58mm(Venta venta, Cobro cobro, List<VentaItem> ventaItemList,
+    /** Imprime en la cola {@code printerName} del host. Devuelve false si esa impresora no existe. */
+    public boolean printTicket58mm(Venta venta, Cobro cobro, List<VentaItem> ventaItemList,
             List<CobroDetalleInput> cobroDetalleList, Boolean reimpresion, String printerName, String local)
             throws Exception {
-        PrintService selectedPrintService = null;
+        PrintService selectedPrintService = printingService.getPrintService(printerName);
+        if (selectedPrintService == null) {
+            selectedPrintService = printingService.setPrintService(printerName);
+        }
+        if (selectedPrintService == null) {
+            return false;
+        }
+        PrinterOutputStream printerOutputStream = new PrinterOutputStream(selectedPrintService);
+        printTicket58mm(venta, cobro, ventaItemList, cobroDetalleList, reimpresion, local, printerOutputStream);
+        printerOutputStream.close();
+        return true;
+    }
+
+    /**
+     * El mismo ticket escrito en {@code destino}, sin buscar impresora ("Imprimir desde esta PC" lo pide en
+     * memoria: ticketEscpos VENTA).
+     */
+    public void printTicket58mm(Venta venta, Cobro cobro, List<VentaItem> ventaItemList,
+            List<CobroDetalleInput> cobroDetalleList, Boolean reimpresion, String local, OutputStream destino)
+            throws Exception {
         // if (sucursal == null) {
         // sucursal = sucursalService.sucursalActual();
         // }
@@ -267,13 +295,7 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
                 }
             }
         }
-        selectedPrintService = printingService.getPrintService(printerName);
-        if (selectedPrintService == null) {
-            selectedPrintService = printingService.setPrintService(printerName);
-        }
-        if (selectedPrintService != null) {
-            PrinterOutputStream printerOutputStream = new PrinterOutputStream(selectedPrintService);
-
+        {
             // creating the EscPosImage, need buffered image and algorithm.
             DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm");
             // Styles
@@ -285,7 +307,7 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
             imageBufferedImage = resize(imageBufferedImage, 200, 100);
             RasterBitImageWrapper imageWrapper = new RasterBitImageWrapper();
             EscPos escpos = null;
-            escpos = new EscPos(printerOutputStream);
+            escpos = new EscPos(destino);
             Bitonal algorithm = new BitonalThreshold();
             EscPosImage escposImage = new EscPosImage(new CoffeeImageImpl(imageBufferedImage), algorithm);
             imageWrapper.setJustification(EscPosConst.Justification.Center);
@@ -370,32 +392,40 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
             escpos.writeLF(center.setBold(true), "GRACIAS POR LA PREFERENCIA");
             escpos.feed(5);
             escpos.close();
-            printerOutputStream.close();
         }
     }
 
-    public Boolean reimprimirVenta(Long id, String printerName, String local, Long sucId) throws Exception {
-        seg.requireSuperusuario(); // el PDV reimprime contra el filial
-        Venta venta = service.findById(new EmbebedPrimaryKey(id, sucId)).orElse(null);
-        if (venta != null) {
-            Cobro cobro = cobroGraphQL.cobro(venta.getCobro().getId(), sucId).orElse(null);
-            List<VentaItem> ventaItemList = ventaItemGraphQL.ventaItemListPorVentaId(venta.getId(), sucId);
-            if (cobro != null) {
-                List<CobroDetalleInput> cobroDetalleList = new ArrayList<>();
-                FacturaLegal facturaLegal = facturaLegalGraphQL.facturaLegalPorVenta(venta.getId(),
-                        venta.getSucursalId());
-                if (facturaLegal != null) {
-                    if (!Boolean.TRUE.equals(facturaLegalGraphQL.reimprimirFacturaLegal(facturaLegal.getId(),
-                            venta.getSucursalId(), printerName))) {
-                        throw new GraphQLException("No se pudo reimprimir la factura");
-                    }
-                } else {
-                    printTicket58mm(venta, cobro, ventaItemList, cobroDetalleList, true, printerName, local);
-                }
-                return true;
-            }
+    /**
+     * La venta a reimprimir desde la caja (por servidor o ticketEscpos VENTA): el dueño de su caja o ANALISIS
+     * DE CAJA, como "Imprimir Cierre". Lanza si no existe o no tiene cobro.
+     */
+    public Venta ventaParaReimprimir(Long id, Long sucId) {
+        Venta venta = sucId != null ? service.findById(new EmbebedPrimaryKey(id, sucId)).orElse(null) : null;
+        if (venta == null) {
+            throw new GraphQLException("La venta " + id + " (sucursal " + sucId + ") no existe");
         }
-        return false;
+        seg.requireUsuarioORol(PdvCajaGraphQL.duenio(venta.getCaja()), TesoreriaSecurityService.ANALISIS_DE_CAJA);
+        if (venta.getCobro() == null) {
+            throw new GraphQLException("La venta " + id + " no tiene cobro: no se puede reimprimir");
+        }
+        return venta;
+    }
+
+    public Boolean reimprimirVenta(Long id, String printerName, String local, Long sucId) throws Exception {
+        Venta venta = ventaParaReimprimir(id, sucId);
+        FacturaLegal facturaLegal = facturaLegalGraphQL.facturaLegalPorVenta(venta.getId(), venta.getSucursalId());
+        if (facturaLegal != null) {
+            if (!Boolean.TRUE.equals(facturaLegalGraphQL.reimprimirFacturaLegal(facturaLegal.getId(),
+                    venta.getSucursalId(), printerName))) {
+                throw new GraphQLException("No se pudo reimprimir la factura");
+            }
+            return true;
+        }
+        List<VentaItem> ventaItemList = ventaItemGraphQL.ventaItemListPorVentaId(venta.getId(), sucId);
+        if (!printTicket58mm(venta, venta.getCobro(), ventaItemList, new ArrayList<>(), true, printerName, local)) {
+            throw new GraphQLException("No se encontró la impresora " + printerName + " en el servidor");
+        }
+        return true;
     }
 
     public Page<Venta> ventasPorCajaId(
@@ -719,6 +749,12 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
             String fechaInicio,
             String fechaFin,
             Long usuarioId) {
+        // La caja se filtra solo por id: sin sucursal se mezclaría la caja de igual número de todas las sucursales
+        if (idCaja != null && sucId == null) {
+            throw new GraphQLException("Para el reporte de una caja hace falta su sucursal");
+        }
+        // Con caja, el mismo acceso que su lista de ventas (dueño o lectura de caja): el PDF lleva sus conteos y balance
+        if (idCaja != null) PdvCajaGraphQL.exigirLecturaDeCaja(seg, pdvCajaService, idCaja, sucId);
 
         // Cargar todas las ventas sin límite de paginación
         Pageable allPages = PageRequest.of(0, Integer.MAX_VALUE);
@@ -847,7 +883,33 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
                 totales.general, totales.efectivo, totales.tarjeta,
                 totales.convenio, totales.transferencia, totales.otros,
                 totalDescuentos, totalCanceladas,
-                usuario);
+                usuario,
+                idCaja != null ? datosCajaReporte(idCaja, sucId) : null);
+    }
+
+    /**
+     * Bloque «Caja» del reporte de ventas: los mismos números que la pestaña de la caja (conteos por moneda y el
+     * «Total General» del balance). Una caja que el central todavía no tiene sale sin bloque.
+     */
+    private DatosCajaReporte datosCajaReporte(Long cajaId, Long sucId) {
+        PdvCaja caja = pdvCajaService.findById(cajaId, sucId);
+        if (caja == null) return null;
+        Double totalVentas = null;
+        List<Object[]> sumario = service.getRepository().sumarioVentasPorCajaAndSurusal(cajaId, sucId);
+        if (!sumario.isEmpty() && sumario.get(0)[15] != null) {
+            totalVentas = ((Number) sumario.get(0)[15]).doubleValue(); // totalGeneral, como PdvCajaService.generarBalance
+        }
+        return DatosCajaReporte.de(caja, totalesConteo(caja.getConteoApertura()),
+                totalesConteo(caja.getConteoCierre()), totalVentas);
+    }
+
+    /** {Gs, Rs, Ds} del conteo, como ConteoResolver.totalGs/Rs/Ds; null sin conteo. */
+    private Double[] totalesConteo(Conteo conteo) {
+        if (conteo == null) return null;
+        return new Double[]{
+                conteoService.getTotalPorMoneda(conteo.getId(), 1L, conteo.getSucursalId()),
+                conteoService.getTotalPorMoneda(conteo.getId(), 2L, conteo.getSucursalId()),
+                conteoService.getTotalPorMoneda(conteo.getId(), 3L, conteo.getSucursalId())};
     }
 
     public String reporteGenericVentasDetallado(

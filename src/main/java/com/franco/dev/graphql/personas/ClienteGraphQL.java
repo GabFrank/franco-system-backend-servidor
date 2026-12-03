@@ -16,6 +16,7 @@ import com.franco.dev.service.personas.ClienteService;
 import com.franco.dev.service.personas.FuncionarioService;
 import com.franco.dev.service.personas.PersonaService;
 import com.franco.dev.service.personas.UsuarioService;
+import graphql.GraphQLException;
 import graphql.kickstart.tools.GraphQLMutationResolver;
 import graphql.kickstart.tools.GraphQLQueryResolver;
 import org.modelmapper.ModelMapper;
@@ -25,6 +26,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -45,6 +48,9 @@ public class ClienteGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
 
     @Autowired
     private PersonaService personaService;
+
+    @Autowired
+    private com.franco.dev.service.general.PaisService paisService;
 
     @Autowired
     private ContactoService contactoService;
@@ -98,6 +104,23 @@ public class ClienteGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     /** Los roles con los que el desktop abre Clientes (VER USUARIOS) y Personas (VER PERSONAS). */
     static final String[] ROLES_CLIENTES = {"VER USUARIOS", "VER PERSONAS"};
 
+    /** Fija (o quita, con null) el tope de descuento propio del cliente. Exige TESORERIA GESTIONAR. */
+    public Cliente saveClienteDescuentoTope(Long clienteId, BigDecimal porcentaje) {
+        seg.requireGestionar();
+        BigDecimal pct = null;
+        if (porcentaje != null) {
+            pct = porcentaje.setScale(2, RoundingMode.HALF_UP);
+            if (pct.signum() <= 0 || pct.compareTo(new BigDecimal("100")) > 0) {
+                throw new GraphQLException("El tope de descuento del cliente tiene que ser mayor a 0 y hasta 100. "
+                        + "Vacío = usa el tope general.");
+            }
+        }
+        Cliente cliente = service.findById(clienteId)
+                .orElseThrow(() -> new GraphQLException("No existe el cliente " + clienteId));
+        cliente.setDescuentoTopePorcentaje(pct);
+        return service.save(cliente);
+    }
+
     public Cliente saveCliente(ClienteInput input) {
         seg.requireAnyRole(ROLES_CLIENTES);
         Cliente previo = protegerCredito(input);
@@ -106,6 +129,8 @@ public class ClienteGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
         Cliente e = m.map(input, Cliente.class);
         // el input no trae el saldo de la cuenta corriente: sin esto cada edicion lo dejaba en null
         if (previo != null) e.setSaldoActual(previo.getSaldoActual());
+        // el input no trae el tope de descuento propio: se cambia con su mutation, no con cada edicion
+        if (previo != null) e.setDescuentoTopePorcentaje(previo.getDescuentoTopePorcentaje());
         // ClienteInput no trae creadoEn: sin esto cada edicion lo dejaba en null
         if (previo != null) e.setCreadoEn(previo.getCreadoEn());
         if (input.getActivo() == null) {
@@ -141,6 +166,13 @@ public class ClienteGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
         }
         if (input.getNombre() != null && !input.getNombre().equals(e.getPersona().getNombre())) {
             e.getPersona().setNombre(input.getNombre());
+            modifPersona = true;
+        }
+        // Pais del receptor (#666): el ModelMapper no lo mapea (paisId no es un campo de Cliente).
+        if (input.getPaisId() != null && (e.getPersona().getPais() == null
+                || !input.getPaisId().equals(e.getPersona().getPais().getId()))) {
+            e.getPersona().setPais(paisService.findById(input.getPaisId())
+                    .orElseThrow(() -> new graphql.GraphQLException("No existe el pais " + input.getPaisId())));
             modifPersona = true;
         }
         if (modifPersona) {
@@ -215,6 +247,10 @@ public class ClienteGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
             return null;
         }
 
+        // Un pasaporte (#666) no se reduce a sus digitos ("FX987654" traeria a la persona o al RUC 987654):
+        // se busca tal cual, sin consultar SET ni crear.
+        if (tieneLetras(texto)) return service.findByPersonaDocumento(texto.trim().toUpperCase());
+
         // Limpiar documento (remover guiones y caracteres especiales)
         String documentoLimpio = texto.trim().replaceAll("[^0-9]", "");
 
@@ -240,6 +276,17 @@ public class ClienteGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
 
         if (texto == null || texto.trim().isEmpty()) {
             response.getErrores().add("El documento no puede estar vacío");
+            return response;
+        }
+
+        if (tieneLetras(texto)) {
+            Cliente cliente = service.findByPersonaDocumento(texto.trim().toUpperCase());
+            if (cliente != null) {
+                response.setCliente(cliente);
+                response.setExito(true);
+            } else {
+                response.getErrores().add("No hay un cliente con el documento " + texto.trim());
+            }
             return response;
         }
 
@@ -279,6 +326,11 @@ public class ClienteGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
         }
 
         return response;
+    }
+
+    /** Pasaporte o documento extranjero (#666): no es un RUC ni una cedula. */
+    static boolean tieneLetras(String documento) {
+        return documento != null && documento.matches(".*[A-Za-z].*");
     }
 
 }

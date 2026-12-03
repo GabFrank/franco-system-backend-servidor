@@ -57,6 +57,16 @@ public class PresentacionResolver implements GraphQLResolver<Presentacion> {
         return precioPorSucursalService.findByPresentacionId(p.getId());
     }
 
+    @Autowired
+    private com.franco.dev.service.productos.PrecioClienteService precioClienteService;
+
+    /** Los precios sin reserva para clientes: para el kiosco y catalogos publicos. La ficha usa precios. */
+    public List<PrecioPorSucursal> preciosPublicos(Presentacion p){
+        java.util.Map<Long, java.util.Set<Long>> reservas = precioClienteService.snapshot();
+        return precios(p).stream().filter(pr -> pr != null && !reservas.containsKey(pr.getId()))
+                .collect(java.util.stream.Collectors.toList());
+    }
+
     public Codigo codigoPrincipal(Presentacion p){
         return codigoService.findPrincipalByPresentacionId(p.getId());
     }

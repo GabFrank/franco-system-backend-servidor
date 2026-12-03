@@ -46,6 +46,7 @@ public class RetiroVerificacionService {
     private final TesoreriaService tesoreriaService;
     private final TesoreriaSecurityService seguridad;
     private final com.franco.dev.service.empresarial.SucursalService sucursalService;
+    private final CajaSinRetiroService cajaSinRetiro;
 
     /** Lo que el usuario contó de una moneda. */
     @Data
@@ -97,6 +98,10 @@ public class RetiroVerificacionService {
                 .orElse(retiro.getEstado() == com.franco.dev.domain.financiero.enums.EstadoRetiro.CANCELADO)) {
             throw new GraphQLException("El retiro #" + retiroId + " está cancelado: habilitalo antes de verificarlo.");
         }
+        // Su caja ya entró sin retiro (el retiro llegó tarde, se habilitó o la caja se reabrió): la plata entraría dos veces.
+        cajaSinRetiro.ingresoActivo(retiro.getCajaSalidaId(), sucursalId).ifPresent(texto -> {
+            throw new GraphQLException(texto + CajaSinRetiroService.ANULAR_ANTES_DEL_RETIRO);
+        });
 
         CajaVirtual caja = cajaVirtualService.findById(cajaVirtualId)
                 .orElseThrow(() -> new GraphQLException("Caja mayor no encontrada: " + cajaVirtualId));
@@ -136,6 +141,12 @@ public class RetiroVerificacionService {
             ConteoMoneda c = contadoPorMoneda.get(monedaId);
             Moneda moneda = monedaService.findById(monedaId)
                     .orElseThrow(() -> new GraphQLException("La moneda " + monedaId + " no existe."));
+            // Una moneda que el cajero no declaró (sobrante en otra moneda, desk #670) tiene que estar
+            // activa. Una declarada se acepta igual: el retiro ya existe y no se le puede cambiar.
+            if (!declaradoPorMoneda.containsKey(monedaId) && Boolean.FALSE.equals(moneda.getActivo())) {
+                throw new GraphQLException("La moneda " + moneda.getDenominacion()
+                        + " está inactiva: no se puede contar en un retiro que no la declaró.");
+            }
             BigDecimal contado = contadoValido(
                     c != null && c.getContado() != null ? c.getContado() : BigDecimal.ZERO, moneda, retiroId);
             BigDecimal diferencia = contado.subtract(declarado);
@@ -147,10 +158,7 @@ public class RetiroVerificacionService {
             d.setDiferencia(diferencia);
             if (diferencia.signum() != 0) {
                 hayDiferencia = true;
-                d.setCategoria(c != null && c.getCategoria() != null
-                        ? c.getCategoria()
-                        : (diferencia.signum() < 0 ? CategoriaDiferenciaRetiro.FALTANTE
-                                                   : CategoriaDiferenciaRetiro.SOBRANTE));
+                d.setCategoria(categoriaDe(c != null ? c.getCategoria() : null, diferencia));
             }
             verificacion.agregarDetalle(d);
         }
@@ -174,6 +182,19 @@ public class RetiroVerificacionService {
         if (hayDiferencia) abrirCaso(guardada, usuario);
 
         return guardada;
+    }
+
+    /**
+     * El motivo de una diferencia distinta de cero. FALTANTE y SOBRANTE los dice el signo, no el cliente: el
+     * desktop fijaba el motivo con el primer dígito tipeado (5 contra 200 declarados) y no lo recalculaba al
+     * llegar a 500 (retiro 2108 de la 22). Los demás motivos los elige el usuario y se respetan.
+     */
+    static CategoriaDiferenciaRetiro categoriaDe(CategoriaDiferenciaRetiro elegida, BigDecimal diferencia) {
+        if (elegida != null && elegida != CategoriaDiferenciaRetiro.FALTANTE
+                && elegida != CategoriaDiferenciaRetiro.SOBRANTE) {
+            return elegida;
+        }
+        return diferencia.signum() < 0 ? CategoriaDiferenciaRetiro.FALTANTE : CategoriaDiferenciaRetiro.SOBRANTE;
     }
 
     /** Por debajo de esto, la diferencia con el monto redondeado es ruido de punto flotante del cliente. */
@@ -230,7 +251,7 @@ public class RetiroVerificacionService {
         String nombreSucursal = sucursalService.findById(retiro.getSucursalId())
                 .map(com.franco.dev.domain.empresarial.Sucursal::getNombre)
                 .orElse("Sucursal " + retiro.getSucursalId());
-        String descripcion = "Retiro #" + retiro.getId() + " - " + nombreSucursal;
+        String descripcion = RetiroDescripcion.de(retiro, nombreSucursal);
 
         Long ultimoMovId = null;
         for (RetiroVerificacionDetalle d : verificacion.getDetalles()) {

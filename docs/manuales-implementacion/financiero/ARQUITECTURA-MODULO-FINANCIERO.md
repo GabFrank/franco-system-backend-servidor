@@ -97,6 +97,15 @@ CAMBIO_DIVISA (egreso+ingreso caja), DEPOSITO_BANCARIO (egreso caja + entrada ba
 (salida banco + ingreso caja), TRANSFERENCIA_ENTRE_CAJAS (salida+entrada caja), TRANSFERENCIA_BANCARIA
 (banco→banco, **no toca caja**). Los que tocan dos lados lockean en orden canónico.
 
+**Quién registró y quién anuló (desk #721).** `OperacionFinanciera` expone `usuario` (quien la registró) y
+`anulacion { motivo, usuario, fecha }`. La operación solo guarda `anulado`: el resto lo resuelve
+`OperacionFinancieraFieldResolver` leyendo el primer contra-movimiento `ANULACION` de sus patas (caja; si no
+tiene patas de caja, banco). Todas las patas se anulan en la misma transacción con el mismo usuario y motivo,
+así que cualquiera sirve, y vale también para las anuladas antes del campo. El motivo se recorta del texto
+`ANULACION: <motivo> (mov #N)` que arman `TesoreriaService.revertir` y `BancoLedgerService.revertir`: si se
+cambia ese formato, el detalle muestra la descripción entera (no se rompe). El desktop pide estos campos solo en
+el detalle y, si el central no los conoce, repite la consulta sin ellos.
+
 ## 5. CPC / CPP (doble ledger)
 - **CPC** (`CobroCreditoService`): `VentaCredito`/`Cuota` como cuenta por cobrar; cobro por banco,
   parcial nativo (`monto_cobrado`/`estado_cobro`), tolerancia de redondeo, doble ledger
@@ -118,6 +127,48 @@ CAMBIO_DIVISA (egreso+ingreso caja), DEPOSITO_BANCARIO (egreso caja + entrada ba
   numeración incremental + AGOTADA.
 - **POS** (`AcreditacionPosService` + `AcreditacionPosScheduler`): crea PENDIENTE (comisión + minutos),
   scheduler acredita las vencidas (idempotente por estado + lock), verificación con ajuste diferencial.
+
+### 6.1 Cheques desde 2026-11 (srv #601/#603, desk #708/#720)
+
+- **Al día EMITIDO** detrás de `configuracion_sistema.cheque.al_dia_emitido` (apagada): reserva como un diferido
+  hasta `cobrar()`. El código libera la reserva **por estado** (DIFERIDO o EMITIDO) en cobrar, anular y
+  `anularPorPago`, prendida o no la bandera. Con la bandera prendida, un rollback del central exige apagarla y correr
+  `reconciliar-saldo-reservado.sql`.
+- **Emisión completa y en lote**: `emitirCheque` con proveedor, beneficiario, nominal y fecha de emisión (siempre
+  completa); `emitirCheques` emite N en una transacción con una clave (`cheque.lote_id`).
+- **Números inutilizados** (`chequera_numero_inutilizado`): la emisión, el lote y las hojas disponibles los saltean;
+  un número con cheque se anula (solo suelto) o se renumera. Orden de locks: chequera → cheque → cuenta.
+- **Un cheque de un pago no se anula suelto**: se anula el pago.
+- Tablero: filtro por fecha de emisión, pago o cobro, varios estados, texto y proveedor, con tope de 500.
+- Panel de saldos del tablero: las chequeras activas y las no activas que tengan cheques pendientes (con cualquier
+  fecha de pago); el saldo y lo reservado se suman una vez por cuenta.
+- La numeración no vuelve atrás del correlativo: revertir un número que ya quedó atrás le quita la marca, pero no lo
+  reusa (las hojas anteriores pudieron usarse fuera del sistema).
+- El aviso de fondos de un `EMITIDO` compara contra el saldo real, igual que el control del cobro: lo reservado por
+  otros cheques no bloquea a propósito.
+
+### 6.2 Anulación con motivo y comprobante (desk #807)
+
+- **Motivo de una lista** (`MotivoAnulacionCheque`: EFECTIVIZACION, FIRMA_NO_CONFORME, MALA_IMPRESION, DEVOLUCION,
+  PROVEEDOR_INCORRECTO, FECHA_INCORRECTA, MONTO_INCORRECTO, OTRO) + observación (obligatoria con OTRO). El cheque
+  guarda `motivo_anulacion_tipo`, `observacion_anulacion`, `fecha_anulacion` y `usuario_anulacion_id` (V289.1,
+  central-only). `motivo_anulacion` (texto) se sigue escribiendo: con el motivo de la lista, «ETIQUETA - OBS».
+  Un valor nuevo del enum exige una migración que redefina el CHECK (`MotivoAnulacionChequeCheckTest`).
+- **Cinco puertas** reciben el mismo argumento opcional `anulacionCheque: AnulacionChequeInput`: `anularCheque`,
+  `anularPagoCpp`, `anularLiquidacion`, `anularLiquidacionFinal` e `inutilizarNumeroCheque`. Uno solo vale para todos
+  los cheques del pago. Se valida al entrar (`ChequeGestionService.validarAnulacionCheque`), antes de cualquier lock;
+  `marcarAnulado` es el único escritor y corre después del corte de idempotencia (un cheque ya anulado conserva sus
+  datos). Sin el argumento (desktop anterior) anula como antes y deja un WARN en el log.
+- **`chequesAAnular(pagoId | liquidacionId | liquidacionFinalId)`**: los cheques vivos que va a anular la anulación,
+  con el mismo filtro que `anularPagoCpp` y el mismo rol que la mutation que sigue (al rol acotado TESORERIA CAJA, vacío:
+  no anula pagos con cheque). El desktop pide el motivo solo si hay alguno, e imprime un comprobante por cada uno.
+- **`imprimirChequeAnulado(chequeId, anchoMm)`**: ticket ESC/POS «CHEQUE ANULADO» (`ChequeAnuladoTicketEscPos`, 58/80
+  mm) para presillarlo al cheque. «Movimiento bancario revertido» si tenía débito; si no, «Reserva liberada». Los
+  anulados antes de #807 salen con su texto y «sin dato».
+- Fuera de alcance: un pago pagado solo con cheques diferidos no tiene fila de caja ni de banco desde donde anularlo.
+
+Prueba manual: [PRUEBA-MANUAL-CAJA-MAYOR-CHEQUES.md](PRUEBA-MANUAL-CAJA-MAYOR-CHEQUES.md). Más detalle en la skill
+`frc-financiero-expert`.
 
 ## 7. Concurrencia (regla del módulo)
 

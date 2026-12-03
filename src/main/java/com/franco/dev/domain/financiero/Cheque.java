@@ -72,8 +72,24 @@ public class Cheque implements Identifiable<Long> {
     @Column(name = "fecha_cobro")
     private LocalDateTime fechaCobro;
 
-    @Column(name = "motivo_anulacion")
+    @Column(name = "motivo_anulacion", length = 200)
     private String motivoAnulacion;
+
+    /** Motivo de la lista (#807). Null = anulado antes de V289.1 o desde un desktop viejo. */
+    @javax.persistence.Enumerated(javax.persistence.EnumType.STRING)
+    @Column(name = "motivo_anulacion_tipo", length = 30)
+    private com.franco.dev.domain.financiero.enums.MotivoAnulacionCheque motivoAnulacionTipo;
+
+    @Column(name = "observacion_anulacion")
+    private String observacionAnulacion;
+
+    @Column(name = "fecha_anulacion")
+    private LocalDateTime fechaAnulacion;
+
+    /** Quien anuló (el {@link #usuario} es quien emitió). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "usuario_anulacion_id", nullable = true)
+    private Usuario usuarioAnulacion;
 
     @Column(name = "movimiento_bancario_id")
     private Long movimientoBancarioId;
@@ -83,6 +99,19 @@ public class Cheque implements Identifiable<Long> {
 
     /** true = nominal (a nombre del beneficiario); false = al portador. */
     private Boolean nominal;
+
+    /** Proveedor al que se emitió (issue #601). Null = beneficiario libre, o cheque anterior a V278.5. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "proveedor_id", nullable = true)
+    private com.franco.dev.domain.personas.Proveedor proveedor;
+
+    /** Id del primer cheque de su emisión en cuotas ({@code emitirCheques}); null = emitido solo. */
+    @Column(name = "lote_id")
+    private Long loteId;
+
+    /** Aviso de la emisión para quien emitió (fondos insuficientes en un EMITIDO). No se guarda. */
+    @Transient
+    private String avisoFondos;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "firmante", nullable = true)

@@ -4,9 +4,12 @@ import com.franco.dev.config.multitenant.MultiTenantService;
 import com.franco.dev.domain.personas.Role;
 import com.franco.dev.domain.personas.Usuario;
 import com.franco.dev.domain.personas.UsuarioRole;
+import com.franco.dev.domain.personas.enums.ResultadoIncorporacionEmbedding;
 import com.franco.dev.domain.productos.Producto;
+import com.franco.dev.graphql.personas.input.FrameFacialInput;
 import com.franco.dev.graphql.personas.input.UsuarioInput;
 import com.franco.dev.service.financiero.TesoreriaSecurityService;
+import com.franco.dev.service.personas.LimiteIntentosVerificacionFacial;
 import com.franco.dev.service.personas.PersonaService;
 import com.franco.dev.service.personas.RoleService;
 import com.franco.dev.service.personas.UsuarioRoleService;
@@ -16,6 +19,7 @@ import graphql.kickstart.tools.GraphQLMutationResolver;
 import graphql.kickstart.tools.GraphQLQueryResolver;
 import org.modelmapper.ModelMapper;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
@@ -32,6 +36,13 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     static final String EDITAR_USUARIOS = "EDITAR USUARIOS";
     static final String VER_FUNCIONARIOS = "VER FUNCIONARIOS";
     static final String RRHH_GESTIONAR = "RRHH GESTIONAR";
+    static final String VER_USUARIOS = "VER USUARIOS";
+    static final String RRHH_VER = "RRHH VER";
+    /** El buscador de usuario: la pantalla de usuarios, gestionar accesos de una caja mayor y el solicitante de un gasto. */
+    static final String[] ROLES_BUSCADOR_USUARIO = java.util.stream.Stream.concat(
+            java.util.stream.Stream.of(VER_USUARIOS, EDITAR_USUARIOS, TesoreriaSecurityService.ANALISIS_DE_CAJA,
+                    TesoreriaSecurityService.CAJA),
+            java.util.Arrays.stream(TesoreriaSecurityService.TODOS)).toArray(String[]::new);
     /** El wizard de funcionario borra el usuario que acaba de crear si falla un paso posterior. */
     static final int MINUTOS_ROLLBACK_WIZARD = 15;
 
@@ -54,30 +65,64 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     @Autowired
     private MultiTenantService multiTenantService;
 
+    @Autowired
+    private com.franco.dev.service.personas.VerificacionFacialService verificacionFacialService;
+
+    @Autowired
+    private LimiteIntentosVerificacionFacial limiteVerificacion;
+
+    /**
+     * Control de rol en las lecturas de usuarios (`personas.lecturas.restringidas`, apagado por defecto). Prendido,
+     * un usuario sin {@link PersonaGraphQL#ROLES_LECTURA_PERSONAS} lee solo lo suyo; los buscadores y selectores
+     * usan las consultas acotadas de {@link PersonasResumenGraphQL}. Se lee al arrancar.
+     */
+    @Value("${personas.lecturas.restringidas:false}")
+    private boolean lecturasRestringidas;
+
     public Optional<Usuario> usuario(Long id) {
+        if (lecturasRestringidas && !esTitular(seg, id)) seg.requireAnyRole(PersonaGraphQL.ROLES_LECTURA_PERSONAS);
         return service.findById(id);
     }
 
     public Usuario usuarioPorPersonaId(Long id) {
+        if (lecturasRestringidas && !PersonaGraphQL.esPersonaPropia(seg, id)) {
+            seg.requireAnyRole(PersonaGraphQL.ROLES_LECTURA_PERSONAS);
+        }
         return service.findByPersonaId(id);
     }
 
     public List<Usuario> usuarioSearch(String texto) {
+        if (lecturasRestringidas) seg.requireAnyRole(PersonaGraphQL.ROLES_LECTURA_PERSONAS);
         return service.findbyIdOrPersona(texto);
     }
 
+    /** `id` es el usuario de la sesión. */
+    static boolean esTitular(TesoreriaSecurityService seg, Long id) {
+        Usuario yo = seg.currentUsuario();
+        return yo != null && id != null && id.equals(yo.getId());
+    }
+
     public List<Usuario> usuarios(int page, int size) {
+        seg.requireAnyRole(VER_USUARIOS, EDITAR_USUARIOS);
         Pageable pageable = PageRequest.of(page, size);
         return service.findAll(pageable);
     }
 
     public com.franco.dev.config.multitenant.CustomPage<Usuario> usuarioSearchPaginated(String texto, Integer page, Integer size) {
+        seg.requireAnyRole(ROLES_BUSCADOR_USUARIO);
         org.springframework.data.domain.Page<Usuario> pageResult = service.findbyIdOrPersonaPaginated(texto, page, size);
         return new com.franco.dev.config.multitenant.CustomPageImpl<>(pageResult.getContent(), pageResult.getPageable(), pageResult.getTotalElements(), null);
     }
 
     public com.franco.dev.config.multitenant.CustomPage<Usuario> usuarioSearchPaginatedPorRoles(String texto, Integer page, Integer size, List<Long> roleIds) {
+        seg.requireAnyRole(VER_USUARIOS, EDITAR_USUARIOS);
         org.springframework.data.domain.Page<Usuario> pageResult = service.findbyIdOrPersonaPaginated(texto, page, size, roleIds);
+        return new com.franco.dev.config.multitenant.CustomPageImpl<>(pageResult.getContent(), pageResult.getPageable(), pageResult.getTotalElements(), null);
+    }
+
+    public com.franco.dev.config.multitenant.CustomPage<Usuario> usuarioSearchPaginatedConFiltros(String texto, Integer page, Integer size, List<Long> roleIds, Boolean activo) {
+        seg.requireAnyRole(VER_USUARIOS, EDITAR_USUARIOS);
+        org.springframework.data.domain.Page<Usuario> pageResult = service.findbyIdOrPersonaPaginated(texto, page, size, roleIds, activo);
         return new com.franco.dev.config.multitenant.CustomPageImpl<>(pageResult.getContent(), pageResult.getPageable(), pageResult.getTotalElements(), null);
     }
 
@@ -144,10 +189,12 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     }
 
     public Long countUsuario() {
+        seg.requireAnyRole(VER_USUARIOS, EDITAR_USUARIOS);
         return service.count();
     }
 
     public Boolean verificarUsuario(String nickname) {
+        seg.requireAnyRole(PersonaGraphQL.ROLES_LECTURA_PERSONAS);
         Boolean res = service.existsByNickname(nickname);
         return res;
     }
@@ -171,11 +218,23 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
         return service.saveUserImage(id, type, image, embedding, embeddingGaleriaJson);
     }
 
+    /** Las fotos de un usuario: él mismo, RRHH o ADMIN; para los demás, ninguna (el avatar queda con iniciales). */
     public List<String> getUsuarioImages(Long id, String type) {
+        if (!"perfil".equals(type) && !"auth".equals(type)) {
+            throw new GraphQLException("Tipo de imagen no válido.");
+        }
+        if (!puedeVerFotos(id)) return java.util.Collections.emptyList();
         return service.getUserImages(id, type);
     }
 
+    private boolean puedeVerFotos(Long usuarioId) {
+        Usuario yo = seg.currentUsuario();
+        if (yo != null && yo.getId().equals(usuarioId)) return true;
+        return seg.hasAnyRole(RRHH_VER, RRHH_GESTIONAR);
+    }
+
     public Integer isUserFaceAuth(Long id) {
+        seg.requireAnyRole(VER_USUARIOS, EDITAR_USUARIOS);
         return service.isUserFaceAuth(id);
     }
 
@@ -189,14 +248,51 @@ public class UsuarioGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
      * @return Lista de usuarios activos ordenados por nombre
      */
     public List<Usuario> usuariosActivos() {
+        if (lecturasRestringidas) seg.requireAnyRole(PersonaGraphQL.ROLES_LECTURA_PERSONAS);
         return service.findAllActivos();
     }
 
     public UsuarioSimilitudResult usuarioPorEmbedding(List<Double> embedding, List<Integer> excludeIds) {
-        return service.findUsuarioByEmbedding(embedding, excludeIds);
+        if (lecturasRestringidas) seg.requireAnyRole(PersonaGraphQL.ROLES_LECTURA_PERSONAS);
+        return buscarPorEmbedding(embedding, excludeIds);
     }
 
+    /**
+     * La búsqueda sin control de rol: la usa también `usuarioPorEmbeddingResumen`, abierta a cualquier sesión.
+     * Cuentan todas las búsquedas; las similitudes van con dos decimales, como en `verificarRostro`.
+     */
+    UsuarioSimilitudResult buscarPorEmbedding(List<Double> embedding, List<Integer> excludeIds) {
+        limiteVerificacion.exigirDisponible(LimiteIntentosVerificacionFacial.BUSCAR, null);
+        UsuarioSimilitudResult r = service.findUsuarioByEmbedding(embedding, excludeIds);
+        if (r == null) return null;
+        return new UsuarioSimilitudResult(r.getUsuario(), dosDecimales(r.getSimilitud()),
+                dosDecimales(r.getSimilitudSegundo()), dosDecimales(r.getMargen()));
+    }
+
+    private static Double dosDecimales(Double v) {
+        return v == null ? null : Math.round(v * 100.0) / 100.0;
+    }
+
+    /** Cuentan las capturas que no se incorporan. */
     public IncorporarEmbeddingMarcacionResult incorporarEmbeddingMarcacion(Long usuarioId, List<Double> embedding, Double score) {
-        return service.incorporarEmbeddingMarcacion(usuarioId, embedding, score);
+        limiteVerificacion.exigirDisponible(LimiteIntentosVerificacionFacial.INCORPORAR, usuarioId);
+        IncorporarEmbeddingMarcacionResult r = service.incorporarEmbeddingMarcacion(usuarioId, embedding, score);
+        if (r != null && r.getResultado() == ResultadoIncorporacionEmbedding.OK) {
+            limiteVerificacion.devolver(LimiteIntentosVerificacionFacial.INCORPORAR, usuarioId);
+        }
+        return r;
+    }
+
+    /** Verifica frames de la cámara contra la galería del usuario en el servidor (marcar horario). */
+    public VerificacionRostroResult verificarRostro(Long usuarioId, List<FrameFacialInput> frames) {
+        limiteVerificacion.exigirDisponible(usuarioId);
+        VerificacionRostroResult r = verificacionFacialService.verificar(usuarioId, frames);
+        limiteVerificacion.registrar(usuarioId, r);
+        return r;
+    }
+
+    /** Sí/no, sin datos. */
+    public Boolean tieneRegistroFacial(Long usuarioId) {
+        return verificacionFacialService.tieneRegistroFacial(usuarioId);
     }
 }

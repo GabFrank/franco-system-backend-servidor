@@ -16,6 +16,10 @@ public interface ChequeRepository extends HelperRepository<Cheque, Long> {
         return Cheque.class;
     }
 
+    /** Vocales acentuadas, ñ y ç en minúscula y mayúscula, y su letra sin marca (mismo criterio que V257.3). */
+    String ACENTOS = "áéíóúüñÁÉÍÓÚÜÑàèìòùÀÈÌÒÙâêîôûÂÊÎÔÛäëïöÄËÏÖçÇ";
+    String SIN_ACENTOS = "aeiouunAEIOUUNaeiouAEIOUaeiouAEIOUaeioAEIOcC";
+
     @Query("select c from Cheque c " +
             "where UPPER(CAST(id as text)) like %?1% or UPPER(CAST(numero as text)) like %?1% or UPPER(orden) like %?1% or UPPER(concepto) like %?1%")
     public List<Cheque> findByAll(String texto);
@@ -38,6 +42,46 @@ public interface ChequeRepository extends HelperRepository<Cheque, Long> {
                                      @Param("cuentaId") Long cuentaId,
                                      @Param("chequeraId") Long chequeraId,
                                      @Param("estado") com.franco.dev.domain.financiero.enums.EstadoCheque estado);
+
+    /**
+     * Tablero de cheques (issue #601): por fecha de EMISION ({@code coalesce(fechaEntrega, creadoEn)}), de PAGO o de
+     * COBRO; estados como lista (vacía no se puede: quien llama pasa {@code todosLosEstados}); texto contra número,
+     * beneficiario y concepto, sin acentos (desk #767: el texto llega ya normalizado). El tope lo pone el
+     * {@code Pageable}; el cheque con el número exacto ({@code exacto}, '' si el texto no es un número) va primero
+     * para que el tope no lo deje afuera.
+     */
+    @Query("select c from Cheque c " +
+            "where (case when :tipoFecha = 'EMISION' then coalesce(c.fechaEntrega, c.creadoEn) " +
+            "            when :tipoFecha = 'COBRO' then c.fechaCobro else c.fechaPago end) between :desde and :hasta " +
+            "and (:cuentaId is null or c.cuentaBancaria.id = :cuentaId) " +
+            "and (:chequeraId is null or c.chequera.id = :chequeraId) " +
+            "and (:todosLosEstados = true or c.estado in :estados) " +
+            "and (:proveedorId is null or c.proveedor.id = :proveedorId) " +
+            "and (:texto is null or str(c.numero) like :texto " +
+            "     or upper(translate(c.beneficiario, '" + ACENTOS + "', '" + SIN_ACENTOS + "')) like :texto " +
+            "     or upper(translate(c.concepto, '" + ACENTOS + "', '" + SIN_ACENTOS + "')) like :texto) " +
+            "order by case when str(c.numero) = :exacto then 0 else 1 end, c.id desc")
+    List<Cheque> filtrarTablero(@Param("tipoFecha") String tipoFecha,
+                                @Param("desde") java.time.LocalDateTime desde,
+                                @Param("hasta") java.time.LocalDateTime hasta,
+                                @Param("cuentaId") Long cuentaId,
+                                @Param("chequeraId") Long chequeraId,
+                                @Param("todosLosEstados") boolean todosLosEstados,
+                                @Param("estados") java.util.Collection<com.franco.dev.domain.financiero.enums.EstadoCheque> estados,
+                                @Param("proveedorId") Long proveedorId,
+                                @Param("texto") String texto,
+                                @Param("exacto") String exacto,
+                                org.springframework.data.domain.Pageable tope);
+
+    /** Números con cheque de una chequera desde {@code desde} (un cheque renumerado puede ocupar uno futuro). */
+    @Query("select c.numero from Cheque c where c.chequera.id = :chequeraId and c.numero >= :desde")
+    List<Double> numerosDesde(@Param("chequeraId") Long chequeraId, @Param("desde") Double desde);
+
+    /** El cheque que tiene un número en una chequera, si hay. */
+    java.util.Optional<Cheque> findFirstByChequeraIdAndNumero(Long chequeraId, Double numero);
+
+    /** Los cheques de una emisión en cuotas, por número. */
+    List<Cheque> findByLoteIdOrderByNumeroAsc(Long loteId);
 
     /** Primer y último número emitido por una chequera (anulados incluidos); nulo si no emitió ninguno. */
     @Query("select min(c.numero) from Cheque c where c.chequera.id = :chequeraId")

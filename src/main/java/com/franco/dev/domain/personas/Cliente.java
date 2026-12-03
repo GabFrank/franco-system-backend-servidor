@@ -50,6 +50,10 @@ public class Cliente implements Identifiable<Long> {
     @Column(name = "saldo_actual")
     private java.math.BigDecimal saldoActual;
 
+    /** Tope propio del descuento del cobro (% del total). null = usa el de configuracion_cobro. */
+    @Column(name = "descuento_tope_porcentaje")
+    private java.math.BigDecimal descuentoTopePorcentaje;
+
     private String codigo;
 
     @ManyToOne(fetch = FetchType.EAGER)

@@ -151,7 +151,7 @@ class JwtValidatorTest {
     @Test
     void elProviderRechazaConBadCredentialsYAceptaUnTokenValido() {
         JwtClaves c = claves(LEGACY, "", true);
-        JwtAuthenticationProvider p = new JwtAuthenticationProvider(mock(UsuarioService.class));
+        JwtAuthenticationProvider p = new JwtAuthenticationProvider(usuarioActivo("MR"));
         ReflectionTestUtils.setField(p, "validator", new JwtValidator(c));
 
         Authentication ok = p.authenticate(new JwtAuthenticationToken(tokenViejoDelCentral("MR")));
@@ -173,11 +173,21 @@ class JwtValidatorTest {
     @Test
     void elProviderNoInventaLaAutoridadNull() {
         JwtClaves c = claves(LEGACY, "", true);
-        JwtAuthenticationProvider p = new JwtAuthenticationProvider(mock(UsuarioService.class));
+        JwtAuthenticationProvider p = new JwtAuthenticationProvider(usuarioActivo("MR"));
         ReflectionTestUtils.setField(p, "validator", new JwtValidator(c));
 
         Authentication ok = p.authenticate(new JwtAuthenticationToken(tokenViejoDelCentral("MR")));
         assertTrue(ok.getAuthorities().isEmpty());
+    }
+
+    /** Desde #177 (H8) el provider exige que el usuario exista y este activo en la base. */
+    private static UsuarioService usuarioActivo(String nickname) {
+        UsuarioService s = mock(UsuarioService.class);
+        com.franco.dev.domain.personas.Usuario u = new com.franco.dev.domain.personas.Usuario();
+        u.setNickname(nickname);
+        u.setActivo(true);
+        org.mockito.Mockito.when(s.findByNickname(nickname)).thenReturn(java.util.Optional.of(u));
+        return s;
     }
 
     private static JwtUser usuario(String nickname) {

@@ -7,6 +7,7 @@ import com.franco.dev.domain.productos.CostoPorProducto;
 import com.franco.dev.service.financiero.CotizacionService;
 import com.franco.dev.service.financiero.MonedaModuloLector;
 import com.franco.dev.service.financiero.MonedaService;
+import graphql.GraphQLException;
 import lombok.AllArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,6 +17,7 @@ import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -152,6 +154,48 @@ public class CosteoMoneda {
         Double medio = f.getCostoMedio();
         return upc != null && cotiz != null && cotiz > 1 && medio != null && medio > 0
                 && upc * cotiz <= medio * 30;
+    }
+
+    /**
+     * Ajuste manual cargado en la moneda de costeo («Ajustar costo», #836). El valor queda exacto en
+     * las dos columnas de costeo, y las de la empresa son ese valor a la cotizacion de compras de ahora,
+     * sin redondear, como una compra en esa moneda. A diferencia de {@link #completar}, lanza: es lo que
+     * cargo el usuario y no se guarda a medias.
+     *
+     * @param valor    costo en la moneda de costeo
+     * @param monedaId la moneda en que el usuario lo cargo; tiene que ser la de COSTOS de ahora
+     */
+    public void ajusteManual(CostoPorProducto e, Double valor, Long monedaId) {
+        if (valor == null || valor < 0) {
+            throw new GraphQLException("El costo debe ser mayor o igual a 0.");
+        }
+        Moneda costeo = monedaDeCosteo();
+        if (costeo == null || monedaId == null || !Objects.equals(monedaId, costeo.getId()) || esLaDeLaEmpresa(costeo)) {
+            throw new GraphQLException("La moneda de Costos cambió: cerrá y volvé a abrir Ajustar costo.");
+        }
+        BigDecimal cotizacion = cotizacionParaAjuste(costeo).orElseThrow(() -> new GraphQLException(
+                "No hay cotización de compras para " + costeo.getDenominacion() + ": cargala antes de ajustar el costo."));
+        BigDecimal enCosteo = BigDecimal.valueOf(valor).setScale(decimalesCosto(costeo), RoundingMode.HALF_UP);
+        double enEmpresa = enCosteo.multiply(cotizacion, CALCULO).doubleValue();
+        e.setMonedaCosteo(costeo);
+        e.setCotizacionCosteo(cotizacion);
+        e.setCostoMedioCosteo(enCosteo);
+        e.setUltimoPrecioCompraCosteo(enCosteo);
+        // Ultimo precio = costo medio, en Gs: con cotizacion > 30 la regla x30 (enMonedaDeLaNota,
+        // SQL_ULTIMO_PRECIO_COMPRA_GS) la lee en Gs y no en la moneda de la nota.
+        e.setCostoMedio(enEmpresa);
+        e.setUltimoPrecioCompra(enEmpresa);
+        e.setMoneda(costeo);
+        e.setCotizacion(cotizacion.doubleValue());
+    }
+
+    /**
+     * Guaranies por unidad de {@code costeo} con que se convierte hoy un ajuste manual: la de compras.
+     * Vacio si es la moneda de la empresa (el ajuste va en Gs) o no hay cotizacion.
+     */
+    public Optional<BigDecimal> cotizacionParaAjuste(Moneda costeo) {
+        if (costeo == null || costeo.getId() == null || esLaDeLaEmpresa(costeo)) return Optional.empty();
+        return cotizacionService.paraCompra(costeo, null).filter(c -> c.signum() > 0);
     }
 
     /** La moneda de costeo de ahora. */

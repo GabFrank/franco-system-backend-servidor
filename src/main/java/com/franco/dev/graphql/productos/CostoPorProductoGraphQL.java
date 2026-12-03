@@ -12,6 +12,7 @@ import com.franco.dev.fmc.service.PushNotificationService;
 import com.franco.dev.graphql.productos.input.CostoPorProductoInput;
 import com.franco.dev.service.empresarial.SucursalService;
 import com.franco.dev.service.personas.UsuarioService;
+import com.franco.dev.service.productos.CosteoMoneda;
 import com.franco.dev.service.productos.CostosPorProductoService;
 import com.franco.dev.service.productos.ProductoService;
 import graphql.kickstart.tools.GraphQLMutationResolver;
@@ -44,6 +45,9 @@ public class CostoPorProductoGraphQL implements GraphQLQueryResolver, GraphQLMut
 
     @Autowired
     private CostosPorProductoService service;
+
+    @Autowired
+    private CosteoMoneda costeoMoneda;
 
     @SuppressWarnings("unused")
     @Autowired
@@ -81,6 +85,15 @@ public class CostoPorProductoGraphQL implements GraphQLQueryResolver, GraphQLMut
         CostoPorProducto referenciaAnterior = obtenerReferenciaAnterior(input);
         ModelMapper m = new ModelMapper();
         CostoPorProducto e = m.map(input, CostoPorProducto.class);
+        if (input.getCostoMedioCosteo() != null) {
+            costeoMoneda.ajusteManual(e, input.getCostoMedioCosteo(), input.getMonedaCosteoId());
+        } else {
+            // ModelMapper arma un stub de monedaCosteo con un monedaCosteoId suelto: sin valor no hay costeo
+            e.setMonedaCosteo(null);
+            e.setCotizacionCosteo(null);
+            e.setCostoMedioCosteo(null);
+            e.setUltimoPrecioCompraCosteo(null);
+        }
         e = service.save(e);
         enviarNotificacionAjusteCosto(input, e, referenciaAnterior);
         return e;

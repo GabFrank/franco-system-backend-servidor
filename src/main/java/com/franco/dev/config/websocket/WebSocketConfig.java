@@ -42,13 +42,16 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
+        // Patrones y no setAllowedOrigins("*"): SockJS habilita credenciales y Spring 5.3 rechaza "*" con ellas
+        // (IllegalArgumentException en /ws/gps/info -> HTTP 500), asi que ningun navegador conectaba los mapas.
+        // El usuario se identifica por el token del CONNECT (GpsWebsocketSeguridad), no por cookie.
         // Endpoint para conexión WebSocket con SockJS fallback
         registry.addEndpoint("/ws/gps")
-                .setAllowedOrigins("*")
+                .setAllowedOriginPatterns("*")
                 .withSockJS();
 
         // Endpoint sin SockJS para clientes nativos
         registry.addEndpoint("/ws/gps")
-                .setAllowedOrigins("*");
+                .setAllowedOriginPatterns("*");
     }
 }

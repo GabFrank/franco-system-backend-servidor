@@ -190,7 +190,7 @@ public class FilialCajaProxyService {
 
     /**
      * Reenvia a la filial la reapertura de una caja cerrada. Las reglas (ADMIN, motivo, no verificada,
-     * mismo dia, maletin libre...) las valida la filial; su mensaje de rechazo se propaga tal cual.
+     * maletin libre...; sin limite de fecha) las valida la filial; su mensaje de rechazo se propaga tal cual.
      * El central recibe la caja reabierta y el registro de la reapertura por replicacion.
      *
      * @return id de la caja reabierta

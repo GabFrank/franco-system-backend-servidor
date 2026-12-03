@@ -187,6 +187,7 @@ public class MovimientoStockLoteGraphQL implements GraphQLQueryResolver, GraphQL
      * existencia (lotes fase 3). Ver {@link com.franco.dev.service.operaciones.ReasignacionLoteService}.
      */
     public AjusteStockLoteResultadoDto reasignarLote(com.franco.dev.graphql.operaciones.input.ReasignarLoteInput input) {
+        seg.requireAnyRole(InventarioSecurityService.EDITAR_PRODUCTOS); // el rol del boton en el desktop (#177)
         try {
             return reasignacionLoteService.reasignar(input);
         } catch (IllegalArgumentException e) {
@@ -314,6 +315,7 @@ public class MovimientoStockLoteGraphQL implements GraphQLQueryResolver, GraphQL
      * Con saldo se rechaza; primero hay que liberarlo o corregirlo con ajustarStockLote.
      */
     public Boolean archivarLote(Long loteId, String motivo, Long usuarioId) {
+        seg.requireAnyRole(InventarioSecurityService.EDITAR_PRODUCTOS); // el rol del boton en el desktop (#177)
         if (loteId == null) {
             throw new GraphQLException("loteId es requerido");
         }
@@ -327,6 +329,7 @@ public class MovimientoStockLoteGraphQL implements GraphQLQueryResolver, GraphQL
 
     /** Vuelve a mostrar un lote archivado. */
     public Boolean desarchivarLote(Long loteId) {
+        seg.requireAnyRole(InventarioSecurityService.EDITAR_PRODUCTOS); // el rol del boton en el desktop (#177)
         if (loteId == null) {
             throw new GraphQLException("loteId es requerido");
         }
@@ -335,6 +338,7 @@ public class MovimientoStockLoteGraphQL implements GraphQLQueryResolver, GraphQL
 
     /** Elimina un lote creado por error (baja logica: queda BLOQUEADO y se puede restaurar). */
     public Boolean eliminarLote(Long loteId, String motivo, Long usuarioId) {
+        seg.requireAnyRole(InventarioSecurityService.EDITAR_PRODUCTOS); // el rol del boton en el desktop (#177)
         if (loteId == null) {
             throw new GraphQLException("loteId es requerido");
         }
@@ -348,6 +352,7 @@ public class MovimientoStockLoteGraphQL implements GraphQLQueryResolver, GraphQL
 
     /** Restaura un lote eliminado a su estado anterior. */
     public Boolean restaurarLote(Long loteId) {
+        seg.requireAnyRole(InventarioSecurityService.EDITAR_PRODUCTOS); // el rol del boton en el desktop (#177)
         if (loteId == null) {
             throw new GraphQLException("loteId es requerido");
         }
@@ -360,6 +365,7 @@ public class MovimientoStockLoteGraphQL implements GraphQLQueryResolver, GraphQL
 
     /** Conteo rapido: varios ajustes por lote en una sola transaccion (todo o nada). */
     public List<AjusteStockLoteResultadoDto> ajustarStockLoteLista(List<AjusteStockLoteInput> inputs) {
+        seg.requireAnyRole(InventarioSecurityService.EDITAR_PRODUCTOS); // el rol del boton en el desktop (#177)
         try {
             return ajusteStockLoteService.ajustarLista(inputs);
         } catch (IllegalArgumentException e) {

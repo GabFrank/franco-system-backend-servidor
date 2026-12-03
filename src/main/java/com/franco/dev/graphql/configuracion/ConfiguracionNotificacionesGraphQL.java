@@ -72,12 +72,8 @@ public class ConfiguracionNotificacionesGraphQL implements GraphQLQueryResolver,
      * Solo ADMIN prende o apaga notificaciones.
      *
      * <p>
-     * ⚠️ <b>No se usa {@code @AdminSecured}.</b> Esa anotacion mira las
-     * authorities del SecurityContext, y el marshaling de roles JWT ->
-     * Authentication esta roto a nivel sistema (issue #177): llegan como
-     * "[ADMIN", "SOPORTE", ... —el toString de la lista partido por comas—,
-     * asi que la comparacion contra "ROLE_ADMIN" no da nunca y el metodo
-     * quedaria cerrado hasta para un ADMIN real. Se resuelve desde la DB.
+     * Los roles se resuelven desde la DB: el token no los lleva y la
+     * Authentication no tiene autoridades (issue #177).
      */
     private void exigirAdmin() {
         Usuario usuario = getUsuarioActual();

@@ -31,8 +31,8 @@ import java.util.Optional;
 
 /**
  * Notas de remisión electrónicas. **Toda mutation empieza por el control de rol**
- * ({@link FacturacionSecurityService}): en este repo no hay `@PreAuthorize` y `@AdminSecured` está
- * roto (issue #177), así que la autorización es explícita o no existe.
+ * ({@link FacturacionSecurityService}): en este repo no hay `@PreAuthorize` ni anotación de rol
+ * (issue #177), así que la autorización es explícita o no existe.
  *
  * El envío a SIFEN va en tres transacciones separadas (D8 del plan): primero se crea la nota con su
  * número, después el DE con su CDC, y recién después el lote y el envío. Encadenarlas acá, y no

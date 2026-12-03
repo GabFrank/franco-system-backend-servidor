@@ -104,9 +104,11 @@ La clase `com.franco.dev.config.UserDevPropertiesEnvironmentPostProcessor` (regi
 
 - JWT-based stateless authentication
 - `SecurityConfig.java` configura HttpSecurity, JWT filter, CORS
-- `SecurityGraphQLAspect` para seguridad declarativa en resolvers (`@AdminSecured`, `@Unsecured`)
-- Endpoints protegidos: `/graphql/**`, `/subscriptions/**`
-- Endpoints publicos: `/public/**`, `/login`
+- `SecurityGraphQLAspect` exige login en todo resolver de query o mutation (salvo `@Unsecured`). **Los roles no van en el token ni en anotaciones**: cada resolver llama a su `*SecurityService` (`TesoreriaSecurityService`, `RrhhSecurityService`, etc.), que lee los roles de la base (issue #177). `@AdminSecured` se borro: nunca funciono.
+- **Websocket `/subscriptions`**: la ruta es publica (el navegador no manda headers en un websocket); el token viaja en el `connection_init` (`{"Authorization": "Token …"}`) y `WebsocketSeguridadListener` lo pone en el `SecurityContext` de cada operacion. `seguridad.websocket.modo`: `LOG` (default, deja conectar sin token y lo loguea) o `EXIGIR` (sin token valido no conecta). Pasar a `EXIGIR` recien cuando el log no muestre conexiones sin token: los desktops viejos no lo mandan.
+- **Websocket STOMP `/ws/gps`** (mapas GPS del desktop): el token va como header nativo del frame `CONNECT` y lo valida `GpsWebsocketSeguridad`. `SEND` a `/topic/**` se rechaza **siempre**: las posiciones entran por TCP (Netty, `gps.server.port`) y las publica el servidor. `seguridad.gps.modo` (`LOG`/`EXIGIR`; si falta, toma `seguridad.websocket.modo`), mismo criterio para pasar a `EXIGIR`.
+- Endpoints protegidos: `/graphql/**`
+- Endpoints publicos: `/public/**`, `/login`, `/subscriptions/**` y `/ws/gps/**` (websockets)
 - CSRF deshabilitado, CORS habilitado
 
 > **Vulnerabilidades conocidas:** Plaintext passwords en `security/TokenController.java`, password dentro de claims JWT en `security/jwt/JwtGenerator.java`. Ver `../../REPORTE_VULNERABILIDADES.md` antes de tocar `security/`.

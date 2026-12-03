@@ -151,13 +151,43 @@ class JwtValidatorTest {
     @Test
     void elProviderRechazaConBadCredentialsYAceptaUnTokenValido() {
         JwtClaves c = claves(LEGACY, "", true);
-        JwtAuthenticationProvider p = new JwtAuthenticationProvider(mock(UsuarioService.class));
+        JwtAuthenticationProvider p = new JwtAuthenticationProvider(usuarioActivo("MR"));
         ReflectionTestUtils.setField(p, "validator", new JwtValidator(c));
 
         Authentication ok = p.authenticate(new JwtAuthenticationToken(tokenViejoDelCentral("MR")));
         assertEquals("MR", ok.getName());
         assertThrows(BadCredentialsException.class,
                 () -> p.authenticate(new JwtAuthenticationToken(tokenDelFilial("MR", claveNueva()))));
+    }
+
+    // --- roles: se leen de la base en cada request (*SecurityService), no del token (#177) ---
+
+    @Test
+    void elTokenNuevoNoLlevaClaimRoles() {
+        JwtClaves c = claves(claveNueva(), "", true);
+        String token = new JwtGenerator(mock(UsuarioService.class), c).generate(usuario("MR"));
+        Claims body = Jwts.parser().setSigningKey(c.firma()).parseClaimsJws(token).getBody();
+        assertFalse(body.containsKey("roles"));
+    }
+
+    @Test
+    void elProviderNoInventaLaAutoridadNull() {
+        JwtClaves c = claves(LEGACY, "", true);
+        JwtAuthenticationProvider p = new JwtAuthenticationProvider(usuarioActivo("MR"));
+        ReflectionTestUtils.setField(p, "validator", new JwtValidator(c));
+
+        Authentication ok = p.authenticate(new JwtAuthenticationToken(tokenViejoDelCentral("MR")));
+        assertTrue(ok.getAuthorities().isEmpty());
+    }
+
+    /** Desde #177 (H8) el provider exige que el usuario exista y este activo en la base. */
+    private static UsuarioService usuarioActivo(String nickname) {
+        UsuarioService s = mock(UsuarioService.class);
+        com.franco.dev.domain.personas.Usuario u = new com.franco.dev.domain.personas.Usuario();
+        u.setNickname(nickname);
+        u.setActivo(true);
+        org.mockito.Mockito.when(s.findByNickname(nickname)).thenReturn(java.util.Optional.of(u));
+        return s;
     }
 
     private static JwtUser usuario(String nickname) {

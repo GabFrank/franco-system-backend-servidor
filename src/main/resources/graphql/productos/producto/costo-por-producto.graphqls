@@ -17,6 +17,8 @@ type CostoPorProducto {
     costoMedioCosteo: Float
     "Ultimo precio de compra en monedaCosteo, con la misma regla."
     ultimoPrecioCompraCosteo: Float
+    "Cotizacion de compras de ahora con que se convierte un ajuste manual en monedaCosteo. Null si monedaCosteo no es la de COSTOS vigente, es la de la empresa o no hay cotizacion."
+    cotizacionCompraCosteo: Float
 }
 
 input CostoPorProductoInput {
@@ -32,6 +34,9 @@ input CostoPorProductoInput {
     existencia: Float
     creadoEn: Date
     usuarioId: Int
+    "Ajuste manual en la moneda de costeo: el central guarda este valor exacto y convierte los de la empresa. Requiere monedaCosteoId = la de COSTOS vigente."
+    costoMedioCosteo: Float
+    monedaCosteoId: Int
 }
 
 type CostoPorProductoPage {

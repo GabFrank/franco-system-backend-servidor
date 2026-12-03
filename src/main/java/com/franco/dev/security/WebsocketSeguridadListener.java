@@ -81,7 +81,7 @@ public class WebsocketSeguridadListener implements ApolloSubscriptionConnectionL
         }
     }
 
-    private static String token(Object payload) {
+    static String token(Object payload) {
         if (!(payload instanceof Map)) return null;
         for (Map.Entry<?, ?> e : ((Map<?, ?>) payload).entrySet()) {
             if (e.getKey() != null && "authorization".equalsIgnoreCase(e.getKey().toString())
@@ -94,7 +94,7 @@ public class WebsocketSeguridadListener implements ApolloSubscriptionConnectionL
     }
 
     /** La misma autenticacion que arma el filtro HTTP: el nombre es el nickname, sin autoridades. */
-    private static Authentication autenticacion(JwtUser usuario, String token) {
+    static Authentication autenticacion(JwtUser usuario, String token) {
         JwtUserDetails detalle = new JwtUserDetails(usuario.getNickname(), null, token, Collections.emptyList());
         return new UsernamePasswordAuthenticationToken(detalle, null, detalle.getAuthorities());
     }

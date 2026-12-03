@@ -1,6 +1,8 @@
 package com.franco.dev.config.websocket;
 
+import com.franco.dev.security.GpsWebsocketSeguridad;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
@@ -15,6 +17,18 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
 @Configuration
 @EnableWebSocketMessageBroker
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
+
+    private final GpsWebsocketSeguridad seguridad;
+
+    public WebSocketConfig(GpsWebsocketSeguridad seguridad) {
+        this.seguridad = seguridad;
+    }
+
+    /** Token en el CONNECT y {@code /topic} solo lo publica el servidor (issue #177). */
+    @Override
+    public void configureClientInboundChannel(ChannelRegistration registration) {
+        registration.interceptors(seguridad);
+    }
 
     @Override
     public void configureMessageBroker(MessageBrokerRegistry config) {

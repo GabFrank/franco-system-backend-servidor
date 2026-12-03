@@ -26,4 +26,7 @@ public class CostoPorProductoInput {
     private Double cotizacion;
     private LocalDateTime creadoEn;
     private Long usuarioId;
+    /** Ajuste en la moneda de costeo (#836): con el, el central convierte; sin el, todo va en Gs. */
+    private Double costoMedioCosteo;
+    private Long monedaCosteoId;
 }

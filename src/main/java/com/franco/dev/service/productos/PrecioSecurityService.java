@@ -16,7 +16,7 @@ import java.util.Set;
 
 /**
  * Seguridad a mano de las escrituras de precios especiales, como en todo este repo: no hay
- * {@code @PreAuthorize} aplicado y {@code @AdminSecured} esta roto (issue #177). Roles con espacio,
+ * {@code @PreAuthorize} aplicado ni anotacion de rol (issue #177). Roles con espacio,
  * los mismos que usa el desktop (ROLES.CREAR_PRECIOS / ROLES.EDITAR_PRECIOS).
  */
 @Service

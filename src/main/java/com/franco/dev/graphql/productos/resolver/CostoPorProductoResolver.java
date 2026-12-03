@@ -3,6 +3,7 @@ package com.franco.dev.graphql.productos.resolver;
 import com.franco.dev.domain.financiero.Moneda;
 import com.franco.dev.domain.productos.CostoPorProducto;
 import com.franco.dev.service.productos.CostosPorProductoService;
+import com.franco.dev.service.financiero.MonedaService;
 import com.franco.dev.service.productos.CosteoMoneda;
 import graphql.kickstart.tools.GraphQLResolver;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,6 +36,17 @@ public class CostoPorProductoResolver implements GraphQLResolver<CostoPorProduct
 
     public Double ultimoPrecioCompraCosteo(CostoPorProducto c) {
         return valor(costeoMoneda.ultimoPrecioDePartida(c, monedaCosteo(c)).orElse(null));
+    }
+
+    /**
+     * Cotizacion de compras de ahora con que el central convierte un ajuste manual en la moneda de
+     * costeo (#836). Null si la moneda de la fila no es la de COSTOS vigente, si es la de la empresa o
+     * si no hay cotizacion: el ajuste va en Gs.
+     */
+    public Double cotizacionCompraCosteo(CostoPorProducto c) {
+        Moneda vigente = costeoMoneda.monedaDeCosteo();
+        if (!MonedaService.misma(monedaCosteo(c), vigente)) return null;
+        return valor(costeoMoneda.cotizacionParaAjuste(vigente).orElse(null));
     }
 
     private static Double valor(BigDecimal v) {

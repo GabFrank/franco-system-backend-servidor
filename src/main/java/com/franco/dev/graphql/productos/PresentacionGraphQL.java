@@ -58,10 +58,10 @@ public class PresentacionGraphQL implements GraphQLQueryResolver, GraphQLMutatio
         seg.requireAnyRole(PrecioSecurityService.EDITAR_PRODUCTOS);
         ModelMapper m = new ModelMapper();
         Boolean isPrincipalInUse = false;
-        if(input.getPrincipal()){
+        if(Boolean.TRUE.equals(input.getPrincipal())){
             List<Presentacion> presentacionList = service.findByProductoId(input.getProductoId());
             for(Presentacion p : presentacionList){
-                if(p.getPrincipal()){
+                if(Boolean.TRUE.equals(p.getPrincipal())){
                     if(!p.getId().equals(input.getId())){
                         throw new GraphQLException("Ya existe una presentación principal");
                     }

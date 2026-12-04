@@ -102,3 +102,22 @@ N/A: no nace ninguna columna ni clave; solo cambia `enabled` de dos filas existe
 | A/B | REFRESH destrabado puede sumar tablas con `copy_data = false`; schedulers apagados en farmacia | paso de despliegue: comparar publication vs `pg_subscription_rel` antes del REFRESH |
 | A/B | una sub ya trabada no se destraba con el DROP | remedio `SKIP (lsn)` en el despliegue |
 | B (menor) | el CLAUDE.md del central dice Flyway 5.2.3; Boot 2.7.18 trae 8.5.13 | se avisa, no se toca en esta rama |
+
+## Auditoría del diff (paso 8, 2026-12-04)
+
+Fijo 1 y Fijo 3: N/A para central porque el diff es una sola migración SQL (sin resolver, `.graphqls` ni Java).
+Fijo 2 + Condicional B: aceptado con reservas.
+
+| Hallazgo | Qué se hizo |
+|---|---|
+| `description` es `varchar(500)`: una descripción editada a >465 chars abortaría la migración | `left(…, 500)` |
+| una sub ya trabada por WAL previo al DROP no se destraba | ya cubierto en «Despliegue»: monitor + `SKIP (lsn)` |
+| una pub `FOR TABLES IN SCHEMA financiero` daría `undefined_object` y abortaría | teórico: todas las pubs del repo son `FOR TABLE`; no se cambia |
+
+## Pruebas hechas
+
+- Base descartable (PG16, rol no superusuario, `--single-transaction`): farmacia, idempotencia, otro dueño
+  (WARNING), `FOR ALL TABLES` intacta, `lock_timeout` (aborta sin cambios), bodega vacía. OK.
+- Copia `zz` de bodega local con el estado de farmacia: el central de la rama (Flyway 8.5.13) aplicó V294.1
+  al arrancar y `syncPublicationsWithReplicationTable` no volvió a agregar las tablas. OK.
+- `./mvnw clean verify -B -DskipFlyway=true`: 4375 tests, 0 fallas.

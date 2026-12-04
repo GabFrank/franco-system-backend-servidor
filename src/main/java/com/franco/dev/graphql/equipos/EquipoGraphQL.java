@@ -13,6 +13,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.Optional;
@@ -20,6 +22,9 @@ import java.util.stream.Collectors;
 
 @Component
 public class EquipoGraphQL implements GraphQLQueryResolver, GraphQLMutationResolver {
+
+    @Autowired
+    private PlatformTransactionManager txManager;
 
     @Autowired
     private com.franco.dev.service.financiero.TesoreriaSecurityService seg;
@@ -62,7 +67,8 @@ public class EquipoGraphQL implements GraphQLQueryResolver, GraphQLMutationResol
     public EquipoOutput saveEquipo(EquipoInput input) {
         seg.requireSuperusuario(); // pantalla solo ADMIN o sin pantalla que la llame
         try {
-            return service.guardarDesdeInput(input);
+            // #721: el equipo, su ente y el sync financiero se guardan juntos o no se guarda nada.
+            return new TransactionTemplate(txManager).execute(s -> service.guardarDesdeInput(input));
         } catch (Exception err) {
             err.printStackTrace();
             throw new GraphQLException("No se pudo guardar el equipo: " + err.getMessage());

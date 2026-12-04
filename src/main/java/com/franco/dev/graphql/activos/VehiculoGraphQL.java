@@ -6,6 +6,7 @@ import com.franco.dev.domain.activos.Vehiculo;
 import com.franco.dev.domain.activos.enums.TipoEnte;
 import com.franco.dev.graphql.activos.input.VehiculoInput;
 import com.franco.dev.service.activos.EnteService;
+import com.franco.dev.service.activos.util.ActivoPagoNormalizer;
 import com.franco.dev.service.personas.UsuarioService;
 import com.franco.dev.service.activos.ModeloService;
 import com.franco.dev.service.activos.TipoCombustibleService;
@@ -23,6 +24,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -30,6 +33,9 @@ import java.util.Optional;
 
 @Component
 public class VehiculoGraphQL implements GraphQLQueryResolver, GraphQLMutationResolver {
+
+    @Autowired
+    private PlatformTransactionManager txManager;
 
     @Autowired
     private com.franco.dev.service.financiero.TesoreriaSecurityService seg;
@@ -143,31 +149,7 @@ public class VehiculoGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
         e.setCantidadCuotasPagadas(input.getCantidadCuotasPagadas());
         e.setDiaVencimiento(input.getDiaVencimiento());
 
-        if ("PAGADO".equalsIgnoreCase(input.getSituacionPago())) {
-            e.setCantidadCuotasPagadas(input.getCantidadCuotas() != null ? input.getCantidadCuotas() : 0);
-            e.setMontoYaPagado(input.getMontoTotal() != null ? input.getMontoTotal() : java.math.BigDecimal.ZERO);
-        } else if ("PAGANDO".equalsIgnoreCase(input.getSituacionPago())) {
-            boolean hasMonto = input.getMontoTotal() != null && input.getMontoTotal().compareTo(java.math.BigDecimal.ZERO) > 0;
-            boolean hasCuotas = input.getCantidadCuotas() != null && input.getCantidadCuotas() > 0;
-            
-            boolean isMontoPagado = hasMonto && input.getMontoYaPagado() != null && input.getMontoYaPagado().compareTo(input.getMontoTotal()) >= 0;
-            boolean isCuotasPagadas = hasCuotas && input.getCantidadCuotasPagadas() != null && input.getCantidadCuotasPagadas() >= input.getCantidadCuotas();
-            
-            boolean isFullyPaid = false;
-            if (hasMonto && hasCuotas) {
-                isFullyPaid = isMontoPagado && isCuotasPagadas;
-            } else if (hasMonto) {
-                isFullyPaid = isMontoPagado;
-            } else if (hasCuotas) {
-                isFullyPaid = isCuotasPagadas;
-            }
-
-            if (isFullyPaid) {
-                e.setSituacionPago("PAGADO");
-                if (hasMonto) e.setMontoYaPagado(input.getMontoTotal());
-                if (hasCuotas) e.setCantidadCuotasPagadas(input.getCantidadCuotas());
-            }
-        }
+        ActivoPagoNormalizer.aplicarSituacionDelFormulario(e);
         if (input.getModeloId() != null)
             e.setModelo(modeloService.findById(input.getModeloId()).orElse(null));
         if (input.getTipoVehiculoId() != null)
@@ -188,27 +170,37 @@ public class VehiculoGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
             e.setFechaAdquisicion(fecha);
         }
         try {
-            e = service.save(e);
-            String descripcion = e.getChapa() != null ? "Vehículo - " + e.getChapa() : "Vehículo #" + e.getId();
-            enteService.ensureEnteForReferencia(TipoEnte.VEHICULO, e.getId(), descripcion, e.getUsuario());
-            activoFinancieroSyncFacade.sync(
-                    TipoEnte.VEHICULO,
-                    e.getId(),
-                    e.getSituacionPago(),
-                    input.getProveedorId(),
-                    input.getMonedaId(),
-                    input.getMontoTotal(),
-                    input.getMontoYaPagado(),
-                    input.getCantidadCuotas(),
-                    input.getCantidadCuotasPagadas(),
-                    input.getDiaVencimiento(),
-                    input.getCuotasDetalle(),
-                    input.getUsuarioId()
-            );
+            // #721: el bien, su ente y el sync financiero se guardan juntos o no se guarda nada.
+            // Si el sync fallaba, el vehículo quedaba guardado y reintentar desde el diálogo
+            // (que sigue con id null) creaba otro. El commit corre dentro del try: un error al
+            // confirmar también llega como «No se pudo guardar».
+            Vehiculo aGuardar = e;
+            e = new TransactionTemplate(txManager).execute(s -> guardarConFinanciero(aGuardar, input));
         } catch (Exception err) {
             err.printStackTrace();
             throw new GraphQLException("No se pudo guardar el vehículo: " + err.getMessage());
         }
+        return e;
+    }
+
+    private Vehiculo guardarConFinanciero(Vehiculo e, VehiculoInput input) {
+        e = service.save(e);
+        String descripcion = e.getChapa() != null ? "Vehículo - " + e.getChapa() : "Vehículo #" + e.getId();
+        enteService.ensureEnteForReferencia(TipoEnte.VEHICULO, e.getId(), descripcion, e.getUsuario());
+        activoFinancieroSyncFacade.sync(
+                TipoEnte.VEHICULO,
+                e.getId(),
+                e.getSituacionPago(),
+                input.getProveedorId(),
+                input.getMonedaId(),
+                input.getMontoTotal(),
+                input.getMontoYaPagado(),
+                input.getCantidadCuotas(),
+                input.getCantidadCuotasPagadas(),
+                input.getDiaVencimiento(),
+                input.getCuotasDetalle(),
+                input.getUsuarioId()
+        );
         return e;
     }
 

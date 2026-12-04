@@ -6,6 +6,7 @@ import com.franco.dev.domain.activos.Inmueble;
 import com.franco.dev.domain.activos.enums.TipoEnte;
 import com.franco.dev.graphql.activos.input.InmuebleInput;
 import com.franco.dev.service.activos.EnteService;
+import com.franco.dev.service.activos.util.ActivoPagoNormalizer;
 import com.franco.dev.service.activos.InmuebleService;
 import com.franco.dev.service.general.CiudadService;
 import com.franco.dev.service.general.PaisService;
@@ -22,12 +23,17 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.Optional;
 
 @Component
 public class InmuebleGraphQL implements GraphQLQueryResolver, GraphQLMutationResolver {
+
+    @Autowired
+    private PlatformTransactionManager txManager;
 
     @Autowired
     private com.franco.dev.service.financiero.TesoreriaSecurityService seg;
@@ -137,31 +143,7 @@ public class InmuebleGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
             e.setAlquilerVigencia(input.getAlquilerVigencia());
         }
 
-        if ("PAGADO".equalsIgnoreCase(input.getSituacionPago())) {
-            e.setCantidadCuotasPagadas(input.getCantidadCuotas() != null ? input.getCantidadCuotas() : 0);
-            e.setMontoYaPagado(input.getMontoTotal() != null ? input.getMontoTotal() : java.math.BigDecimal.ZERO);
-        } else if ("PAGANDO".equalsIgnoreCase(input.getSituacionPago())) {
-            boolean hasMonto = input.getMontoTotal() != null && input.getMontoTotal().compareTo(java.math.BigDecimal.ZERO) > 0;
-            boolean hasCuotas = input.getCantidadCuotas() != null && input.getCantidadCuotas() > 0;
-            
-            boolean isMontoPagado = hasMonto && input.getMontoYaPagado() != null && input.getMontoYaPagado().compareTo(input.getMontoTotal()) >= 0;
-            boolean isCuotasPagadas = hasCuotas && input.getCantidadCuotasPagadas() != null && input.getCantidadCuotasPagadas() >= input.getCantidadCuotas();
-            
-            boolean isFullyPaid = false;
-            if (hasMonto && hasCuotas) {
-                isFullyPaid = isMontoPagado && isCuotasPagadas;
-            } else if (hasMonto) {
-                isFullyPaid = isMontoPagado;
-            } else if (hasCuotas) {
-                isFullyPaid = isCuotasPagadas;
-            }
-
-            if (isFullyPaid) {
-                e.setSituacionPago("PAGADO");
-                if (hasMonto) e.setMontoYaPagado(input.getMontoTotal());
-                if (hasCuotas) e.setCantidadCuotasPagadas(input.getCantidadCuotas());
-            }
-        }
+        ActivoPagoNormalizer.aplicarSituacionDelFormulario(e);
 
         if (input.getProveedorId() != null) {
             e.setProveedor(proveedorService.findById(input.getProveedorId())
@@ -172,26 +154,34 @@ public class InmuebleGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
         }
 
         try {
-            e = service.save(e);
-            enteService.ensureEnteForReferencia(TipoEnte.INMUEBLE, e.getId(), e.getNombreAsignado(), e.getUsuario());
-            activoFinancieroSyncFacade.sync(
-                    TipoEnte.INMUEBLE,
-                    e.getId(),
-                    e.getSituacionPago(),
-                    input.getProveedorId(),
-                    input.getMonedaId(),
-                    input.getMontoTotal(),
-                    input.getMontoYaPagado(),
-                    input.getCantidadCuotas(),
-                    input.getCantidadCuotasPagadas(),
-                    input.getDiaVencimiento(),
-                    input.getCuotasDetalle(),
-                    input.getUsuarioId()
-            );
+            // #721: el bien, su ente y el sync financiero se guardan juntos o no se guarda nada
+            // (ver VehiculoGraphQL.saveVehiculo).
+            Inmueble aGuardar = e;
+            e = new TransactionTemplate(txManager).execute(s -> guardarConFinanciero(aGuardar, input));
         } catch (Exception err) {
             err.printStackTrace();
             throw new GraphQLException("No se pudo guardar el inmueble: " + err.getMessage());
         }
+        return e;
+    }
+
+    private Inmueble guardarConFinanciero(Inmueble e, InmuebleInput input) {
+        e = service.save(e);
+        enteService.ensureEnteForReferencia(TipoEnte.INMUEBLE, e.getId(), e.getNombreAsignado(), e.getUsuario());
+        activoFinancieroSyncFacade.sync(
+                TipoEnte.INMUEBLE,
+                e.getId(),
+                e.getSituacionPago(),
+                input.getProveedorId(),
+                input.getMonedaId(),
+                input.getMontoTotal(),
+                input.getMontoYaPagado(),
+                input.getCantidadCuotas(),
+                input.getCantidadCuotasPagadas(),
+                input.getDiaVencimiento(),
+                input.getCuotasDetalle(),
+                input.getUsuarioId()
+        );
         return e;
     }
 

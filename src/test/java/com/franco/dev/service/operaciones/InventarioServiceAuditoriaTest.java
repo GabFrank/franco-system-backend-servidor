@@ -2,7 +2,6 @@ package com.franco.dev.service.operaciones;
 
 import com.franco.dev.domain.operaciones.Inventario;
 import com.franco.dev.domain.operaciones.enums.InventarioEstado;
-import com.franco.dev.print.operaciones.MovimientoPrintService;
 import com.franco.dev.repository.operaciones.InventarioRepository;
 import com.franco.dev.service.configuraciones.ModificacionService;
 import org.junit.jupiter.api.Test;
@@ -31,7 +30,7 @@ class InventarioServiceAuditoriaTest {
         ModificacionService modificacionService = mock(ModificacionService.class);
         PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
         InventarioService service = new InventarioService(repository, mock(MovimientoStockService.class),
-                mock(MovimientoPrintService.class), modificacionService, transactionManager);
+                modificacionService, transactionManager);
 
         Inventario anterior = new Inventario();
         anterior.setId(7638L);

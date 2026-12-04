@@ -1,7 +1,6 @@
 package com.franco.dev.graphql.financiero.input;
 
 import com.franco.dev.domain.financiero.enums.PdvCajaEstado;
-import com.franco.dev.domain.operaciones.enums.TipoEntrada;
 import com.franco.dev.domain.personas.Usuario;
 import lombok.Data;
 
@@ -21,7 +20,6 @@ public class PdvCajaInput {
     private Boolean tuvoProblema;
     private LocalDateTime fechaApertura;
     private LocalDateTime fechaCierre;
-    private TipoEntrada tipoEntrada;
     private Long maletinId;
     private Long conteoAperturaId;
     private Long conteoCierreId;

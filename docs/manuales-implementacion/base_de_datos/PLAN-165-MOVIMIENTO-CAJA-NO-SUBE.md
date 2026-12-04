@@ -89,10 +89,13 @@ Entonces:
   En cada una corre `ALTER PUBLICATION %I DROP TABLE financiero.movimiento_caja`. Es idempotente.
   Sin publication, un `NOTICE` y nada más.
 - `SET LOCAL lock_timeout = '10s'`. El `ALTER PUBLICATION` toma `ShareUpdateExclusiveLock` sobre la
-  tabla: no choca con las ventas (INSERT/UPDATE), sí con un VACUUM/ANALYZE (autovacuum incluido)
-  o un `ALTER TABLE`.
-- **Errores, distinto de V294.1:** `lock_not_available` e `insufficient_privilege` → `WARNING` y la
-  migración sigue. Cualquier otro error aborta.
+  tabla: no choca con las ventas (INSERT/UPDATE), sí con un VACUUM/ANALYZE manual, el autovacuum
+  antiwraparound o un `ALTER TABLE` (el autovacuum común se cancela solo).
+- Solo saca la tabla si la publication la nombra (`pg_publication_rel`). Si le llega por `FOR TABLES
+  IN SCHEMA`, `DROP TABLE` no aplica (aborta con «no es parte de la publicación», reproducido):
+  `WARNING` y sigue.
+- **Errores, distinto de V294.1:** cualquier error al sacarla (lock vencido, permiso, otro) →
+  `WARNING` y la migración sigue.
   - Por qué: en el filial, un arranque que falla no es un rollback limpio. `check-update.sh` vuelve
     al JAR anterior y reintenta cada 15 min, y la caja queda caída unos 4 min de cada 15 hasta que
     alguien intervenga.
@@ -127,7 +130,7 @@ ningún aviso**. Que el scheduler esté apagado no protege: el botón y el alta 
    SELECT p.pubname, pg_get_userbyid(p.pubowner), p.puballtables
      FROM pg_publication p
      JOIN pg_publication_tables t ON t.pubname = p.pubname
-    WHERE t.tablename = 'movimiento_caja';
+    WHERE t.schemaname = 'financiero' AND t.tablename = 'movimiento_caja';
    ```
 
 2. Mergear el central → deploy manual del central alpha (`gh workflow run Deploy`) → confirmar

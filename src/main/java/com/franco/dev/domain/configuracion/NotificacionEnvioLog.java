@@ -45,6 +45,14 @@ public class NotificacionEnvioLog {
     @Column(name = "intentos")
     private Integer intentos;
     
+    /**
+     * Cuando el despacho tomo la fila (paso a EN_PROCESO). Lo usa
+     * NotificationDispatchService para devolver a PENDIENTE lo que quedo
+     * colgado por un reinicio o una excepcion (#718).
+     */
+    @Column(name = "tomado_en")
+    private LocalDateTime tomadoEn;
+
     @Column(name = "fecha_envio")
     private LocalDateTime fechaEnvio;
     

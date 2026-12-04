@@ -1,5 +1,6 @@
 package com.franco.dev.service.activos.util;
 
+import com.franco.dev.domain.activos.ActivoConSituacionPago;
 import com.franco.dev.service.financiero.dto.EnteFinancialSummaryDTO;
 
 import java.math.BigDecimal;
@@ -54,6 +55,79 @@ public final class ActivoPagoNormalizer {
         return total.compareTo(BigDecimal.ZERO) > 0
                 || pagado.compareTo(BigDecimal.ZERO) > 0
                 || cuotas > 0;
+    }
+
+    /**
+     * Regla del formulario de vehiculo, mueble e inmueble (antes copiada en los tres resolvers,
+     * #721). Se aplica sobre los datos recien cargados del input:
+     * <ul>
+     *   <li>PAGADO: cuotas pagadas = todas (o 0) y ya pagado = el total (o 0).</li>
+     *   <li>PAGANDO que ya cubrio el monto y/o las cuotas: pasa a PAGADO. Si hay monto y cuotas,
+     *       tienen que estar cubiertos los dos.</li>
+     * </ul>
+     */
+    public static void aplicarSituacionDelFormulario(ActivoConSituacionPago e) {
+        String situacion = e.getSituacionPago();
+        BigDecimal montoTotal = e.getMontoTotal();
+        BigDecimal montoYaPagado = e.getMontoYaPagado();
+        Integer cuotas = e.getCantidadCuotas();
+        Integer cuotasPagadas = e.getCantidadCuotasPagadas();
+
+        if ("PAGADO".equalsIgnoreCase(situacion)) {
+            e.setCantidadCuotasPagadas(cuotas != null ? cuotas : 0);
+            e.setMontoYaPagado(montoTotal != null ? montoTotal : BigDecimal.ZERO);
+        } else if ("PAGANDO".equalsIgnoreCase(situacion)) {
+            boolean hasMonto = montoTotal != null && montoTotal.compareTo(BigDecimal.ZERO) > 0;
+            boolean hasCuotas = cuotas != null && cuotas > 0;
+
+            boolean isMontoPagado = hasMonto && montoYaPagado != null && montoYaPagado.compareTo(montoTotal) >= 0;
+            boolean isCuotasPagadas = hasCuotas && cuotasPagadas != null && cuotasPagadas >= cuotas;
+
+            boolean isFullyPaid = false;
+            if (hasMonto && hasCuotas) {
+                isFullyPaid = isMontoPagado && isCuotasPagadas;
+            } else if (hasMonto) {
+                isFullyPaid = isMontoPagado;
+            } else if (hasCuotas) {
+                isFullyPaid = isCuotasPagadas;
+            }
+
+            if (isFullyPaid) {
+                e.setSituacionPago("PAGADO");
+                if (hasMonto) e.setMontoYaPagado(montoTotal);
+                if (hasCuotas) e.setCantidadCuotasPagadas(cuotas);
+            }
+        }
+    }
+
+    /**
+     * Normalizacion al guardar un vehiculo, mueble o inmueble (antes copiada en los tres
+     * servicios como {@code normalizeFinancialData}, #721).
+     */
+    public static void normalizarAlGuardar(ActivoConSituacionPago entity) {
+        if (entity.getSituacionPago() == null) {
+            return;
+        }
+        String situacion = entity.getSituacionPago().toUpperCase();
+        if (situacion.equals("PAGADO") || situacion.equals("DADO")
+                || situacion.equals("GANADO") || situacion.equals("COMODATO")) {
+            if (entity.getMontoTotal() != null) {
+                entity.setMontoYaPagado(entity.getMontoTotal());
+            }
+            if (entity.getCantidadCuotas() != null) {
+                entity.setCantidadCuotasPagadas(entity.getCantidadCuotas());
+            } else {
+                entity.setCantidadCuotas(0);
+                entity.setCantidadCuotasPagadas(0);
+            }
+        } else if (situacion.equals("PAGANDO")
+                && debeMarcarComoPagado(entity.getSituacionPago(), entity.getMontoTotal(),
+                        entity.getMontoYaPagado(), entity.getCantidadCuotas())) {
+            entity.setSituacionPago("PAGADO");
+            if (entity.getCantidadCuotas() != null && entity.getCantidadCuotas() > 0) {
+                entity.setCantidadCuotasPagadas(entity.getCantidadCuotas());
+            }
+        }
     }
 
     public static void normalizarResumenSiPagadoCompleto(EnteFinancialSummaryDTO dto) {

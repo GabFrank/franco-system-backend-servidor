@@ -19,7 +19,7 @@ import com.franco.dev.domain.personas.Proveedor;
 @NoArgsConstructor
 @Entity
 @Table(name = "vehiculo", schema = "vehiculos")
-public class Vehiculo implements Identifiable<Long> {
+public class Vehiculo implements Identifiable<Long>, ActivoConSituacionPago {
 
         private static final long serialVersionUID = 1L;
 

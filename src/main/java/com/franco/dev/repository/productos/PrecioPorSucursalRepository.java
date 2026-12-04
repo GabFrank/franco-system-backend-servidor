@@ -21,6 +21,16 @@ public interface PrecioPorSucursalRepository extends HelperRepository<PrecioPorS
             "            where c.principal = true and p.id = ?1 limit 1", nativeQuery = true)
     public PrecioPorSucursal findPrincipalByPresentacionId(Long id);
 
+    /** Los principales de la presentacion (mas de uno solo en datos viejos sin corregir, #719). */
+    List<PrecioPorSucursal> findByPresentacionIdAndPrincipalTrue(Long presentacionId);
+
+    /**
+     * Bloquea la fila de la presentacion hasta el fin de la transaccion: serializa a dos usuarios que
+     * marcan el principal de la misma presentacion a la vez (#719). Solo dentro de una transaccion.
+     */
+    @Query(value = "select id from productos.presentacion where id = ?1 for update", nativeQuery = true)
+    Long bloquearPresentacion(Long presentacionId);
+
     PrecioPorSucursal findBySucursalIdAndPresentacionId(Long sucId, Long preId);
 
     PrecioPorSucursal findBySucursalIdAndPresentacionIdAndTipoPrecioId(Long sucursalId, Long presentacionId,

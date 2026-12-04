@@ -45,5 +45,12 @@ BEGIN
     END IF;
 END $$;
 
-COMMENT ON TABLE financiero.movimiento_caja IS
-    'No sube de las filiales al central desde #165 (V296.1): en el central quedan solo las filas viejas, que divergen de las filiales. No usarla para reportes ni lectores nuevos del central.';
+-- El comentario es documentacion: si su lock (ShareUpdateExclusive, choca con un VACUUM manual)
+-- no llega en 10 s, se avisa y la migracion sigue en vez de impedir que el central arranque.
+DO $$
+BEGIN
+    COMMENT ON TABLE financiero.movimiento_caja IS
+        'No sube de las filiales al central desde #165 (V296.1): en el central quedan solo las filas viejas, que divergen de las filiales. No usarla para reportes ni lectores nuevos del central.';
+EXCEPTION WHEN lock_not_available THEN
+    RAISE WARNING 'No se pudo comentar financiero.movimiento_caja (#165): %', SQLERRM;
+END $$;

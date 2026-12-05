@@ -96,11 +96,12 @@ public class ClienteGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
         return service.findByAll(texto);
     }
 
-    public Page<Cliente> onSearchWithFilters(String texto, TipoCliente tipoCliente, Integer page, Integer size) {
-        if (texto == null && tipoCliente == null) {
+    public Page<Cliente> onSearchWithFilters(String texto, TipoCliente tipoCliente, Integer page, Integer size,
+                                             Long grupoConvenioId, Boolean soloPrincipal) {
+        if (texto == null && tipoCliente == null && grupoConvenioId == null) {
             return null;
         } else {
-            return service.findByAll2(texto, tipoCliente, page, size);
+            return service.findByAll2(texto, tipoCliente, page, size, grupoConvenioId, Boolean.TRUE.equals(soloPrincipal));
         }
     }
 

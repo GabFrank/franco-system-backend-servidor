@@ -117,7 +117,7 @@ class PaginacionPorDefectoPersonasTest {
         clienteService.findByAll2("ana", TipoCliente.NORMAL, null, null);
 
         ArgumentCaptor<Pageable> p = ArgumentCaptor.forClass(Pageable.class);
-        verify(clienteRepository).findByAll(eq("ANA"), eq(TipoCliente.NORMAL), p.capture());
+        verify(clienteRepository).findByAll(eq("ANA"), eq(TipoCliente.NORMAL), isNull(), eq(false), p.capture());
         esPrimeraPaginaDe15(p.getValue());
     }
 }

@@ -50,9 +50,15 @@ public class ClienteService extends CrudService<Cliente, ClienteRepository, Long
     }
 
     public Page<Cliente> findByAll2(String texto, TipoCliente tipoCliente, Integer page, Integer size) {
+        return findByAll2(texto, tipoCliente, page, size, null, false);
+    }
+
+    /** grupoConvenioId null = todos; soloPrincipal: solo los que tienen ese grupo como principal (#735). */
+    public Page<Cliente> findByAll2(String texto, TipoCliente tipoCliente, Integer page, Integer size,
+                                    Long grupoConvenioId, boolean soloPrincipal) {
         texto = texto != null ? texto.replace(' ', '%').toUpperCase() : "%";
         Pageable pagina = Paginacion.of(page, size);
-        return repository.findByAll(texto, tipoCliente, pagina);
+        return repository.findByAll(texto, tipoCliente, grupoConvenioId, soloPrincipal, pagina);
     }
 
     @Override

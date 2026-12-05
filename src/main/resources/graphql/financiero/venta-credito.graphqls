@@ -111,3 +111,28 @@ enum EstadoVentaCredito {
     CANCELADO
 }
 
+"Cobro por grupo de convenio (#735): un cliente con su deuda abierta; en el cobro, lo que se cobro."
+type CobroConvenioCliente {
+    clienteId: ID
+    nombre: String
+    documento: String
+    principal: Boolean
+    cantidadVentas: Int
+    deuda: Float
+    ventas: [VentaCreditoRef]
+}
+
+type VentaCreditoRef {
+    id: ID
+    sucursalId: ID
+}
+
+extend type Query {
+    "Clientes del grupo con ventas a credito abiertas. soloPrincipal (por defecto true): solo los que lo tienen como principal."
+    cobroConvenioPreview(grupoConvenioId: ID!, soloPrincipal: Boolean): [CobroConvenioCliente]
+}
+
+extend type Mutation {
+    "Finaliza las ventas abiertas de esos clientes del grupo, en una transaccion. Si alguno no es del grupo, no cobra a nadie."
+    cobrarConvenioPorGrupo(grupoConvenioId: ID!, clienteIds: [ID]!, soloPrincipal: Boolean): [CobroConvenioCliente]
+}

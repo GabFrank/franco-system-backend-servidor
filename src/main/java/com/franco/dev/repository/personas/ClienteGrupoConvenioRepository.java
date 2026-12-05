@@ -24,5 +24,9 @@ public interface ClienteGrupoConvenioRepository extends HelperRepository<Cliente
 
     boolean existsByGrupoConvenioId(Long grupoConvenioId);
 
+    @Query("select m.clienteId from ClienteGrupoConvenio m " +
+            "where m.grupoConvenio.id = :grupoId and (:soloPrincipal = false or m.principal = true)")
+    List<Long> findClienteIdsDeGrupo(@Param("grupoId") Long grupoId, @Param("soloPrincipal") boolean soloPrincipal);
+
     long countByGrupoConvenioId(Long grupoConvenioId);
 }

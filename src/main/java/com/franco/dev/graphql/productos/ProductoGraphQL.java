@@ -53,6 +53,9 @@ public class ProductoGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
     @Autowired
     private PrecioSecurityService seg;
 
+    @Autowired
+    private com.franco.dev.service.productos.StockComprasVisibilidad stockCompras;
+
     private static final Logger log = Logger.getLogger(String.valueOf(ProductoService.class));
 
     @Autowired
@@ -159,7 +162,9 @@ public class ProductoGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
         return service.save(p);
     }
 
+    /** null para COMPRAS sin VER STOCK COMPRAS (#729): el cliente lo muestra como oculto, no como 0. */
     public Double productoPorSucursalStock(Long proId, Long sucId) {
+        if (stockCompras.ocultar(sucId)) return null;
         Double stock = movimientoStockService.stockByProductoIdAndSucursalId(proId, sucId);
         return stock != null ? stock : 0.0;
     }
@@ -178,7 +183,10 @@ public class ProductoGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
      * Las sucursales sin movimientos no aparecen en la lista.
      */
     public List<StockPorSucursalDto> stockPorSucursales(Long proId) {
-        return movimientoStockService.stockPorSucursales(proId);
+        List<StockPorSucursalDto> filas = movimientoStockService.stockPorSucursales(proId);
+        // Sin VER STOCK COMPRAS la fila de COMPRAS no sale (#729); los clientes ya la ocultaban.
+        if (filas == null || !stockCompras.ocultaCompras()) return filas;
+        return filas.stream().filter(f -> !stockCompras.ocultar(f.getSucursalId())).collect(Collectors.toList());
     }
 
     public Boolean deleteProducto(Long id) {
@@ -234,8 +242,13 @@ public class ProductoGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
             Long usuarioId,
             String usuario) throws FileNotFoundException {
 
-        boolean puedeVerStockCompras = usuarioService.tieneRol(usuarioId, "VER STOCK COMPRAS", "ADMIN");
-        boolean puedeVerCostos = usuarioService.tieneRol(usuarioId, "EDITAR PRODUCTOS", "ADMIN");
+        // #715: permisos y nombre salen de la sesión. usuarioId y usuario siguen en el schema para
+        // no romper los desktops instalados, pero se ignoran: el cliente podía mandar el id de un ADMIN.
+        Usuario sesion = seg.requireUsuarioDeSesion();
+        usuarioId = sesion.getId();
+        usuario = sesion.getNickname();
+        boolean puedeVerStockCompras = seg.puedeVerStockCompras();
+        boolean puedeVerCostos = seg.puedeVerCostos();
  
         if (sucursalId != null) {
             Sucursal sucursal = sucursalService.findById(sucursalId).orElse(null);
@@ -258,6 +271,7 @@ public class ProductoGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
 
     public String lucroPorProducto(String fechaInicio, String fechaFin, List<Long> sucursalIdList, Long usuarioId,
             List<Long> usuarioIdList, List<Long> productoIdList, Long subfamiliaId, Long familiaId) {
+        seg.requireAnyRole(); // costos: solo ADMIN, como el menú (#730)
         Usuario usuario = usuarioService.findById(usuarioId).orElse(null);
         StringBuilder filtro = new StringBuilder();
         if (usuarioIdList != null && !usuarioIdList.isEmpty()) {
@@ -318,6 +332,7 @@ public class ProductoGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
             Integer page,
             Integer size,
             Long familiaId) {
+        seg.requireAnyRole(); // costos: solo ADMIN, como el menú (#730)
 
         // La primera página (la que pide «Filtrar») recalcula; las siguientes reusan ese resultado
         // mientras esté vigente, así todas las páginas y el resumen salen del mismo cálculo.

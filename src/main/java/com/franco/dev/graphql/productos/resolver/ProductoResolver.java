@@ -44,6 +44,12 @@ public class ProductoResolver implements GraphQLResolver<Producto> {
     private CostosPorProductoService costosPorProductoService;
 
     @Autowired
+    private PrecioSecurityService seg;
+
+    @Autowired
+    private StockComprasVisibilidad stockCompras;
+
+    @Autowired
     private CodigoService codigoService;
 
     @Autowired
@@ -92,7 +98,12 @@ public class ProductoResolver implements GraphQLResolver<Producto> {
         return productoIngredienteList;
     }
 
+    /** Sin VER STOCK COMPRAS el total no incluye COMPRAS: por diferencia se deduciría su stock (#729). */
     public Double existenciaTotal(Producto p){
+        if (stockCompras.ocultaCompras()) {
+            return movimientoStockService.stockByProductoIdExcluyendoNombresSucursal(
+                    p.getId(), java.util.Collections.singletonList(StockComprasVisibilidad.NOMBRE_COMPRAS));
+        }
         return movimientoStockService.stockByProductoId(p.getId());
     }
 
@@ -175,7 +186,12 @@ public class ProductoResolver implements GraphQLResolver<Producto> {
         }
     }
 
+    /**
+     * null sin EDITAR PRODUCTOS / VER PRECIO COSTO (#730). null y no error: el campo viaja anidado en
+     * casi todas las consultas de productos, y un error tumbaría la consulta entera.
+     */
     public CostoPorProducto costo(Producto p){
+        if (!seg.puedeVerCostos()) return null;
         return costosPorProductoService.findLastByProductoId(p.getId());
     }
 

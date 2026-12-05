@@ -87,6 +87,9 @@ class PaginacionPorDefectoProductosTest {
 
     @Test
     void costosPorProductoIdSinPageNiSize() {
+        // El historial de costos exige EDITAR PRODUCTOS o VER PRECIO COSTO (#730).
+        org.springframework.test.util.ReflectionTestUtils.setField(costoPorProductoGraphQL, "seg",
+                new com.franco.dev.service.productos.PrecioSecurityFalso("EDITAR PRODUCTOS"));
         costoPorProductoGraphQL.costosPorProductoId(156L, null, null);
 
         ArgumentCaptor<Pageable> p = ArgumentCaptor.forClass(Pageable.class);

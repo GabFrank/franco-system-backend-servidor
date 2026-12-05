@@ -122,6 +122,8 @@ public interface MovimientoStockLoteRepository
             "WHERE msl.estado = true " +
             "  AND (:productoId IS NULL OR msl.producto_id = :productoId) " +
             "  AND (:sucursalId IS NULL OR msl.sucursal_id = :sucursalId) " +
+            "  AND (:excluirCompras = false OR msl.sucursal_id NOT IN " +
+            "       (SELECT sc.id FROM empresarial.sucursal sc WHERE UPPER(TRIM(sc.nombre)) = 'COMPRAS')) " +
             "  AND (:proveedorId IS NULL OR l.proveedor_id = :proveedorId) " +
             "  AND (:estado IS NULL OR l.estado = :estado) " +
             "  AND (:numeroLote IS NULL OR msl.numero_lote LIKE UPPER(CONCAT('%', :numeroLote, '%'))) " +
@@ -141,6 +143,8 @@ public interface MovimientoStockLoteRepository
             "  WHERE msl.estado = true " +
             "    AND (:productoId IS NULL OR msl.producto_id = :productoId) " +
             "    AND (:sucursalId IS NULL OR msl.sucursal_id = :sucursalId) " +
+            "    AND (:excluirCompras = false OR msl.sucursal_id NOT IN " +
+            "         (SELECT sc.id FROM empresarial.sucursal sc WHERE UPPER(TRIM(sc.nombre)) = 'COMPRAS')) " +
             "    AND (:proveedorId IS NULL OR l.proveedor_id = :proveedorId) " +
             "    AND (:estado IS NULL OR l.estado = :estado) " +
             "    AND (:numeroLote IS NULL OR msl.numero_lote LIKE UPPER(CONCAT('%', :numeroLote, '%'))) " +
@@ -153,6 +157,7 @@ public interface MovimientoStockLoteRepository
             nativeQuery = true)
     Page<StockLoteProjection> buscarStockPorLote(@Param("productoId") Long productoId,
                                                  @Param("sucursalId") Long sucursalId,
+                                                 @Param("excluirCompras") boolean excluirCompras,
                                                  @Param("proveedorId") Long proveedorId,
                                                  @Param("estado") String estado,
                                                  @Param("numeroLote") String numeroLote,

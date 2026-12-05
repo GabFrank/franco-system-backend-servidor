@@ -74,6 +74,7 @@ public class CostoPorProductoGraphQL implements GraphQLQueryResolver, GraphQLMut
     @Autowired
     private Environment env;
     public Page<CostoPorProducto> costosPorProductoId(Long id, Integer page, Integer size) {
+        seg.requireAnyRole(com.franco.dev.service.productos.PrecioSecurityService.ROLES_COSTO); // #730
         // La derivada no tiene orden: el mas nuevo primero, y paginas sin repetidos (#674).
         Pageable pageable = Paginacion.of(page, size, Sort.by(Sort.Direction.DESC, "id"));
         return service.findByProductoId(id, pageable);

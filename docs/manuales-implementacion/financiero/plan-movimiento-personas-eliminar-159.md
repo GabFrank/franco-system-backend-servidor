@@ -199,3 +199,15 @@ el trabajo.
 | B, media | No hay un test que falle con el código viejo | Justificado: la clase se borra; la prueba de runtime 3 corre primero con develop y después con la rama, con la salida guardada |
 | B, baja | V122.1 no cubre nombres no estándar; la mezcla «no puede pasar» | Chequeo por filial en N+1; mezcla reescrita |
 | B, gap | Falta verificar después del deploy de N | Cierre de N por canal: `enabled=false` en el central y `pg_publication_tables` en las filiales |
+
+## Auditoría del diff (paso 8, 05/12)
+
+Cuatro lentes, porque el diff dispara los 3 fijos y el condicional B (las migraciones tocan publicaciones). Ninguno encontró algo bloqueante.
+
+| Eje | Hallazgo | Qué se hizo |
+|---|---|---|
+| Fijo 1 (autorización) | Sin regresión: no se agrega ningún resolver; `saveVentaCredito` conserva `requireSuperusuario` (central) y `auditorUsuarioId` (filial); con `MovimientoPersonasGraphQL` desaparecen sus queries, que no tenían control | Sin cambios |
+| Fijo 2 (esquema) | Numeración libre y mayor; nada de DROP ni DELETE; la tabla, el tipo y la secuencia quedan huérfanos, pero el `ddl-auto=none` los tolera; `TABLAS` de la alineación se saca con el DROP | Ya estaba en el plan (N+1) |
+| Fijo 3 (contrato) | 0 consumidores en desktop, PWA y mobile (master, develop, beta) y ningún commit del desktop usó nunca la API; `fix:` está bien. El auditor marcó un riesgo «medio»: una filial subiría «una tabla que ya no existe» | **Descartado tras verificarlo:** en N no hay DROP (grep del diff de los dos repos), así que la tabla existe en todas las bases |
+| Condicional B (réplica) | Si la V122.1 falla, solo deja un WARNING, queda aplicada y no se reintenta; el orden central → filial no está forzado; queda una fila huérfana en `pg_subscription_rel` hasta el próximo REFRESH, sin efecto | La verificación por filial antes de N+1 y el control en el PR del filial ya estaban en el plan |
+| Docs | `frc-cicd/.claude/skills/frc-central/replication.md:49` lista la tabla como publicada | No se toca: `frc-cicd` es de solo lectura en esta máquina. Hay que avisarle a quien mantiene la skill |

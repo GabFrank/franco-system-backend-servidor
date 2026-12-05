@@ -1,0 +1,190 @@
+# Plan — eliminar `financiero.movimiento_personas` (#159)
+
+Rama: `fix/financiero-movimiento-personas-159` en **central** y **filial**, las dos desde `develop`
+(05/12/2026: central `ef41b978`, filial al día).
+
+## Decisión
+
+Issue central #159. La tabla es *write-only*: desde que RRHH se desvinculó (d3e502cc), la única
+escritora es la venta a crédito **del central** (`VentaCreditoGraphQL.java:177-184`,
+`movimientoPersonasService.save`). La del filial (`VentaCreditoGraphQL.java:166-173`) arma el
+objeto pero **nunca lo guarda**: es código muerto, y lo mismo pasa en `master` y en `release/beta`
+(auditoría eje A, verificado). Nadie la lee: el saldo del cliente sale de `venta_credito`
+(`ClienteResolver.saldo`), y ni el desktop, ni la PWA, ni el mobile la consultan (`master` y
+`develop`, verificado el 05/12).
+
+Franco eligió (05/12): **eliminarla**, y **archivar el historial antes del `DROP`**.
+
+Como `DROP TABLE` está prohibido sin la estrategia de 2 versiones, el trabajo se divide así:
+
+- **Versión N (esta rama):** el central deja de escribirla, se saca la API, la tabla sale de la
+  publicación de subida de las filiales (no suben filas, pero el `DROP` de N+1 necesita que no
+  esté publicada).
+  La tabla y sus filas quedan intactas.
+- **Versión N+1 (otra rama, después):** archivo + `DROP`, solo cuando N esté estable en producción.
+
+Mismo patrón que #165 (`movimiento_caja`): central `V296.1` + filial `V121.1`.
+
+## Versión N
+
+### Fase 1 — central
+
+| Qué | Dónde |
+|---|---|
+| `replication_table.enabled = false` para `financiero.movimiento_personas` (`BRANCH_TO_MAIN`), y `COMMENT ON TABLE` que diga que no se escribe ni sube desde #159. Copia textual del patrón de V296.1: `SET LOCAL lock_timeout`, el UPDATE con `GET DIAGNOSTICS` y NOTICE, y el COMMENT en su propio bloque con `EXCEPTION WHEN lock_not_available` → WARNING. Es idempotente; si falla, Flyway la reintenta en el próximo arranque (una sola transacción) | `V297.1__movimiento_personas_deja_de_subir.sql` |
+| La venta a crédito deja de escribir `MovimientoPersonas` (bloque, inyección, imports) | `graphql/financiero/VentaCreditoGraphQL.java` |
+| Se saca la inyección que no se usa y la línea comentada | `graphql/personas/resolver/ClienteResolver.java` |
+| Se borran la API y la capa Java: `MovimientoPersonasGraphQL`, `MovimientoPersonasInput`, `movimiento-personas.graphqls` (tipo, input, 3 queries, 2 mutations y el enum `TipoMovimientoPersonas`), `MovimientoPersonasService`, `MovimientoPersonasRepository`, la entidad `MovimientoPersonas` y el enum Java | `graphql/`, `service/`, `repository/`, `domain/financiero/` |
+| Se sacan las 2 entradas de `MovimientoPersonasGraphQL` | `MediaRestoControlRolMatrizTest.java:54-55` |
+
+**Lo que no se toca en N:** `AlineacionIdsFilialService.TABLAS` sigue incluyendo la tabla. Como
+ninguna filial la escribe, la alineación ya no protege nada, pero tampoco hace daño mientras la
+tabla exista. Se saca en N+1, **en el mismo release que el `DROP`**: si se sacara después,
+`alinear` fallaría por regclass inexistente; si se sacara antes, no cambia nada.
+
+Los comentarios «Hasta 2026-07 aca se escribia un MovimientoPersonas» de RRHH (`ValeService`,
+`PrestamoService`, `LiquidacionSueldoService`, `LiquidacionFinalService`) quedan como historia.
+
+`ddl-auto=none`: borrar la entidad no toca la base.
+
+### Fase 2 — filial
+
+| Qué | Dónde |
+|---|---|
+| Sacar la tabla de la publicación de subida (se reconoce igual que en V121.1: publica `operaciones.venta` y no empieza con `central_`). Ante un error deja un WARNING y sigue, no aborta (check-update reintentaría cada 15 min) | `V122.1__sacar_movimiento_personas_de_la_publicacion.sql` |
+| Se borra el bloque muerto que arma `MovimientoPersonas` sin guardarlo, junto con la inyección y los imports | `graphql/financiero/VentaCreditoGraphQL.java` |
+| Se borran `MovimientoPersonasService`, `MovimientoPersonasRepository`, la entidad y el enum (el filial no tiene `.graphqls` para la tabla) | `service/`, `repository/`, `domain/financiero/` |
+
+### Orden de despliegue (por dirección de replicación, `BRANCH_TO_MAIN`)
+
+1. **Central N** en cada canal: aplica V297.1 (`enabled = false`). Si la filial sacara la tabla de su
+   publicación antes, el sync de publicaciones del central la volvería a agregar sin aviso.
+2. **Filial N**: aplica V122.1 y deja de escribir.
+
+Mezclas intermedias (ninguna toca datos):
+
+- **Central N con una filial vieja:** la tabla sigue en la publicación de la filial, que no le
+  escribe filas. El sync del central solo agrega tablas y nunca las saca
+  (`findByDirectionAndEnabledTrue`), así que no rompe nada.
+- **Central viejo con una filial N:** puede pasar. Las filiales se actualizan solas cada 15 minutos
+  y el central se despliega a mano, por canal. En ese caso el sync del central vuelve a agregar la
+  tabla a la publicación de la filial y la V122.1 no se vuelve a correr. Queda publicada y sin
+  filas: no hace daño, pero hay que sacarla a mano antes de N+1.
+  - **Cómo se detecta:** con `pg_publication_tables` en cada filial.
+  - **Cómo se arregla:** `ALTER PUBLICATION <pub> DROP TABLE financiero.movimiento_personas`.
+  - **Para evitarlo:** el PR del filial hacia `release/beta` o `master` no se mergea hasta que el
+    central N de ese canal esté desplegado y `SELECT enabled` dé `false` (va en la descripción del
+    PR).
+
+Commits `fix(financiero): …` en los dos repos. Sin cambios de API que use algún cliente: no es
+breaking.
+
+### Datos nuevos
+
+Ninguno en N: solo se cambia `replication_table.enabled` y se agrega un comentario a la tabla. Cada
+uno tiene sus dos puntas:
+
+| Dato | Escribe | Lee |
+|---|---|---|
+| `replication_table.enabled=false` (fila movimiento_personas) | V297.1 | `getBranchToMainTableNames` (sync de publicaciones: scheduler, botón, alta de filial) |
+| `COMMENT ON TABLE` | V297.1 | quien abra la tabla a mano (documentación) |
+
+### Tests (paso 9)
+
+- `./mvnw clean verify -B -DskipFlyway=true` en el central: incluye `SchemaEnumsSincronizadosTest`
+  (el enum se borra en Java y en `.graphqls` en el mismo commit) y `MediaRestoControlRolMatrizTest`.
+- Filial: `mvn clean verify` con el comando del CI del filial.
+- **No se agrega un test que falle con el código viejo:** la clase que escribía se borra, así que
+  el compilador es el que garantiza que nada la vuelva a escribir. El único test que podría
+  distinguir el código viejo del nuevo es de integración con base, y el CI del central no corre
+  esos tests (`@EnabledIfSystemProperty`). Esa diferencia queda cubierta por la prueba de runtime 3,
+  **obligatoria y con la salida guardada** (auditoría eje B, hallazgo 5).
+
+### Pruebas de runtime (por la pantalla)
+
+1. **Central local (worktree, 8081, perfil dev, réplica sync/refresh apagada):** en el log se ve que
+   aplica V297.1 (avisarle a Franco que su base local cambió). Por SQL: la fila de `replication_table`
+   queda con `enabled=false` y la tabla tiene el comentario. Introspección GraphQL: no existe
+   `movimientoPersonas`.
+2. **Filial local (8082, sucursal 24, `sifen.enabled=false`) + desktop:** se hace una venta a crédito
+   desde el PDV, con un cliente que tenga crédito. El objetivo es la regresión: que se sigan creando
+   `venta_credito` y sus cuotas después de borrar el bloque. En el log se ve la V122.1; `pg_publication_tables` de la base local ya no lista la tabla en la publicación de
+   subida (si la local no tiene publicación, la migración avisa que la omite: se crea una de prueba
+   para ejercitar la rama).
+3. **Venta a crédito por el central** (`saveVentaCredito`, el único escritor real; el desktop la
+   llama desde `modules/financiero/venta-credito`): con el desktop apuntando al central local se hace
+   una venta a crédito. Se guardan `count(*)` y `max(id)` de `movimiento_personas` antes y después.
+   Primero se corre **con el código de develop** (suma una fila por cuota) y después **con la rama**
+   (no suma ninguna), para que la prueba distinga los dos códigos. Se crean las cuotas.
+4. **Saldo del cliente** (`ClienteResolver.saldo`): en la pantalla de clientes del desktop, el saldo
+   da lo mismo antes y después.
+
+## Versión N+1 — otra rama, cuando N esté estable
+
+Condición para arrancarla: **central N en bodega y farmacia, y todas las filiales en N**.
+
+Antes de escribirla, verificar:
+
+- En bodega y farmacia, que `replication_table.enabled` sea `false` para la tabla (cierre de N, por
+  canal).
+
+- En cada filial, que la tabla ya no esté en ninguna publicación de subida
+  (`pg_publication_tables`), incluidas las publicaciones con nombres no estándar (filial 25).
+- En bodega y farmacia, que la tabla no tenga filas nuevas desde el deploy de N
+  (`max(creado_en)`).
+- En bodega y farmacia, que `pg_stat_user_tables` no muestre lecturas
+  (`seq_scan` / `idx_scan`). Comparar dos tomas separadas por una semana: así se descarta un
+  consumidor externo, que la issue no podía descartar con análisis estático.
+
+Contenido:
+
+- **Central:** archivo con **columnas explícitas y `tipo::text`**: `CREATE TABLE
+  financiero.movimiento_personas_archivo AS SELECT id, observacion, persona_id, tipo::text AS tipo,
+  referencia_id, valor_total, activo, vencimiento, usuario_id, creado_en FROM …`. Con `SELECT *`,
+  la columna conservaría el enum y el `DROP TYPE` fallaría (auditoría eje B, hallazgo 1). Va sin
+  fila en `replication_table` y sin publicar.
+  - Guardas: `SET LOCAL lock_timeout`, `IF to_regclass(...) IS NULL THEN RETURN` (idempotente) y
+    `RAISE EXCEPTION` si el `count(*)` del archivo difiere del de la tabla original.
+  - Después: sacar la tabla de cualquier publicación (patrón V282.3), borrar su fila de
+    `replication_table` y hacer `DROP` de la tabla, la secuencia y el tipo
+    `tipo_movimiento_personas`.
+  - En el código, sacarla de `AlineacionIdsFilialService.TABLAS` y de su test, en el mismo release.
+  - Rollback: el `DROP` no se deshace con un JAR viejo, pero el JAR viejo ya no la usa (N). Los
+    datos se recuperan del archivo.
+- **Filial:** `DROP` de la tabla, la secuencia y el tipo, **después** del central de ese canal. Sin
+  archivo propio: la filial no la escribe, así que sus filas (si las hay) son las que bajaron o
+  quedaron de versiones viejas.
+  - La tabla no tiene `sucursal_id` y su PK es `(id)` simple, así que no se puede comparar por
+    filial. Se compara el total y la paridad de ids contra el central, y se espera que haya
+    diferencias. El archivo documenta en su `COMMENT` que el historial puede estar incompleto.
+- **El archivo tiene escritor y no tiene lector, a propósito:** es un registro contable que se
+  consulta a mano si se pide (decisión de Franco del 05/12).
+
+La issue #159 queda abierta hasta que se haga N+1. Al cerrar N se comenta en qué rama y qué PRs quedó
+el trabajo.
+
+## Qué queda sin verificar
+
+- Que no haya un consumidor externo que lea la tabla (scripts, SQL manual). Se verifica en N+1 con
+  `pg_stat_user_tables`; en N no hace daño porque la tabla y sus filas quedan.
+- Que las publicaciones de subida de producción con nombres no estándar se detecten (la filial 25
+  no tiene suscripción y usa otros nombres). La V122.1 usa el mismo criterio que la V121.1, que ya
+  corrió en producción. Se revisa en N+1 con `pg_publication_tables` en cada filial.
+- De dónde salieron las ~30.600 filas `VENTA_CREDITO`, si el filial nunca las guardó (¿el central,
+  o versiones viejas del filial?). No cambia N; se mira en N+1 junto con los conteos.
+
+## Auditoría del plan (paso 5, 05/12)
+
+| Eje | Hallazgo | Qué se hizo |
+|---|---|---|
+| A, alta | El filial no guarda `MovimientoPersonas` (bloque muerto); el plan decía que sí | Verificado en develop, beta y master. Se reescribieron la decisión, la fase 2, las mezclas, la justificación de `TABLAS` y las pruebas 2 y 3 |
+| A, media | «Central viejo con filial N no puede pasar» es falso: filiales automáticas, central manual por canal | Se reescribió como mezcla tolerada, con cómo se detecta, cómo se arregla y el gate en el PR del filial |
+| A, baja | El sync solo agrega y no saca; los comentarios de RRHH | Anotado; los comentarios quedan como historia |
+| A, baja | No hace falta ninguna variable ni carpeta; un desktop viejo no usa la API | Sin cambios |
+| B, alta | `SELECT *` en el archivo arrastra el enum y traba el `DROP TYPE` | N+1 con columnas explícitas y `tipo::text` |
+| B, media | No se puede comparar por filial (sin `sucursal_id`, PK simple) | N+1 compara total y paridad de ids; el historial se documenta como posiblemente incompleto |
+| B, media | CTAS + DROP sin guardas | N+1 con `lock_timeout`, idempotencia y `RAISE` si difieren los conteos |
+| B, media | El patrón del COMMENT con `lock_not_available` | Explícito en la fase 1 |
+| B, media | No hay un test que falle con el código viejo | Justificado: la clase se borra; la prueba de runtime 3 corre primero con develop y después con la rama, con la salida guardada |
+| B, baja | V122.1 no cubre nombres no estándar; la mezcla «no puede pasar» | Chequeo por filial en N+1; mezcla reescrita |
+| B, gap | Falta verificar después del deploy de N | Cierre de N por canal: `enabled=false` en el central y `pg_publication_tables` en las filiales |

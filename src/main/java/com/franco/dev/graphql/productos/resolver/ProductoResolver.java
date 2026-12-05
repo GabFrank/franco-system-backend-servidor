@@ -107,8 +107,10 @@ public class ProductoResolver implements GraphQLResolver<Producto> {
         return movimientoStockService.stockByProductoId(p.getId());
     }
 
+    /** El precio de cada compra es costo: sin rol de costo de compras llega null (#731). */
     public List<ProductoCompra> productoUltimasCompras(Producto p){
         List<ProductoCompra> pcList = new ArrayList<>();
+        boolean conCosto = seg.puedeVerCostosCompras();
         
         // Buscar directamente en NotaRecepcionItem, ordenado por fecha de creación descendente
         Pageable pageable = PageRequest.of(0, 5);
@@ -122,7 +124,9 @@ public class ProductoResolver implements GraphQLResolver<Producto> {
             pc.setCantidad(notaItem.getCantidadEnNota() != null ? notaItem.getCantidadEnNota() : 0.0);
             
             // Obtener precio desde NotaRecepcionItem
-            pc.setPrecio(notaItem.getPrecioUnitarioEnNota() != null ? notaItem.getPrecioUnitarioEnNota() : 0.0);
+            if (conCosto) {
+                pc.setPrecio(notaItem.getPrecioUnitarioEnNota() != null ? notaItem.getPrecioUnitarioEnNota() : 0.0);
+            }
             
             // Obtener fecha de creación
             pc.setCreadoEn(notaItem.getCreadoEn() != null ? notaItem.getCreadoEn() : LocalDateTime.now());

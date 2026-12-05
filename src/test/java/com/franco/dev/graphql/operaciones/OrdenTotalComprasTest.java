@@ -110,6 +110,9 @@ class OrdenTotalComprasTest {
 
         @Test
         void costosPorProductoOrdenanPorIdDesc() {
+            // El historial de costos exige EDITAR PRODUCTOS o VER PRECIO COSTO (#730).
+            org.springframework.test.util.ReflectionTestUtils.setField(costoGraphQL, "seg",
+                    new com.franco.dev.service.productos.PrecioSecurityFalso("EDITAR PRODUCTOS"));
             costoGraphQL.costosPorProductoId(1L, 0, 10);
             verify(costoService).findByProductoId(eq(1L), pageable.capture());
             assertEquals(Sort.by(Sort.Direction.DESC, "id"), pageable.getValue().getSort());

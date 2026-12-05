@@ -427,9 +427,19 @@ public class MovimientoStockLoteService
                                                   EstadoLote estado, String numeroLote, String texto,
                                                   String vencimientoDesde, String vencimientoHasta,
                                                   Pageable pageable) {
+        return buscarStockPorLote(productoId, sucursalId, proveedorId, estado, numeroLote, texto,
+                vencimientoDesde, vencimientoHasta, false, pageable);
+    }
+
+    /** Con {@code excluirCompras} el saldo de cada lote se suma sin la sucursal COMPRAS (#729). */
+    public Page<StockLoteDto> buscarStockPorLote(Long productoId, Long sucursalId, Long proveedorId,
+                                                  EstadoLote estado, String numeroLote, String texto,
+                                                  String vencimientoDesde, String vencimientoHasta,
+                                                  boolean excluirCompras, Pageable pageable) {
         return repository.buscarStockPorLote(
                 productoId,
                 sucursalId,
+                excluirCompras,
                 proveedorId,
                 estado != null ? estado.name() : null,
                 normalizarFiltro(numeroLote),

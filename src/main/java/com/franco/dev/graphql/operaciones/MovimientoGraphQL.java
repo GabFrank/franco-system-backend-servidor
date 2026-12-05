@@ -45,6 +45,9 @@ public class MovimientoGraphQL implements GraphQLQueryResolver, GraphQLMutationR
     private InventarioSecurityService seg;
 
     @Autowired
+    private com.franco.dev.service.productos.StockComprasVisibilidad stockCompras;
+
+    @Autowired
     private MovimientoStockService service;
 
     @Autowired
@@ -164,17 +167,29 @@ public class MovimientoGraphQL implements GraphQLQueryResolver, GraphQLMutationR
         return service.findByDate(inicio, fin);
     }
 
+    /**
+     * Sin VER STOCK COMPRAS (#729): COMPRAS devuelve null, y el total (sin sucursal) no la incluye.
+     */
     public Double stockPorProducto(Long id, Long sucId) {
-        if (sucId == null)
+        if (sucId == null) {
+            if (stockCompras.ocultaCompras()) {
+                return service.stockByProductoIdExcluyendoNombresSucursal(id,
+                        java.util.Collections.singletonList(
+                                com.franco.dev.service.productos.StockComprasVisibilidad.NOMBRE_COMPRAS));
+            }
             return service.stockByProductoId(id);
+        }
+        if (stockCompras.ocultar(sucId)) return null;
         return service.stockByProductoIdAndSucursalId(id, sucId);
     }
 
     public Double stockByProductoIdExeptMovimientoId(Long productoId, Long movimientoId, Long sucursalId) {
+        if (stockCompras.ocultar(sucursalId)) return null; // #729
         return service.stockByProductoIdExecptMovStockId(productoId, movimientoId, sucursalId);
     }
 
     public Double stockByProductoIdAntesDeFecha(Long productoId, Long sucursalId, String fecha) {
+        if (stockCompras.ocultar(sucursalId)) return null; // #729
         LocalDateTime fechaDate = stringToDate(fecha);
         return service.stockByProductoIdAndSucursalIdAntesDeFecha(productoId, sucursalId, fechaDate);
     }

@@ -4,6 +4,7 @@ import com.franco.dev.domain.personas.Role;
 import com.franco.dev.domain.personas.Usuario;
 import com.franco.dev.service.personas.RoleService;
 import com.franco.dev.service.personas.UsuarioService;
+import com.franco.dev.service.utils.CacheDeRequest;
 import graphql.GraphQLException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
@@ -26,6 +27,10 @@ public class PrecioSecurityService {
     public static final String CREAR = "CREAR PRECIOS";
     public static final String EDITAR = "EDITAR PRECIOS";
     public static final String EDITAR_PRODUCTOS = "EDITAR PRODUCTOS";
+    public static final String VER_PRECIO_COSTO = "VER PRECIO COSTO";
+    public static final String VER_STOCK_COMPRAS = "VER STOCK COMPRAS";
+    /** Quién ve costos de productos (#730). ADMIN entra siempre. */
+    public static final String[] ROLES_COSTO = {EDITAR_PRODUCTOS, VER_PRECIO_COSTO};
 
     @Autowired private UsuarioService usuarioService;
     @Autowired private RoleService roleService;
@@ -41,14 +46,41 @@ public class PrecioSecurityService {
         return usuarioService.findByNickname(nick).orElse(null);
     }
 
-    private Set<String> currentRoles() {
+    /** El usuario de la sesión, nunca el que arma el cliente; sin sesión, error. */
+    public Usuario requireUsuarioDeSesion() {
         Usuario u = currentUsuario();
-        if (u == null) return Collections.emptySet();
-        Set<String> names = new HashSet<>();
-        for (Role r : roleService.findByUsuarioId(u.getId())) {
-            if (r.getNombre() != null) names.add(r.getNombre().trim().toUpperCase());
+        if (u == null) {
+            throw new GraphQLException("No autorizado: volvé a iniciar sesión.");
         }
-        return names;
+        return u;
+    }
+
+    /**
+     * Roles de la sesión, leídos una vez por request: {@code Producto.costo} y
+     * {@code Producto.existenciaTotal} preguntan por cada producto de una lista.
+     */
+    private Set<String> currentRoles() {
+        String nick = currentNickname();
+        if (nick == null) return Collections.emptySet();
+        return CacheDeRequest.obtener(PrecioSecurityService.class.getName() + ".roles:" + nick, () -> {
+            Usuario u = currentUsuario();
+            if (u == null) return Collections.<String>emptySet();
+            Set<String> names = new HashSet<>();
+            for (Role r : roleService.findByUsuarioId(u.getId())) {
+                if (r.getNombre() != null) names.add(r.getNombre().trim().toUpperCase());
+            }
+            return names;
+        });
+    }
+
+    /** Costos de productos (#730): EDITAR PRODUCTOS, VER PRECIO COSTO o ADMIN. */
+    public boolean puedeVerCostos() {
+        return hasAnyRole(ROLES_COSTO);
+    }
+
+    /** Stock de la sucursal COMPRAS (#729): VER STOCK COMPRAS o ADMIN. */
+    public boolean puedeVerStockCompras() {
+        return hasAnyRole(VER_STOCK_COMPRAS);
     }
 
     public boolean hasAnyRole(String... roles) {

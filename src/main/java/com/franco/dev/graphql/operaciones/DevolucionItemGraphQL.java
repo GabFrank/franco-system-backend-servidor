@@ -4,6 +4,8 @@ import com.franco.dev.domain.operaciones.Devolucion;
 import com.franco.dev.domain.operaciones.DevolucionItem;
 import com.franco.dev.domain.operaciones.Lote;
 import com.franco.dev.graphql.operaciones.input.DevolucionItemInput;
+import com.franco.dev.service.financiero.TesoreriaSecurityService;
+import com.franco.dev.service.operaciones.TransferenciaRoles;
 import com.franco.dev.service.operaciones.DevolucionEdicionValidator;
 import com.franco.dev.service.operaciones.DevolucionItemService;
 import com.franco.dev.service.operaciones.DevolucionService;
@@ -56,6 +58,9 @@ public class DevolucionItemGraphQL implements GraphQLQueryResolver, GraphQLMutat
     @Autowired
     @Lazy
     private RecepcionMercaderiaItemService recepcionMercaderiaItemService;
+
+    @Autowired
+    private TesoreriaSecurityService seg;
 
     // ===== QUERY OPERATIONS =====
 
@@ -157,6 +162,8 @@ public class DevolucionItemGraphQL implements GraphQLQueryResolver, GraphQLMutat
                         .orElseThrow(() -> new GraphQLException("Devolucion no encontrada con ID: " + input.getDevolucionId()));
             }
             if (existente != null && DevolucionEdicionValidator.admiteDatosDeCanje(devolucion.getEstado())) {
+                // el canje mueve stock: mismo rol que avanzar la devolucion a CANJEADO
+                seg.requireAnyRole(TransferenciaRoles.ROLES);
                 return guardarDatosDeCanje(existente, input);
             }
             String errorEdicion = DevolucionEdicionValidator.validarEdicion(devolucion.getEstado());
@@ -174,12 +181,11 @@ public class DevolucionItemGraphQL implements GraphQLQueryResolver, GraphQLMutat
             // El costo que manda el cliente solo vale con rol de costo (#731). Sin él se conserva el
             // del ítem (si no cambió la presentación) o lo calcula el central con el costo medio.
             entity.setCostoUnitario(costoUnitarioSegunRol(input, existente));
-            entity.setCantidadReingresada(input.getCantidadReingresada());
+            // Los datos del canje (cantidad, lote y vencimiento del reingreso) no se cargan en PENDIENTE:
+            // quedan en null y se registran con la devolucion RETIRADA. Uno viejo de una devolucion
+            // revertida podria ser de otro producto.
             if (input.getVencimiento() != null) {
                 entity.setVencimiento(stringToDate(input.getVencimiento()).toLocalDate());
-            }
-            if (input.getVencimientoReingreso() != null) {
-                entity.setVencimientoReingreso(stringToDate(input.getVencimientoReingreso()).toLocalDate());
             }
 
             // Map navigation properties
@@ -254,6 +260,9 @@ public class DevolucionItemGraphQL implements GraphQLQueryResolver, GraphQLMutat
             return savedEntity;
             
         } catch (Exception ex) {
+            if (ex instanceof GraphQLException && ex.getMessage() != null && ex.getMessage().startsWith("No autorizado")) {
+                throw (GraphQLException) ex;
+            }
             logger.error("=== ERROR during DevolucionItem save ===");
             logger.error("Exception: {}", ex.getMessage());
             throw new GraphQLException("Error al guardar item de devolución: " + ex.getMessage());

@@ -22,6 +22,12 @@ type GrupoConvenioPage {
     getPageable: Pageable
 }
 
+type ClienteGrupoConvenio {
+    id: ID
+    grupoConvenio: GrupoConvenio
+    principal: Boolean
+}
+
 input GrupoConvenioInput {
     id: ID
     nombre: String!
@@ -43,4 +49,6 @@ extend type Mutation {
     saveGrupoConvenio(input: GrupoConvenioInput!): GrupoConvenio
     "true = borrado; false = tenia clientes y quedo inactivo."
     deleteGrupoConvenio(id: ID!): Boolean
+    "Deja al cliente exactamente en esos grupos. Con uno solo, es el principal. Lista vacia = sin grupos."
+    saveClienteGruposConvenio(clienteId: ID!, grupoIds: [ID]!, principalId: ID): [ClienteGrupoConvenio]
 }

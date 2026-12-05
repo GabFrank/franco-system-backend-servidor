@@ -33,6 +33,19 @@ public class ClienteResolver implements GraphQLResolver<Cliente> {
     @Autowired
     private VentaCreditoService ventaCreditoService;
 
+    @Autowired
+    private com.franco.dev.service.personas.ClienteGrupoConvenioService clienteGrupoConvenioService;
+
+    /** Grupos de convenio del cliente (#735), con la marca de principal. */
+    public List<com.franco.dev.domain.personas.ClienteGrupoConvenio> gruposConvenio(Cliente e) {
+        return clienteGrupoConvenioService.deCliente(e.getId());
+    }
+
+    /** Grupo de convenio principal activo (#735), o null. */
+    public com.franco.dev.domain.personas.GrupoConvenio grupoPrincipal(Cliente e) {
+        return clienteGrupoConvenioService.principalActivo(e.getId()).orElse(null);
+    }
+
     public List<Contacto> contactos(Cliente e) {
         return contactoService.findByPersonaId(e.getPersona().getId());
     }

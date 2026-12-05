@@ -123,6 +123,12 @@ public class ProductoGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
 
     public List<Producto> productoSearch(String texto, int offset, Long sucursalId, Boolean conStock, Boolean isEnvase,
             Boolean activo, Long ordenStockSucursalId, Boolean ordenStockMayor) {
+        // Filtrar u ordenar por el stock de COMPRAS lo deja deducir: sin el rol, esos filtros no aplican (#731).
+        if (stockCompras.ocultar(sucursalId)) conStock = null;
+        if (stockCompras.ocultar(ordenStockSucursalId)) {
+            ordenStockSucursalId = null;
+            ordenStockMayor = null;
+        }
         return service.findByAll(texto, offset, sucursalId, conStock, isEnvase, activo, ordenStockSucursalId,
                 ordenStockMayor);
     }

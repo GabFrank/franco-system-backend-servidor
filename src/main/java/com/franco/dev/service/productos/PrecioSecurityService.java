@@ -31,6 +31,9 @@ public class PrecioSecurityService {
     public static final String VER_STOCK_COMPRAS = "VER STOCK COMPRAS";
     /** Quién ve costos de productos (#730). ADMIN entra siempre. */
     public static final String[] ROLES_COSTO = {EDITAR_PRODUCTOS, VER_PRECIO_COSTO};
+    public static final String RECIBIR_PEDIDOS = "RECIBIR PEDIDOS";
+    /** Costos en las pantallas de compras (#731): los de costo más quien recibe pedidos. ADMIN entra siempre. */
+    public static final String[] ROLES_COSTO_COMPRAS = {EDITAR_PRODUCTOS, VER_PRECIO_COSTO, RECIBIR_PEDIDOS};
 
     @Autowired private UsuarioService usuarioService;
     @Autowired private RoleService roleService;
@@ -76,6 +79,11 @@ public class PrecioSecurityService {
     /** Costos de productos (#730): EDITAR PRODUCTOS, VER PRECIO COSTO o ADMIN. */
     public boolean puedeVerCostos() {
         return hasAnyRole(ROLES_COSTO);
+    }
+
+    /** Costos en las pantallas de compras (#731): ROLES_COSTO, RECIBIR PEDIDOS o ADMIN. */
+    public boolean puedeVerCostosCompras() {
+        return hasAnyRole(ROLES_COSTO_COMPRAS);
     }
 
     /** Stock de la sucursal COMPRAS (#729): VER STOCK COMPRAS o ADMIN. */

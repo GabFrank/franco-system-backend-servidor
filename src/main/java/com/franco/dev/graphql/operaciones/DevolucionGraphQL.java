@@ -2,6 +2,7 @@ package com.franco.dev.graphql.operaciones;
 
 import com.franco.dev.service.operaciones.TransferenciaRoles;
 import com.franco.dev.service.financiero.TesoreriaSecurityService;
+import com.franco.dev.service.productos.PrecioSecurityService;
 import com.franco.dev.domain.operaciones.Devolucion;
 import com.franco.dev.domain.operaciones.RetiroDevolucion;
 import com.franco.dev.domain.operaciones.ColectaDevolucion;
@@ -43,6 +44,18 @@ public class DevolucionGraphQL implements GraphQLQueryResolver, GraphQLMutationR
      * (menu VER TRANSFERENCIA, Historico de retiros); Gestion de compras abre la devolucion pero no acredita.
      */
     static final String[] ROLES_NOTA_CREDITO = {"VER TRANSFERENCIA"};
+
+    /**
+     * Acreditar muestra y deja editar el costo de lo devuelto: además del rol de nota de crédito
+     * pide un rol de costo (#731).
+     */
+    static void exigirAcreditar(TesoreriaSecurityService seg, PrecioSecurityService precioSeg) {
+        seg.requireAnyRole(ROLES_NOTA_CREDITO);
+        precioSeg.requireAnyRole(PrecioSecurityService.ROLES_COSTO);
+    }
+
+    @Autowired
+    private PrecioSecurityService precioSeg;
 
     @Autowired
     private TesoreriaSecurityService seg;
@@ -376,7 +389,7 @@ public class DevolucionGraphQL implements GraphQLQueryResolver, GraphQLMutationR
     @Transactional
     public Devolucion acreditarDevolucion(Long devolucionId, String nroNotaCredito,
                                           Double montoAcreditado, Long usuarioId) {
-        seg.requireAnyRole(ROLES_NOTA_CREDITO);
+        exigirAcreditar(seg, precioSeg);
         if (devolucionId == null) {
             throw new GraphQLException("devolucionId es requerido");
         }

@@ -111,11 +111,22 @@ uno tiene sus dos puntas:
    `venta_credito` y sus cuotas después de borrar el bloque. En el log se ve la V122.1; `pg_publication_tables` de la base local ya no lista la tabla en la publicación de
    subida (si la local no tiene publicación, la migración avisa que la omite: se crea una de prueba
    para ejercitar la rama).
-3. **Venta a crédito por el central** (`saveVentaCredito`, el único escritor real; el desktop la
-   llama desde `modules/financiero/venta-credito`): con el desktop apuntando al central local se hace
-   una venta a crédito. Se guardan `count(*)` y `max(id)` de `movimiento_personas` antes y después.
-   Primero se corre **con el código de develop** (suma una fila por cuota) y después **con la rama**
-   (no suma ninguna), para que la prueba distinga los dos códigos. Se crean las cuotas.
+3. **Venta a crédito por el central** (`saveVentaCredito`): se llama **por API**, porque ninguna
+   pantalla la usa. El desktop dejó de llamarla en `3810e37e` (2022-12), y la PWA y el mobile solo
+   tienen la constante, sin ningún uso. Se guardan `count(*)` y `max(id)` de `movimiento_personas`
+   antes y después, primero con `develop` y después con la rama.
+
+   **Resultado con develop (05/12):** la mutation **no puede completarse** si lleva cuotas.
+   `saveVentaCreditoCuota` busca la venta con `(ventaCreditoId, sucursalId)`, y `sucursalId` no está
+   en el `.graphqls` de `VentaCreditoCuotaInput`, así que siempre llega `null`. El resultado es
+   `venta_credito_id` nulo, `ConstraintViolation` y rollback de toda la transacción (0
+   `venta_credito` nuevas). Sin cuotas, el bucle que escribía la tabla no corre. **Ningún camino
+   escribe la tabla hoy**, lo que coincide con la última fila local, del 2024-10-01. Por eso la
+   prueba no puede distinguir «suma / no suma». Lo que verifica es que **la rama se comporta igual**:
+   el mismo error, sin filas nuevas en ninguna tabla. Arreglar la mutation queda fuera de alcance:
+   nadie la llama.
+
+   Salidas guardadas en el scratchpad: `prueba3-develop.txt` y `prueba3-rama.txt`.
 4. **Saldo del cliente** (`ClienteResolver.saldo`): en la pantalla de clientes del desktop, el saldo
    da lo mismo antes y después.
 

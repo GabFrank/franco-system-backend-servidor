@@ -65,6 +65,9 @@ public class TransferenciaItemGraphQL implements GraphQLQueryResolver, GraphQLMu
     @Autowired
     private TesoreriaSecurityService seg;
 
+    @Autowired
+    private com.franco.dev.service.productos.PrecioSecurityService precioSeg;
+
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(TransferenciaItemGraphQL.class);
 
     @Autowired
@@ -289,7 +292,9 @@ public class TransferenciaItemGraphQL implements GraphQLQueryResolver, GraphQLMu
         TransferenciaItem e = new TransactionTemplate(transactionManager).execute(status -> guardarItem(input));
         // Despues del commit: registrarCostoCompraManual es @Transactional y, si lanzara adentro, dejaria
         // la transaccion rollback-only y se perderia el item aunque el catch se trague el error.
-        registrarCostoSiEsCompra(e, precioCosto);
+        // Registrar un costo es cosa de quien tiene rol de costo: sin él, el ítem se guarda y el
+        // costo se ignora (#731). Sin esto se esquivaba el EDITAR PRODUCTOS de saveCostoPorProducto.
+        registrarCostoSiEsCompra(e, costoSegunRol(precioCosto));
         return e;
     }
 
@@ -427,6 +432,11 @@ public class TransferenciaItemGraphQL implements GraphQLQueryResolver, GraphQLMu
      * es una vía alternativa (temporal) para cargar una compra cuando el módulo de compras falla.
      * Cualquier otra transferencia es un simple movimiento de stock y NO altera el costo del producto.
      */
+    /** El costo que manda el cliente, o null si la sesión no tiene rol de costo (#731). */
+    Double costoSegunRol(Double precioCosto) {
+        return precioCosto != null && precioSeg.puedeVerCostos() ? precioCosto : null;
+    }
+
     private void registrarCostoSiEsCompra(TransferenciaItem e, Double precioCosto) {
         if (e != null && precioCosto != null && esTransferenciaDesdeCompras(e)) {
             try {

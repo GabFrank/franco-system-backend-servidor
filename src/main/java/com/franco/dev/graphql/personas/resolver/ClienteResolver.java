@@ -5,7 +5,6 @@ import com.franco.dev.domain.financiero.enums.EstadoVentaCredito;
 import com.franco.dev.domain.general.Contacto;
 import com.franco.dev.domain.personas.Cliente;
 import com.franco.dev.domain.personas.Usuario;
-import com.franco.dev.service.financiero.MovimientoPersonasService;
 import com.franco.dev.service.financiero.VentaCreditoService;
 import com.franco.dev.service.general.ContactoService;
 import com.franco.dev.service.personas.PersonaService;
@@ -18,7 +17,6 @@ import org.springframework.stereotype.Component;
 import java.util.List;
 import java.util.Optional;
 
-import static com.franco.dev.utilitarios.DateUtils.getLastDayOfMonth;
 
 @Component
 public class ClienteResolver implements GraphQLResolver<Cliente> {
@@ -35,9 +33,6 @@ public class ClienteResolver implements GraphQLResolver<Cliente> {
     @Autowired
     private VentaCreditoService ventaCreditoService;
 
-    @Autowired
-    private MovimientoPersonasService movimientoPersonasService;
-
     public List<Contacto> contactos(Cliente e) {
         return contactoService.findByPersonaId(e.getPersona().getId());
     }
@@ -51,7 +46,6 @@ public class ClienteResolver implements GraphQLResolver<Cliente> {
     }
 
     public Double saldo(Cliente e) {
-//        Double movimiento = movimientoPersonasService.getTotalCredito(e.getPersona().getId(), getLastDayOfMonth(0));
         List<VentaCredito> ventaCreditoList = ventaCreditoService.findByClienteId(e.getId(), EstadoVentaCredito.ABIERTO);
         Double movimiento = 0.0;
         for(VentaCredito vc : ventaCreditoList){

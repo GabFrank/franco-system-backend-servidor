@@ -51,8 +51,6 @@ class MediaRestoControlRolMatrizTest {
                 f(ConfiguracionFacturaConVentaGraphQL.class, "saveConfiguracionFacturaConVenta", "ANALISIS DE CAJA"),
                 f(DocumentoGraphQL.class, "saveDocumento"), f(DocumentoGraphQL.class, "deleteDocumento"),
                 f(EnteVinculacionGraphQL.class, "saveEnteVinculacion"), f(EnteVinculacionGraphQL.class, "deleteEnteVinculacion"),
-                f(MovimientoPersonasGraphQL.class, "saveMovimientoPersonas"),
-                f(MovimientoPersonasGraphQL.class, "deleteMovimientoPersonas"),
                 f(DeliveryGraphQL.class, "saveDelivery"), f(DeliveryGraphQL.class, "deleteDelivery"),
                 f(VentaItemGraphQL.class, "saveVentaItem"), f(VentaItemGraphQL.class, "deleteVentaItem"),
                 f(PersonaGraphQL.class, "savePersona", personas),

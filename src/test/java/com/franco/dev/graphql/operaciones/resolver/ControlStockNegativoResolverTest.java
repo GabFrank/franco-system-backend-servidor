@@ -28,6 +28,7 @@ class ControlStockNegativoResolverTest {
         resolver = new ControlStockNegativoResolver();
         ReflectionTestUtils.setField(resolver, "sucursalService", mock(SucursalService.class));
         ReflectionTestUtils.setField(resolver, "movimientoStockService", movimientoStockService);
+        ReflectionTestUtils.setField(resolver, "stockCompras", mock(com.franco.dev.service.productos.StockComprasVisibilidad.class));
     }
 
     private ControlStockNegativo registro(Long productoId, Long sucursalId) {

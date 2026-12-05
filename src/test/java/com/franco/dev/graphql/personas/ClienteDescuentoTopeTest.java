@@ -34,6 +34,8 @@ class ClienteDescuentoTopeTest {
         service = mock(ClienteService.class);
         PersonaService personaService = mock(PersonaService.class);
         ReflectionTestUtils.setField(resolver, "service", service);
+        ReflectionTestUtils.setField(resolver, "reglasConvenio",
+                new com.franco.dev.service.personas.ReglasConvenioService(mock(com.franco.dev.service.personas.ClienteGrupoConvenioService.class)));
         ReflectionTestUtils.setField(resolver, "personaService", personaService);
         ReflectionTestUtils.setField(resolver, "funcionarioService", mock(FuncionarioService.class));
         ReflectionTestUtils.setField(resolver, "seg", new TesoreriaSecurityFalso(9L, "VER PERSONAS"));

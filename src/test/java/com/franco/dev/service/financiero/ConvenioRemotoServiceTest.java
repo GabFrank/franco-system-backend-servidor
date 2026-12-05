@@ -135,6 +135,28 @@ class ConvenioRemotoServiceTest {
     }
 
     @Test
+    void usaElLimiteEfectivoDeAlla() {
+        // #735: el limite que hereda el cliente de su grupo de convenio.
+        personaEnSesion("1234567");
+        responde("personaPorDocumento", "{\"data\":{\"data\":{\"id\":\"40\"}}}");
+        responde("limiteCreditoEfectivo", "{\"data\":{\"data\":{\"id\":\"7\",\"credito\":null,\"limiteCreditoEfectivo\":500000}}}");
+        responde("ventaCreditoPorCliente", "{\"data\":{\"data\":[]}}");
+        assertEquals(500000.0, service(URL, "tk").deLaPersonaEnSesion().getLimite());
+        remoto.verify();
+    }
+
+    @Test
+    void centralViejoAllaRepitePidiendoElCredito() {
+        personaEnSesion("1234567");
+        responde("personaPorDocumento", "{\"data\":{\"data\":{\"id\":\"40\"}}}");
+        responde("limiteCreditoEfectivo", "{\"errors\":[{\"message\":\"Validation error of type FieldUndefined: Field 'limiteCreditoEfectivo' in type 'Cliente' is undefined\"}]}");
+        responde("{ id credito }", "{\"data\":{\"data\":{\"id\":\"7\",\"credito\":300000}}}");
+        responde("ventaCreditoPorCliente", "{\"data\":{\"data\":[]}}");
+        assertEquals(300000.0, service(URL, "tk").deLaPersonaEnSesion().getLimite());
+        remoto.verify();
+    }
+
+    @Test
     void idsNumericosTambienSirven() {
         personaEnSesion("1234567");
         responde("personaPorDocumento", "{\"data\":{\"data\":{\"id\":40}}}");

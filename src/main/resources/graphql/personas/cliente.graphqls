@@ -18,6 +18,10 @@ type Cliente {
     gruposConvenio: [ClienteGrupoConvenio]
     "Grupo de convenio principal activo (#735)."
     grupoPrincipal: GrupoConvenio
+    "Limite que rige (#735): el credito propio si no esta vacio (0 bloquea), si no el del grupo principal."
+    limiteCreditoEfectivo: Float
+    "Tope que no es el global (#735): el propio o el del grupo principal. Null = rige el global."
+    descuentoTopeEfectivo: Float
 }
 
 input ClienteInput {

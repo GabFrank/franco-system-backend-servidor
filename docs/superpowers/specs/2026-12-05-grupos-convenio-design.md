@@ -77,6 +77,10 @@ cliente.
    propio (desktop `tieneTopePropio` en `pago-touch`; filial, venta por convenio #291) se pregunta si tiene
    tope efectivo de cliente o de grupo. El global sigue sin habilitar descuento en convenio.
 
+5. **El cobro por grupo va en la lista de Clientes, no en una pantalla nueva.** La lista ya cobra varios
+   clientes a la vez ("Cobrar todo" → `finalizarVentaCreditos`) e imprime un reporte combinado; se le suma
+   el filtro por grupo y el botón "Cobrar grupo" con vista previa. Sin PDF nuevo.
+
 ## Enfoques considerados
 
 - **A. Replicar los grupos a la filial (elegido).** Dos tablas nuevas en el central, MAIN_TO_ALL, con su
@@ -133,7 +137,8 @@ personas.cliente_grupo_convenio
   - `cobrarConvenioPorGrupo(grupoConvenioId, clienteIds[], soloPrincipal, hasta)`: en una transacción
     finaliza las ventas abiertas de esos clientes (misma lógica que `finalizarVentaCreditos`: estado
     FINALIZADO + `fecha_cobro`), y devuelve el resumen.
-  - Reporte PDF (Jasper) por grupo: cliente, cantidad de ventas, total; total general.
+  - Sin PDF nuevo: el desktop imprime el reporte combinado que ya existe
+    (`imprimirReporteCobroVentaCreditoMultiples`) con los clientes cobrados.
 - Permisos (issue #177: roles leídos de la base por un `*SecurityService`, no por anotación): un
   `ConvenioSecurityService` nuevo según la decisión 1, más `COBRAR CONVENIO` para el cobro consolidado
   (ADMIN pasa siempre). Los roles nuevos se siembran en la migración del central.
@@ -157,8 +162,11 @@ personas.cliente_grupo_convenio
 - `pago-touch` y factura legal: usar `descuentoTopeEfectivo` en lugar de `descuentoTopePorcentaje`;
   `tieneTopePropio` mira el efectivo (cliente o grupo), no el global.
 - Alta/edición de cliente: el crédito vacío se guarda NULL, no 0 (decisión 2).
-- **Cobro por grupo** (Financiero): elegir grupo → vista previa (cliente, ventas abiertas, deuda) con
-  casillas y "Todos" → confirmar → finaliza y ofrece imprimir el PDF.
+- **Cobro por grupo, sobre la lista de Clientes** (decisión 5): con un grupo elegido en el filtro aparece
+  "Cobrar grupo" → diálogo de vista previa (cliente, ventas abiertas, deuda; casillas y "Todos"; por
+  defecto solo los de grupo principal, con opción "todos los del grupo") → confirmar → el central finaliza
+  en una transacción → se ofrece imprimir el reporte combinado de hoy. "Cobrar todo" e "Imprimir recibo"
+  por selección siguen como están.
 
 ### PWA
 
@@ -172,4 +180,3 @@ final. Los campos GraphQL viejos (`credito`, `descuentoTopePorcentaje`) se manti
 ## Lo que queda a criterio del que construye
 
 - Nombres de componentes y rutas del desktop, siguiendo los módulos existentes.
-- Diseño exacto del PDF, siguiendo los reportes Jasper de financiero.

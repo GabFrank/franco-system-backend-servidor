@@ -31,7 +31,7 @@ public class NotificacionUsuarioGraphQL implements GraphQLQueryResolver, GraphQL
     @Autowired
     private com.franco.dev.service.financiero.TesoreriaSecurityService seg;
 
-    /** Comentar o mover en el tablero: destinatario o ADMIN. */
+    /** Leer, comentar o mover en el tablero: destinatario o ADMIN. */
     private void exigirAccesoNotificacion(Long notificacionId) {
         if (seg.esSuperusuario() || notificacionId == null) return;
         com.franco.dev.domain.personas.Usuario u = seg.requireUsuarioDeSesion();
@@ -197,6 +197,7 @@ public class NotificacionUsuarioGraphQL implements GraphQLQueryResolver, GraphQL
     }
 
     public List<NotificacionComentario> comentariosNotificacion(Long notificacionId) {
+        exigirAccesoNotificacion(notificacionId); // #716: fuera del try, el catch se la tragaba
         try {
             return notificacionComentarioService.obtenerComentariosPorNotificacion(notificacionId);
         } catch (Exception e) {
@@ -206,6 +207,7 @@ public class NotificacionUsuarioGraphQL implements GraphQLQueryResolver, GraphQL
     }
 
     public Long conteoComentariosNotificacion(Long notificacionId) {
+        exigirAccesoNotificacion(notificacionId); // #716: fuera del try, el catch se la tragaba
         try {
             return notificacionComentarioService.contarComentariosPorNotificacion(notificacionId);
         } catch (Exception e) {
@@ -215,6 +217,7 @@ public class NotificacionUsuarioGraphQL implements GraphQLQueryResolver, GraphQL
     }
 
     public List<Usuario> usuariosDestinatariosNotificacion(Long notificacionId) {
+        exigirAccesoNotificacion(notificacionId); // #716: fuera del try, el catch se la tragaba
         try {
             return notificacionDestinatarioService.obtenerUsuariosDestinatarios(notificacionId);
         } catch (Exception e) {
@@ -224,6 +227,7 @@ public class NotificacionUsuarioGraphQL implements GraphQLQueryResolver, GraphQL
     }
 
     public List<Usuario> usuariosConAccesoNotificacion(Long notificacionId) {
+        exigirAccesoNotificacion(notificacionId); // #716: fuera del try, el catch se la tragaba
         try {
             if (notificacionId == null) {
                 LOGGER.warn("notificacionId es null");

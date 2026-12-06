@@ -123,6 +123,34 @@ class OperacionControlRolMatrizTest {
         assertFalse(esRechazo(comentar(notificaciones(5L, 9L, false, "ADMIN"))), "ADMIN");
     }
 
+    /** #716: las lecturas de una notificacion ajena tambien se rechazan (antes el catch se tragaba el control). */
+    static List<Throwable> leer(NotificacionUsuarioGraphQL r) {
+        List<java.util.concurrent.Callable<?>> lecturas = Arrays.asList(
+                () -> r.comentariosNotificacion(7L), () -> r.conteoComentariosNotificacion(7L),
+                () -> r.usuariosDestinatariosNotificacion(7L), () -> r.usuariosConAccesoNotificacion(7L));
+        List<Throwable> res = new ArrayList<>();
+        for (java.util.concurrent.Callable<?> c : lecturas) {
+            try {
+                c.call();
+                res.add(null);
+            } catch (Throwable t) {
+                res.add(t);
+            }
+        }
+        return res;
+    }
+
+    @Test
+    void unAjenoNoLeeLaNotificacion() {
+        for (Throwable t : leer(notificaciones(5L, 9L, false))) assertTrue(esRechazo(t), "ajeno: " + t);
+    }
+
+    @Test
+    void elDestinatarioYAdminLeenLaNotificacion() {
+        for (Throwable t : leer(notificaciones(5L, 9L, true))) assertFalse(esRechazo(t), "destinatario: " + t);
+        for (Throwable t : leer(notificaciones(5L, 9L, false, "ADMIN"))) assertFalse(esRechazo(t), "ADMIN: " + t);
+    }
+
     // --- observaciones: el autor es el de la sesion ---
 
     @Test

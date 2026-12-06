@@ -43,7 +43,7 @@ class ControlRolMatrizTest {
             "VER FUNCIONARIOS", "VER PERSONAS", "EDITAR USUARIOS", "TESORERIA CAJA", "RECIBIR PEDIDOS",
             "TESORERIA VER", "ANALISIS FINANCIERO", "ANALISIS CONTABLE", "VER PRECIO COSTO",
             "EDITAR PRODUCTOS", "CREAR PRECIOS", "EDITAR PRECIOS", "CREAR FUNCIONARIOS", "EDITAR FUNCIONARIOS",
-            "VER INVENTARIO", "CREAR INVENTARIO", "PARTICIPAR DEL INVENTARIO");
+            "VER INVENTARIO", "CREAR INVENTARIO", "PARTICIPAR DEL INVENTARIO", "VER PRODUCTOS", "FACTURACION VER");
 
     /** Lectura de caja ({@code PdvCajaGraphQL.LECTURA_CAJA}). */
     static final String[] LC = PdvCajaGraphQL.LECTURA_CAJA;
@@ -57,6 +57,15 @@ class ControlRolMatrizTest {
     }
 
     static Fila f(Class<?> c, String metodo, String... roles) { return new Fila(c, "seg", metodo, roles); }
+
+    /** Lectura SIFEN (#716): facturacion o ANALISIS DE CAJA, que es el rol de la Gestion DE. */
+    static Fila sifen(Class<?> c, String metodo) {
+        return new Fila(c, "facturacionSeg", metodo, EMITIR, "FACTURACION VER", AC);
+    }
+
+    static Fila grafico(String metodo) {
+        return new Fila(com.franco.dev.graphql.grafico.GraficoGraphQL.class, "securityService", metodo);
+    }
 
     static List<Fila> filas() {
         return Arrays.asList(
@@ -122,6 +131,30 @@ class ControlRolMatrizTest {
                 f(LoteDEGraphQL.class, "saveLoteDe"), f(LoteDEGraphQL.class, "crearLote"),
                 f(LoteDEGraphQL.class, "vincularDocumentosALote"), f(LoteDEGraphQL.class, "enviarLote"),
                 f(LoteDEGraphQL.class, "consultarLote"), f(DocumentoElectronicoGraphQL.class, "consultarDocumentoElectronico"),
+                // issue #716: lecturas de eventos SIFEN y documentos electronicos
+                sifen(EventosSifenGraphQL.class, "eventoCancelacion"),
+                sifen(EventosSifenGraphQL.class, "eventosCancelacionPorDocumento"),
+                sifen(EventosSifenGraphQL.class, "eventosCancelacionPorEstado"),
+                sifen(EventosSifenGraphQL.class, "eventoNominacion"),
+                sifen(EventosSifenGraphQL.class, "eventosNominacionPorDocumento"),
+                sifen(EventosSifenGraphQL.class, "eventosNominacionPorEstado"),
+                sifen(EventosSifenGraphQL.class, "eventoInutilizacion"),
+                sifen(EventosSifenGraphQL.class, "eventosInutilizacionPorTimbrado"),
+                sifen(EventosSifenGraphQL.class, "eventosInutilizacionPorEstado"),
+                sifen(EventosSifenGraphQL.class, "eventosInutilizacionPorSucursal"),
+                sifen(EventosSifenGraphQL.class, "eventosInutilizacionConFiltros"),
+                sifen(DocumentoElectronicoGraphQL.class, "documentoElectronicos"),
+                sifen(DocumentoElectronicoGraphQL.class, "documentoElectronico"),
+                sifen(DocumentoElectronicoGraphQL.class, "documentoElectronicoPorCdc"),
+                sifen(DocumentoElectronicoGraphQL.class, "documentoElectronicosPorEstado"),
+                sifen(DocumentoElectronicoGraphQL.class, "documentoElectronicosPorLote"),
+                // issue #716: graficos solo ADMIN, productos rechazados como el menu
+                grafico("ventasPorFuncionarioMulti"), grafico("formaPagoEstadisticasMulti"),
+                grafico("gastosPorCategoriaMulti"), grafico("ventasPorSucursalMulti"),
+                grafico("deliveryPorSucursalMulti"), grafico("ventasPorCiudadMulti"),
+                grafico("productosMasVendidosMulti"), grafico("ingresosGastosPorMesMulti"),
+                grafico("ventasPorHoraMulti"), grafico("exportarGraficoExcel"),
+                f(ProductoRechazadoGraphQL.class, "productosRechazados", "VER PRODUCTOS"),
                 f(TimbradoGraphQL.class, "saveTimbrado"), f(TimbradoGraphQL.class, "deleteTimbrado"),
                 f(TimbradoDetalleGraphQL.class, "saveTimbradoDetalle"), f(TimbradoDetalleGraphQL.class, "deleteTimbradoDetalle"),
                 // configuracion financiera, credito, tarjeta y cobros

@@ -33,6 +33,8 @@ public class GraficoGraphQL implements GraphQLQueryResolver {
     private final ConvenioIntegridadService convenioIntegridadService;
     private final RrhhSecurityService securityService;
 
+    // #716: todas las consultas de esta clase son solo ADMIN, como el menú Gráficos.
+
     /** Solo ADMIN, como el menú Gráficos: abre conexiones a la base de cada filial. */
     public List<ConvenioSucursalIntegridad> convenioIntegridadPorSucursal(
             String fechaInicio,
@@ -47,30 +49,36 @@ public class GraficoGraphQL implements GraphQLQueryResolver {
             List<PeriodoGraficoInput> periodos,
             List<Long> sucIds,
             List<Long> usuarioIds) {
+        securityService.requireAnyRole("ADMIN");
         return graficoAggregationService.ventasPorFuncionarioMulti(periodos, sucIds, usuarioIds);
     }
 
     public List<FormaPagoEstadistica> formaPagoEstadisticasMulti(
             List<PeriodoGraficoInput> periodos,
             List<Long> sucIds) {
+        securityService.requireAnyRole("ADMIN");
         return graficoAggregationService.formaPagoEstadisticasMulti(periodos, sucIds);
     }
 
     public List<GastoPorCategoria> gastosPorCategoriaMulti(
             List<PeriodoGraficoInput> periodos,
             List<Long> sucIds) {
+        securityService.requireAnyRole("ADMIN");
         return graficoAggregationService.gastosPorCategoriaMulti(periodos, sucIds);
     }
 
     public List<VentaPorSucursal> ventasPorSucursalMulti(List<PeriodoGraficoInput> periodos) {
+        securityService.requireAnyRole("ADMIN");
         return graficoAggregationService.ventasPorSucursalMulti(periodos);
     }
 
     public List<VentaPorSucursal> deliveryPorSucursalMulti(List<PeriodoGraficoInput> periodos) {
+        securityService.requireAnyRole("ADMIN");
         return graficoAggregationService.deliveryPorSucursalMulti(periodos);
     }
 
     public List<VentaPorCiudad> ventasPorCiudadMulti(List<PeriodoGraficoInput> periodos) {
+        securityService.requireAnyRole("ADMIN");
         return graficoAggregationService.ventasPorCiudadMulti(periodos);
     }
 
@@ -82,6 +90,7 @@ public class GraficoGraphQL implements GraphQLQueryResolver {
             Long subfamiliaId,
             Boolean ascendente,
             List<Long> productoIds) {
+        securityService.requireAnyRole("ADMIN");
         return graficoAggregationService.productosMasVendidosMulti(
                 periodos, sucIds, limit, familiaId, subfamiliaId, ascendente, productoIds);
     }
@@ -89,16 +98,19 @@ public class GraficoGraphQL implements GraphQLQueryResolver {
     public List<IngresoGastoSerieGrafico> ingresosGastosPorMesMulti(
             List<Integer> anios,
             List<Long> sucIds) {
+        securityService.requireAnyRole("ADMIN");
         return graficoAggregationService.ingresosGastosPorMesMulti(anios, sucIds);
     }
 
     public List<VentasPorHoraSerieGrafico> ventasPorHoraMulti(
             List<PeriodoGraficoInput> periodos,
             List<Long> sucIds) {
+        securityService.requireAnyRole("ADMIN");
         return graficoAggregationService.ventasPorHoraMulti(periodos, sucIds);
     }
 
     public String exportarGraficoExcel(GraficoExcelTipo tipo, GraficoExcelExportInput input) {
+        securityService.requireAnyRole("ADMIN");
         try {
             byte[] archivo = graficoExcelExportService.exportar(tipo, input);
             return Base64.getEncoder().encodeToString(archivo);

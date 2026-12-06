@@ -32,6 +32,9 @@ public class DocumentoElectronicoGraphQL implements GraphQLQueryResolver, GraphQ
     @Autowired
     private TesoreriaSecurityService seg;
 
+    @Autowired
+    private com.franco.dev.service.financiero.FacturacionSecurityService facturacionSeg;
+
   @Autowired
   private DocumentoElectronicoService service;
 
@@ -45,6 +48,7 @@ public class DocumentoElectronicoGraphQL implements GraphQLQueryResolver, GraphQ
   private SifenService sifenService;
 
   public List<DocumentoElectronico> documentoElectronicos(int page, int size) {
+    facturacionSeg.requireVerSifen(); // #716
     Pageable pageable = PageRequest.of(page, size);
     return service.findAll(pageable);
   }
@@ -63,19 +67,23 @@ public class DocumentoElectronicoGraphQL implements GraphQLQueryResolver, GraphQ
   // ========== NUEVAS CONSULTAS SIFEN ==========
 
   public DocumentoElectronico documentoElectronico(Long id, Long sucursalId) {
+    facturacionSeg.requireVerSifen(); // #716
     return service.findById(new EmbebedPrimaryKey(id, sucursalId)).orElse(null);
   }
 
   public DocumentoElectronico documentoElectronicoPorCdc(String cdc) {
+    facturacionSeg.requireVerSifen(); // #716
     return service.findByCdc(cdc).orElse(null);
   }
 
   public List<DocumentoElectronico> documentoElectronicosPorEstado(EstadoDE estado, int page, int size) {
+    facturacionSeg.requireVerSifen(); // #716
     // #582: antes devolvia findByEstado entero (con APROBADO, toda la facturacion electronica)
     return service.findByFilters(estado, null, null, null, Paginacion.of(page, size)).getContent();
   }
 
   public List<DocumentoElectronico> documentoElectronicosPorLote(Long loteId, Long sucursalId) {
+    facturacionSeg.requireVerSifen(); // #716
     return service.findByLoteDeIdAndSucursalIdAndEstado(loteId, sucursalId, null);
   }
 

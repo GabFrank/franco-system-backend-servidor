@@ -46,6 +46,15 @@ public class FacturacionSecurityService {
     /** Cualquiera de los dos roles habilita la lectura: quien emite tambien ve. */
     public static final String[] TODOS = {VER, EMITIR};
 
+    /** Rol del menu "Factura dashboard", desde donde se abre la Gestion DE. */
+    public static final String ANALISIS_DE_CAJA = "ANALISIS DE CAJA";
+
+    /**
+     * Leer eventos SIFEN y documentos electronicos (#716): quien factura o quien entra a la
+     * Gestion DE. La inutilizacion en si sigue pidiendo ANALISIS DE CAJA.
+     */
+    public void requireVerSifen() { requireAnyRole(VER, EMITIR, ANALISIS_DE_CAJA); }
+
     /** Ver notas de credito y de remision. */
     public void requireVer() { requireAnyRole(TODOS); }
 

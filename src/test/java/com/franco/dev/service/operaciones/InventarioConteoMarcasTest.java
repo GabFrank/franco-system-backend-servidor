@@ -68,10 +68,28 @@ class InventarioConteoMarcasTest {
     }
 
     @Test
+    void elStockQueLlegaComoFloatNoEsUnaDiferencia() {
+        // stockByProductoIdAndSucursalId devuelve Float: es lo que el cliente guarda como sistema.
+        // Visto en la caja gris: 8.117 se guardo como 8.11699962615967.
+        InventarioProductoItem chico = item(8.117, 1.0, (double) 8.117f);
+        InventarioProductoItem grande = item(1234.567, 1.0, (double) 1234.567f);
+        InventarioProductoItem muyGrande = item(7999.999, 1.0, (double) 7999.999f);
+        InventarioConteoMarcas.aplicar(chico);
+        InventarioConteoMarcas.aplicar(grande);
+        InventarioConteoMarcas.aplicar(muyGrande);
+        assertExacta(chico);
+        assertExacta(grande);
+        assertExacta(muyGrande);
+    }
+
+    @Test
     void unGramoDeDiferenciaSigueSiendoDiferencia() {
         InventarioProductoItem item = item(1.233, 1.0, 1.234);
+        InventarioProductoItem grande = item(1234.566, 1.0, (double) 1234.567f);
         InventarioConteoMarcas.aplicar(item);
+        InventarioConteoMarcas.aplicar(grande);
         assertModificado(item);
+        assertModificado(grande);
     }
 
     @Test

@@ -9,13 +9,24 @@ import com.franco.dev.domain.operaciones.InventarioProductoItem;
  *
  * <p>Se compara lo contado, pasado a unidades ({@code cantidad} esta en la presentacion), contra
  * {@code cantidadFisica}, que es el stock del sistema en unidades. La comparacion lleva tolerancia:
- * con productos pesables los dos lados salen de multiplicar o sumar doubles
- * ({@code 0.1 × 3 = 0.30000000000000004}), y una comparacion exacta marcaba «modificado» lo que
- * coincidia. La tolerancia queda muy por debajo de la diferencia real mas chica (un gramo, 0.001).
+ * con productos pesables los dos lados traen ruido de punto flotante y una comparacion exacta
+ * marcaba «modificado» lo que coincidia. Dos fuentes:
+ * <ul>
+ *   <li>multiplicar o sumar doubles ({@code 0.1 × 3 = 0.30000000000000004});</li>
+ *   <li>el stock que el cliente guarda en {@code cantidadFisica} sale de
+ *   {@code MovimientoStockRepository.stockByProductoIdAndSucursalId}, que lo devuelve como
+ *   {@code Float} de 4 bytes: 8.117 llega como 8.116999626159668 y 1234.567 como
+ *   1234.5670166015625. Ese error crece con el valor.</li>
+ * </ul>
+ *
+ * <p>La tolerancia es medio milesimo: la unidad mas fina del sistema es el milesimo (un gramo en
+ * los pesables), asi que lo que queda por debajo de la mitad es redondeo, no una diferencia de
+ * conteo. Cubre el error del {@code Float} hasta unas 8000 unidades y una diferencia de un gramo
+ * sigue siendo diferencia. La PWA usa el mismo valor para la diferencia que muestra.
  */
 public final class InventarioConteoMarcas {
 
-    static final double TOLERANCIA = 1e-6;
+    static final double TOLERANCIA = 0.0005;
 
     private InventarioConteoMarcas() {
     }

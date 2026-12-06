@@ -33,6 +33,19 @@ public class ClienteResolver implements GraphQLResolver<Cliente> {
     @Autowired
     private VentaCreditoService ventaCreditoService;
 
+    @Autowired
+    private com.franco.dev.service.personas.ClienteGrupoConvenioService clienteGrupoConvenioService;
+
+    /** Grupos de convenio del cliente (#735), con la marca de principal. */
+    public List<com.franco.dev.domain.personas.ClienteGrupoConvenio> gruposConvenio(Cliente e) {
+        return clienteGrupoConvenioService.deCliente(e.getId());
+    }
+
+    /** Grupo de convenio principal activo (#735), o null. */
+    public com.franco.dev.domain.personas.GrupoConvenio grupoPrincipal(Cliente e) {
+        return clienteGrupoConvenioService.principalActivo(e.getId()).orElse(null);
+    }
+
     public List<Contacto> contactos(Cliente e) {
         return contactoService.findByPersonaId(e.getPersona().getId());
     }
@@ -45,14 +58,28 @@ public class ClienteResolver implements GraphQLResolver<Cliente> {
         return usuarioService.findById(e.getUsuario().getId());
     }
 
+    @Autowired
+    private com.franco.dev.service.personas.ReglasConvenioService reglasConvenio;
+
+    /** Limite efectivo (#735) menos las ventas a credito abiertas. */
     public Double saldo(Cliente e) {
         List<VentaCredito> ventaCreditoList = ventaCreditoService.findByClienteId(e.getId(), EstadoVentaCredito.ABIERTO);
-        Double movimiento = 0.0;
-        for(VentaCredito vc : ventaCreditoList){
-                movimiento += vc.getValorTotal();
+        double movimiento = 0.0;
+        for (VentaCredito vc : ventaCreditoList) {
+            movimiento += vc.getValorTotal() != null ? vc.getValorTotal() : 0;
         }
-        Double saldo = (e.getCredito() != null ? e.getCredito() : 0) - (movimiento != null ? movimiento : 0);
-        return saldo!=null ? saldo : 0;
+        return reglasConvenio.limiteEfectivo(e) - movimiento;
+    }
+
+    /** Limite de credito que rige (#735): el propio si no esta vacio (0 bloquea), si no el del grupo principal. */
+    public Double limiteCreditoEfectivo(Cliente e) {
+        return reglasConvenio.limiteEfectivo(e);
+    }
+
+    /** Tope de descuento que no es el global (#735): el propio o el del grupo principal; null = rige el global. */
+    public Double descuentoTopeEfectivo(Cliente e) {
+        java.math.BigDecimal t = reglasConvenio.topeEfectivo(e);
+        return t != null ? t.doubleValue() : null;
     }
 
     public String password(Cliente e) throws GraphQLException {

@@ -32,6 +32,7 @@ class ClienteCreditoRolTest {
     private PersonaService personaService;
     private FuncionarioService funcionarioService;
     private Persona persona;
+    private com.franco.dev.service.personas.ClienteGrupoConvenioService grupos;
 
     @BeforeEach
     void setUp() {
@@ -42,6 +43,9 @@ class ClienteCreditoRolTest {
         ReflectionTestUtils.setField(resolver, "service", service);
         ReflectionTestUtils.setField(resolver, "personaService", personaService);
         ReflectionTestUtils.setField(resolver, "funcionarioService", funcionarioService);
+        grupos = mock(com.franco.dev.service.personas.ClienteGrupoConvenioService.class);
+        ReflectionTestUtils.setField(resolver, "reglasConvenio",
+                new com.franco.dev.service.personas.ReglasConvenioService(grupos));
         persona = new Persona();
         persona.setId(7L);
         when(personaService.findById(7L)).thenReturn(Optional.of(persona));
@@ -80,6 +84,51 @@ class ClienteCreditoRolTest {
         verify(service, never()).save(any());
         verify(personaService, never()).save(any());
         verify(funcionarioService, never()).save(any());
+    }
+
+    private void grupoPrincipalConLimite(String limite) {
+        com.franco.dev.domain.personas.GrupoConvenio g = new com.franco.dev.domain.personas.GrupoConvenio();
+        g.setActivo(true);
+        g.setLimiteCredito(new java.math.BigDecimal(limite));
+        when(grupos.principalActivo(1L)).thenReturn(Optional.of(g));
+    }
+
+    @Test
+    void creditoCeroPorNullSinGrupoNoPideRol() {
+        // #735, Review Focus 3: un desktop viejo manda 0 por un credito vacio; sin grupo el limite no cambia.
+        sesion("VER USUARIOS");
+        guardado(null);
+        assertNotNull(resolver.saveCliente(edicion(0f)));
+    }
+
+    @Test
+    void creditoNullPorCeroConGrupoPideRol() {
+        // #735: con grupo de 500.000, pasar de 0 (bloqueado) a vacio (hereda) cambia el limite efectivo.
+        sesion("VER USUARIOS");
+        guardado(0f);
+        grupoPrincipalConLimite("500000");
+        rechazado(edicion(null));
+        sesion("ADMIN");
+        assertNull(resolver.saveCliente(edicion(null)).getCredito());
+    }
+
+    @Test
+    void creditoVacioConGrupoEditarSinCambiosPasa() {
+        sesion("VER USUARIOS");
+        guardado(null);
+        grupoPrincipalConLimite("500000");
+        assertNull(resolver.saveCliente(edicion(null)).getCredito());
+    }
+
+    @Test
+    void elCreditoVacioSeCopiaAlLegajo() {
+        // #735 decision 2: si el legajo quedara en 0, el proximo guardado del legajo bloquearia el limite del grupo.
+        guardado(0f);
+        Funcionario f = esFuncionario(0f);
+        sesion("VER PERSONAS", "RRHH CONFIG");
+        resolver.saveCliente(edicion(null));
+        assertNull(f.getCredito());
+        verify(funcionarioService).save(f);
     }
 
     @Test

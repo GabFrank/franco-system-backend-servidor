@@ -38,10 +38,18 @@ public interface ClienteRepository extends HelperRepository<Cliente, Long> {
             "UPPER(per.nombre) like %:texto% or " +
             "UPPER(per.apodo) like %:texto% or " +
             "UPPER(per.documento) like %:texto%)) and " +
-            "(c.tipo = :tipoCliente or cast(:tipoCliente as com.franco.dev.domain.personas.enums.TipoCliente) is null) " +
+            "(c.tipo = :tipoCliente or cast(:tipoCliente as com.franco.dev.domain.personas.enums.TipoCliente) is null) and " +
+            "(cast(:grupoId as long) is null or exists (select 1 from ClienteGrupoConvenio m " +
+            "where m.clienteId = c.id and m.grupoConvenio.id = :grupoId and (:soloPrincipal = false or m.principal = true))) " +
             "group by per.nombre, c.id " +
             "order by per.nombre asc, c.id asc")
-    Page<Cliente> findByAll(String texto, TipoCliente tipoCliente, Pageable page);
+    Page<Cliente> findByAll(@Param("texto") String texto, @Param("tipoCliente") TipoCliente tipoCliente,
+                            @Param("grupoId") Long grupoId, @Param("soloPrincipal") boolean soloPrincipal, Pageable page);
+
+    /** Sin filtro de grupo de convenio. */
+    default Page<Cliente> findByAll(String texto, TipoCliente tipoCliente, Pageable page) {
+        return findByAll(texto, tipoCliente, null, false, page);
+    }
 
     Cliente findByPersonaDocumento(String texto);
 }

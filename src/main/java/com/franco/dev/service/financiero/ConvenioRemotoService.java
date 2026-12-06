@@ -97,13 +97,20 @@ public class ConvenioRemotoService {
         Map<String, Object> persona = graphql(
                 "query($texto: String) { data: personaPorDocumento(texto: $texto) { id } }", "texto", documento);
         if (persona == null) return null;
-        Map<String, Object> cliente = graphql(
-                "query($id: ID) { data: clientePorPersonaId(id: $id) { id credito } }", "id", persona.get("id"));
+        Map<String, Object> cliente;
+        try {
+            cliente = graphql("query($id: ID) { data: clientePorPersonaId(id: $id) { id credito limiteCreditoEfectivo } }",
+                    "id", persona.get("id"));
+        } catch (CampoDesconocido e) {
+            // El central de alla todavia no tiene grupos de convenio (#735): su limite es el credito.
+            cliente = graphql("query($id: ID) { data: clientePorPersonaId(id: $id) { id credito } }", "id", persona.get("id"));
+        }
         if (cliente == null) return null;
         List<Map<String, Object>> abiertos = graphql(
                 "query($id: ID!) { data: ventaCreditoPorCliente(id: $id, estado: ABIERTO) { valorTotal } }",
                 "id", cliente.get("id"));
-        double limite = numero(cliente.get("credito"));
+        double limite = cliente.containsKey("limiteCreditoEfectivo")
+                ? numero(cliente.get("limiteCreditoEfectivo")) : numero(cliente.get("credito"));
         // Ser cliente allá no es tener convenio: muchos están solo para facturar. Sin tope y sin convenios
         // abiertos no hay nada que mostrar; una tarjeta en cero diría que agotó un crédito que nunca tuvo.
         if (limite <= 0 && (abiertos == null || abiertos.isEmpty())) return null;
@@ -137,10 +144,18 @@ public class ConvenioRemotoService {
         Object errores = respuesta.get("errors");
         if (errores instanceof List && !((List<?>) errores).isEmpty()) {
             log.warn("[CONVENIO REMOTO] Error GraphQL en {}: {}", url, errores);
+            if (String.valueOf(errores).contains("limiteCreditoEfectivo")) throw new CampoDesconocido(nombre);
             throw noSePudo();
         }
         Map<String, Object> data = (Map<String, Object>) respuesta.get("data");
         return data == null ? null : (T) data.get("data");
+    }
+
+    /** El central de alla no conoce un campo nuevo: se repite la consulta sin el. */
+    private static final class CampoDesconocido extends GraphQLException {
+        CampoDesconocido(String nombre) {
+            super("No se pudo consultar el crédito en " + nombre);
+        }
     }
 
     private GraphQLException noSePudo() {

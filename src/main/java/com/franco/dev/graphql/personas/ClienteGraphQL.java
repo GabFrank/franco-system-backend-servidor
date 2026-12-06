@@ -121,6 +121,14 @@ public class ClienteGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
         }
         Cliente cliente = service.findById(clienteId)
                 .orElseThrow(() -> new GraphQLException("No existe el cliente " + clienteId));
+        // #735: con un grupo principal con tope, rige el del grupo; quitar el propio (null) se permite.
+        if (pct != null) {
+            reglasConvenio.grupoConTope(cliente).ifPresent(g -> {
+                throw new GraphQLException("El cliente usa el tope del grupo " + g.getNombre() + " ("
+                        + g.getDescuentoTopePorcentaje().stripTrailingZeros().toPlainString()
+                        + "%): no puede tener uno propio.");
+            });
+        }
         cliente.setDescuentoTopePorcentaje(pct);
         return service.save(cliente);
     }

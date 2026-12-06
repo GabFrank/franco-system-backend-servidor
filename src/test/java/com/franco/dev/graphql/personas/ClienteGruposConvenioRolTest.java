@@ -30,6 +30,7 @@ class ClienteGruposConvenioRolTest {
     private ClienteService clientes;
     private FuncionarioService funcionarios;
     private final List<ClienteGrupoConvenio> actuales = new ArrayList<>();
+    private Cliente cliente;
 
     @BeforeEach
     void setUp() {
@@ -44,6 +45,7 @@ class ClienteGruposConvenioRolTest {
         c.setId(5L);
         c.setPersona(p);
         when(clientes.findById(5L)).thenReturn(Optional.of(c));
+        cliente = c;
         grupo(1L, null, null);
         grupo(2L, "20", null);
         grupo(3L, null, "500000");
@@ -129,5 +131,23 @@ class ClienteGruposConvenioRolTest {
 
     private static Long eq5() {
         return org.mockito.ArgumentMatchers.eq(5L);
+    }
+
+    /** #735: al quedar en un grupo principal con tope, el tope propio del cliente se borra (ya no rige). */
+    @Test
+    void principalConTopeBorraElTopePropio() {
+        cliente.setDescuentoTopePorcentaje(new BigDecimal("50"));
+        resolver("VER USUARIOS", ConvenioSecurityService.TESORERIA_GESTIONAR)
+                .saveClienteGruposConvenio(5L, Collections.singletonList(2L), 2L);
+        assertNull(cliente.getDescuentoTopePorcentaje());
+        verify(clientes).save(cliente);
+    }
+
+    @Test
+    void principalSinTopeConservaElTopePropio() {
+        cliente.setDescuentoTopePorcentaje(new BigDecimal("50"));
+        resolver("VER USUARIOS").saveClienteGruposConvenio(5L, Collections.singletonList(1L), 1L);
+        assertEquals(0, new BigDecimal("50").compareTo(cliente.getDescuentoTopePorcentaje()));
+        verify(clientes, never()).save(any());
     }
 }

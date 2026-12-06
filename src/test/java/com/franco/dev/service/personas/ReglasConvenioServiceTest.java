@@ -69,10 +69,24 @@ class ReglasConvenioServiceTest {
     }
 
     @Test
-    void topeDelClienteGanaAlDelGrupo() {
+    void topeDelGrupoGanaAlDelCliente() {
         cliente.setDescuentoTopePorcentaje(new BigDecimal("10"));
         principal("30", null);
+        assertEquals(0, new BigDecimal("30").compareTo(reglas.topeEfectivo(cliente)));
+    }
+
+    @Test
+    void grupoSinTopeDejaElDelCliente() {
+        cliente.setDescuentoTopePorcentaje(new BigDecimal("10"));
+        principal(null, "500000");
         assertEquals(0, new BigDecimal("10").compareTo(reglas.topeEfectivo(cliente)));
+        assertFalse(reglas.grupoConTope(cliente).isPresent());
+    }
+
+    @Test
+    void grupoConTopeSeExpone() {
+        principal("30", null);
+        assertTrue(reglas.grupoConTope(cliente).isPresent());
     }
 
     @Test

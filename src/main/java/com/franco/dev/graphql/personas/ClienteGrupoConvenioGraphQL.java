@@ -16,7 +16,8 @@ import java.util.List;
  * Grupos de convenio de un cliente (#735, decision 1). Pide el permiso de editar clientes; si cambian las reglas
  * vigentes del grupo principal (las unicas que le aplican al cliente), ademas lo mismo que cambiarle esa regla al
  * cliente: tope → TESORERIA GESTIONAR; limite → ADMIN, o RRHH GESTIONAR / CONFIG si la persona es funcionario
- * (como ClienteGraphQL.protegerCredito).
+ * (como ClienteGraphQL.protegerCredito). Si el principal nuevo tiene tope, borra el tope propio del cliente: el del
+ * grupo manda.
  */
 @Component
 @AllArgsConstructor
@@ -48,7 +49,13 @@ public class ClienteGrupoConvenioGraphQL implements GraphQLMutationResolver {
             if (funcionario) seg.requireAnyRole(ConvenioSecurityService.RRHH_GESTIONAR, ConvenioSecurityService.RRHH_CONFIG);
             else seg.requireSuperusuario();
         }
-        return service.reemplazar(clienteId, grupoIds, principalId, seg.currentUsuario());
+        List<ClienteGrupoConvenio> res = service.reemplazar(clienteId, grupoIds, principalId, seg.currentUsuario());
+        // Con un principal con tope, el tope propio ya no rige: se borra para que no reaparezca al salir del grupo.
+        if (tope(despues) != null && cliente.getDescuentoTopePorcentaje() != null) {
+            cliente.setDescuentoTopePorcentaje(null);
+            clientes.save(cliente);
+        }
+        return res;
     }
 
     private static boolean activo(GrupoConvenio g) {

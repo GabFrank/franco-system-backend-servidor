@@ -151,6 +151,8 @@ class PersonaPaisTest {
         when(clienteService.findById(1L)).thenReturn(Optional.of(previo));
         ReflectionTestUtils.setField(r, "seg", new TesoreriaSecurityFalso(9L, "VER PERSONAS"));
         ReflectionTestUtils.setField(r, "service", clienteService);
+        ReflectionTestUtils.setField(r, "reglasConvenio",
+                new com.franco.dev.service.personas.ReglasConvenioService(mock(com.franco.dev.service.personas.ClienteGrupoConvenioService.class)));
         ReflectionTestUtils.setField(r, "personaService", personaService);
         ReflectionTestUtils.setField(r, "funcionarioService", mock(FuncionarioService.class));
         ReflectionTestUtils.setField(r, "paisService", paisService);
@@ -171,6 +173,8 @@ class PersonaPaisTest {
         when(clienteService.save(any())).thenAnswer(i -> i.getArgument(0));
         ReflectionTestUtils.setField(r, "seg", new TesoreriaSecurityFalso(9L, "VER PERSONAS"));
         ReflectionTestUtils.setField(r, "service", clienteService);
+        ReflectionTestUtils.setField(r, "reglasConvenio",
+                new com.franco.dev.service.personas.ReglasConvenioService(mock(com.franco.dev.service.personas.ClienteGrupoConvenioService.class)));
         ReflectionTestUtils.setField(r, "personaService", personaService);
         ReflectionTestUtils.setField(r, "funcionarioService", mock(FuncionarioService.class));
         ReflectionTestUtils.setField(r, "paisService", paisService);

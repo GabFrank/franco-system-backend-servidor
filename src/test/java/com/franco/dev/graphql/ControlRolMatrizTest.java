@@ -34,6 +34,7 @@ class ControlRolMatrizTest {
     static final String GEST = "TESORERIA GESTIONAR";
     static final String CANC = "CANCELACION DE VENTA";
     static final String VU = "VER USUARIOS";
+    static final String COBRAR = "COBRAR CONVENIO";
     static final String EMITIR = "FACTURACION EMITIR";
 
     /** Roles de negocio que existen; ninguno es ADMIN. */
@@ -131,7 +132,9 @@ class ControlRolMatrizTest {
                 f(EnteCuotaGraphQL.class, "saveEnteCuota"), f(EnteCuotaGraphQL.class, "deleteEnteCuota"),
                 f(EnteFinancieroGraphQL.class, "saveEnteFinanciero"), f(EnteFinancieroGraphQL.class, "deleteEnteFinanciero"),
                 f(VentaCreditoGraphQL.class, "saveVentaCredito"), f(VentaCreditoGraphQL.class, "deleteVentaCredito"),
-                f(VentaCreditoGraphQL.class, "finalizarVentaCredito"), f(VentaCreditoGraphQL.class, "finalizarVentaCreditos", VU),
+                // issue #717: los dos finalizar (individual y "Cobrar todo") piden el mismo rol que el cobro por grupo
+                f(VentaCreditoGraphQL.class, "finalizarVentaCredito", COBRAR),
+                f(VentaCreditoGraphQL.class, "finalizarVentaCreditos", COBRAR),
                 f(VentaCreditoCuotasGraphQL.class, "saveVentaCreditoCuota"), f(VentaCreditoCuotasGraphQL.class, "deleteVentaCreditoCuota"),
                 f(VentaTarjetaGraphQL.class, "saveVentaTarjeta", VT, VTC), f(VentaTarjetaGraphQL.class, "updateVentaTarjeta", VT, VTC),
                 f(VentaTarjetaGraphQL.class, "deleteVentaTarjeta"),

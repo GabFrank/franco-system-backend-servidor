@@ -1,6 +1,7 @@
 package com.franco.dev.graphql.operaciones;
 
 import com.franco.dev.domain.operaciones.dto.ProductoRechazadoDto;
+import com.franco.dev.service.financiero.TesoreriaSecurityService;
 import com.franco.dev.service.operaciones.ProductoRechazadoService;
 import graphql.kickstart.tools.GraphQLQueryResolver;
 import org.springframework.data.domain.Page;
@@ -13,15 +14,18 @@ import java.time.LocalDate;
 public class ProductoRechazadoGraphQL implements GraphQLQueryResolver {
 
     private final ProductoRechazadoService service;
+    private final TesoreriaSecurityService seg;
 
-    public ProductoRechazadoGraphQL(ProductoRechazadoService service) {
+    public ProductoRechazadoGraphQL(ProductoRechazadoService service, TesoreriaSecurityService seg) {
         this.service = service;
+        this.seg = seg;
     }
 
     /** Las fechas llegan como yyyy-MM-dd; las dos son inclusivas. */
     public Page<ProductoRechazadoDto> productosRechazados(String fuente, String fechaInicio, String fechaFin,
                                                           Long sucursalId, Long referenciaId, String texto,
                                                           Integer page, Integer size) {
+        seg.requireAnyRole("VER PRODUCTOS"); // #716: como el menú (ADMIN pasa siempre)
         return service.buscar(fuente, aFecha(fechaInicio), aFecha(fechaFin), sucursalId, referenciaId, texto,
                 page, size);
     }

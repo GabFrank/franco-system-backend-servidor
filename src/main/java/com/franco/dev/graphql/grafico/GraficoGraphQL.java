@@ -1,6 +1,8 @@
 package com.franco.dev.graphql.grafico;
 
 import com.franco.dev.domain.financiero.GastoPorCategoria;
+import com.franco.dev.domain.grafico.CompraPorProveedor;
+import com.franco.dev.domain.grafico.CompraProveedorDetalle;
 import com.franco.dev.domain.grafico.IngresoGastoSerieGrafico;
 import com.franco.dev.domain.grafico.VentasPorHoraSerieGrafico;
 import com.franco.dev.domain.operaciones.VentaPorFuncionario;
@@ -12,6 +14,7 @@ import com.franco.dev.graphql.grafico.dto.ConvenioSucursalIntegridad;
 import com.franco.dev.graphql.grafico.input.GraficoExcelExportInput;
 import com.franco.dev.graphql.grafico.input.PeriodoGraficoInput;
 import com.franco.dev.graphql.operaciones.dto.ProductoVendidoEstadistica;
+import com.franco.dev.service.grafico.CompraProveedorGraficoService;
 import com.franco.dev.service.grafico.ConvenioIntegridadService;
 import com.franco.dev.service.grafico.GraficoAggregationService;
 import com.franco.dev.service.grafico.excel.GraficoExcelExportService;
@@ -31,6 +34,7 @@ public class GraficoGraphQL implements GraphQLQueryResolver {
     private final GraficoAggregationService graficoAggregationService;
     private final GraficoExcelExportService graficoExcelExportService;
     private final ConvenioIntegridadService convenioIntegridadService;
+    private final CompraProveedorGraficoService compraProveedorGraficoService;
     private final RrhhSecurityService securityService;
 
     // #716: todas las consultas de esta clase son solo ADMIN, como el menú Gráficos.
@@ -117,5 +121,23 @@ public class GraficoGraphQL implements GraphQLQueryResolver {
         } catch (Exception e) {
             throw new RuntimeException("Error al exportar gráfico a Excel: " + e.getMessage(), e);
         }
+    }
+
+    public List<CompraPorProveedor> comprasPorProveedorMulti(
+            List<PeriodoGraficoInput> periodos,
+            List<Long> sucIds,
+            Integer limit,
+            Long proveedorId) {
+        securityService.requireAnyRole("ADMIN");
+        return compraProveedorGraficoService.comprasPorProveedorMulti(periodos, sucIds, limit, proveedorId);
+    }
+
+    public CompraProveedorDetalle compraProveedorDetalle(
+            Long proveedorId,
+            String mes,
+            List<Long> sucIds,
+            Integer limit) {
+        securityService.requireAnyRole("ADMIN");
+        return compraProveedorGraficoService.compraProveedorDetalle(proveedorId, mes, sucIds, limit);
     }
 }

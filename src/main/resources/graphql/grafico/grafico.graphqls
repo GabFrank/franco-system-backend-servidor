@@ -95,6 +95,58 @@ type ConvenioSucursalIntegridad {
     ultimoFilial: String
 }
 
+type CompraPorProveedor {
+    proveedorId: ID!
+    nombre: String
+    total: Float!
+    "Facturas (notas de recepción) distintas."
+    cantidadNotas: Int!
+    "Porcentaje sobre lo comprado a todos los proveedores en los mismos períodos."
+    porcentaje: Float
+    desglosePeriodos: [DesglosePeriodoGrafico!]
+}
+
+type CompraProveedorProducto {
+    productoId: ID!
+    descripcion: String
+    "Unidades base compradas a este proveedor en el mes."
+    cantidadComprada: Float
+    totalComprado: Float
+    "Unidades base vendidas en el mes (de cualquier proveedor)."
+    cantidadVendida: Float
+    totalVendido: Float
+    "A cuántos proveedores más se les compró este producto."
+    otrosProveedores: Int
+}
+
+type CompraProveedorDetalle {
+    proveedorId: ID!
+    nombre: String
+    mes: String!
+    total: Float
+    cantidadNotas: Int
+    totalMesAnterior: Float
+    variacionMesAnterior: Float
+    totalMismoMesAnioAnterior: Float
+    variacionAnioAnterior: Float
+    totalComprasMes: Float
+    participacion: Float
+    totalCredito: Float
+    totalContado: Float
+    itemsBonificados: Int
+    unidadesBonificadas: Float
+    itemsRechazados: Int
+    itemsTotales: Int
+    porcentajeRechazo: Float
+    devoluciones: Int
+    montoDevoluciones: Float
+    productosDelProveedor: Int
+    "12 meses que terminan en el mes pedido; etiqueta yyyy-MM, cantidad = notas."
+    evolucion: [DesglosePeriodoGrafico!]!
+    productosComprados: [CompraProveedorProducto!]!
+    productosVendidos: [CompraProveedorProducto!]!
+}
+
 extend type Query {
     ventasPorFuncionarioMulti(
         periodos: [PeriodoGraficoInput!]!
@@ -156,4 +208,20 @@ extend type Query {
         estado: EstadoVentaCredito
         sucIds: [ID]
     ): [ConvenioSucursalIntegridad!]!
+
+    "Lo comprado a cada proveedor (notas de recepción, en guaraníes). Ordenado de mayor a menor. Con proveedorId, solo ese proveedor (su porcentaje sigue siendo sobre todos)."
+    comprasPorProveedorMulti(
+        periodos: [PeriodoGraficoInput!]!
+        sucIds: [ID]
+        limit: Int
+        proveedorId: ID
+    ): [CompraPorProveedor!]!
+
+    "Detalle de un proveedor en un mes (yyyy-MM)."
+    compraProveedorDetalle(
+        proveedorId: ID!
+        mes: String!
+        sucIds: [ID]
+        limit: Int
+    ): CompraProveedorDetalle
 }

@@ -154,6 +154,7 @@ class ControlRolMatrizTest {
                 grafico("deliveryPorSucursalMulti"), grafico("ventasPorCiudadMulti"),
                 grafico("productosMasVendidosMulti"), grafico("ingresosGastosPorMesMulti"),
                 grafico("ventasPorHoraMulti"), grafico("exportarGraficoExcel"),
+                grafico("comprasPorProveedorMulti"), grafico("compraProveedorDetalle"),
                 f(ProductoRechazadoGraphQL.class, "productosRechazados", "VER PRODUCTOS"),
                 f(TimbradoGraphQL.class, "saveTimbrado"), f(TimbradoGraphQL.class, "deleteTimbrado"),
                 f(TimbradoDetalleGraphQL.class, "saveTimbradoDetalle"), f(TimbradoDetalleGraphQL.class, "deleteTimbradoDetalle"),

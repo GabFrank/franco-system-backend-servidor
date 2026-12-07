@@ -323,3 +323,26 @@ Dos auditores corrieron sin verse entre sí: eje A (contrato y propagación) y e
   - `ProductosControlRolMatrizTest` exige `EDITAR PRODUCTOS` o ADMIN en `saveCombo` y
     `deleteCombo`, rechaza sin rol y con roles ajenos;
   - en runtime, `PRUEBANR` (sin ese rol) no pudo guardar ni borrar.
+
+## Fase 2 — ticket completo del combo (Franco, 2026-12-07)
+
+Pedido: el ticket que se pega en la canasta tiene que parecerse al de venta, con los productos, sus
+cantidades, el total en guaraníes, reales y dólares, y abajo el código para el PDV.
+
+- **El central arma el ticket** en ESC/POS (`ComboTicketEscPos` + `ComboTicketService`), como los
+  demás comprobantes de «Imprimir desde esta PC»: `ticketEscpos(tipo: COMBO, id, sucId: 0)`. Logo,
+  columnas de 32 y formato de montos del ticket de venta. Sin migración.
+- **Precio**: el principal de cada presentación al momento de imprimir. El ticket lo dice («Precios
+  al dd-MM-yyyy. En caja se cobra el precio del día»): puede quedar semanas en la canasta.
+- **Reales y dólares**: total Gs / cambio de la moneda (`moneda.cambio` por denominación REAL y
+  DOLAR), la misma cuenta que el PDV para sus totales. Sin cotización sale «-».
+- **Código**: CODE128 sin HRI y el código grande debajo (Franco eligió barras sobre QR: todo lector de
+  PDV las lee). Ancho de barra 3 si entra en 58 mm, si no 2. La prueba en papel del 07/12 en la PRT80
+  se leyó con el lector.
+- **Desktop**: el botón de imprimir de la lista pide el ticket una vez y lo imprime N copias por la
+  impresora USB local (`ImpresionPosService.imprimir`); ya no usa la etiqueta de código de barras ni
+  `printers.ticket`. Solo en Electron.
+- **Seguridad**: solo sesión, igual que la lista de combos: muestra precios de venta, nada más.
+- **Prueba**: `ComboTicketEscPosTest` (texto, totales, sin cotización, CODE128, ancho de barra). Por
+  la API real: combo creado con `saveCombo`, `ticketEscpos COMBO` devolvió 4064 bytes y salió por la
+  `frc-ticket`. El botón dentro de Electron no se probó (no se levantó `npm start`).

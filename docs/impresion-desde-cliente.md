@@ -9,12 +9,13 @@ Un desktop en modo **"Imprimir desde esta PC"** (Configuración) imprime en su i
 Para las impresiones que van al **central**, el central genera el comprobante en ESC/POS y lo
 devuelve en base64; el desktop lo imprime con Electron.
 
-Cubre **solo** dos flujos (lo demás del central sigue imprimiendo por servidor, sin cambios):
+Cubre **solo** estos flujos (lo demás del central sigue imprimiendo por servidor, sin cambios):
 
 | Flujo en el desktop | Tipo | Equivale a |
 |---|---|---|
 | Lista de facturas → **Reimprimir** | `FACTURA` | `reimprimirFacturaLegal` |
 | Editar caja → **Imprimir Cierre** | `BALANCE` | `imprimirBalance` |
+| Lista de ventas de la caja → **Reimprimir** | `VENTA` | `reimprimirVenta` (factura si la venta tiene, si no el ticket) |
 
 "Imprimir ticket/PDF en sucursal" no cambia (usa su propio ruteo por `PrintRouterService`).
 
@@ -23,6 +24,9 @@ Cubre **solo** dos flujos (lo demás del central sigue imprimiendo por servidor,
 - **`ImpresionService.printBalance(..., OutputStream destino)`**: con `destino == null` hace lo de
   siempre (la firma vieja delega con `null`); con destino escribe ahí sin buscar impresora ni tocar
   el campo compartido `printerOutputStream`. El contenido del ticket no se tocó.
+- **`VentaGraphQL.printTicket58mm(..., OutputStream destino)`** (desde 2026-12): el ticket de venta escrito en
+  `destino` sin buscar impresora; la firma vieja busca la cola y devuelve `false` si no existe, y
+  `reimprimirVenta` lo avisa en vez de responder `true` sin papel.
 - La factura ya tenía `FacturaLegalGraphQL.printTicket58mmFactura(..., destino)` (la usa
   "Imprimir ticket en sucursal").
 - **Consulta nueva** (`graphql/impresion/ticket-escpos.graphqls`, `TicketEscposGraphQL`):

@@ -18,6 +18,9 @@ public class PrecioPorSucursalService extends CrudService<PrecioPorSucursal, Pre
     private final PrecioPorSucursalRepository repository;
     @Autowired
     private final com.franco.dev.service.configuraciones.ModificacionService modificacionService;
+    /** Reservas para clientes: un precio reservado no puede ser el principal (SPEC-PRECIO-RESERVADO-CLIENTE). */
+    @Autowired
+    private final com.franco.dev.repository.productos.PrecioClienteRepository precioClienteRepository;
 
     @Override
     public PrecioPorSucursalRepository getRepository() {
@@ -34,6 +37,11 @@ public class PrecioPorSucursalService extends CrudService<PrecioPorSucursal, Pre
 
     @Override
     public PrecioPorSucursal save(PrecioPorSucursal entity) {
+        // El POS toma el principal solo: si fuera reservado se le cobraria a todos y trabaria cada cobro.
+        if (Boolean.TRUE.equals(entity.getPrincipal()) && entity.getId() != null
+                && precioClienteRepository.existsByPrecioPorSucursalIdAndActivoTrue(entity.getId())) {
+            throw new graphql.GraphQLException("Este precio está reservado para clientes: no puede ser el principal.");
+        }
         if (entity.getId() == null)
             entity.setCreadoEn(LocalDateTime.now());
 

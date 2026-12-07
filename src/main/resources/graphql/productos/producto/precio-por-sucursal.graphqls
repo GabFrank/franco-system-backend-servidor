@@ -10,6 +10,10 @@ type PrecioPorSucursal {
     activo: Boolean
     "Moneda del precio. null = la moneda de la empresa (principal)."
     moneda: Moneda
+    "Reservado para ciertos clientes: la filial solo lo cobra por convenio o con factura a uno de ellos."
+    reservado: Boolean
+    "Clientes habilitados para el precio reservado (vacio si es para todos)."
+    clientesReservadosIds: [ID]
 }
 
 input PrecioPorSucursalInput {

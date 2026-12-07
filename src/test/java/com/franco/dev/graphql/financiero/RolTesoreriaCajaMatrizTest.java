@@ -26,6 +26,8 @@ class RolTesoreriaCajaMatrizTest {
 
     /** Los únicos resolvers que aceptan el rol acotado. Agregar uno acá es una decisión, no un descuido. */
     private static final Set<String> HABILITADOS = new TreeSet<>(Arrays.asList(
+            // Solo los órdenes de la caja (central #603), con requireLecturaCaja: delimitado por caja.
+            "CajaVirtualConfiguracionGraphQL.cajaVirtualOrdenes",
             "CajaVirtualGraphQL.cajaVirtual",
             "CajaVirtualGraphQL.cajaVirtuales",
             "CajaVirtualGraphQL.cajaVirtualesFilter",
@@ -50,6 +52,9 @@ class RolTesoreriaCajaMatrizTest {
             "RetiroGraphQL.retirosFlotantes",
             // El aviso de procesados del mismo diálogo: el servicio recorta igual que los flotantes.
             "RetiroGraphQL.retirosIngresadosDeCaja",
+            // Las cajas sin retiros del mismo diálogo: solo lectura, mismo recorte por sucursal. Cargarlas
+            // (ingresarCajaSinRetiro) es solo de GESTIONAR, decisión de Franco (2026-12-01).
+            "CajaSinRetiroGraphQL.cajasSinRetiro",
             "RetiroVerificacionGraphQL.verificarRetiro",
             // Vueltos: la lista exige lectura de la caja y el registro escritura sobre la caja del egreso.
             "VueltoEgresoGraphQL.egresosParaVuelto",
@@ -63,7 +68,9 @@ class RolTesoreriaCajaMatrizTest {
             "PagoProveedorGraphQL.detalleDePago",
             "PagoProveedorGraphQL.crearGastoParaPago",
             "PagoProveedorGraphQL.pagarSolicitudesMixto",
-            "PagoProveedorGraphQL.anularPagoCpp"));
+            "PagoProveedorGraphQL.anularPagoCpp",
+            // Antecede a anularPagoCpp con su mismo rol; al acotado le devuelve vacío (no anula pagos con cheque).
+            "ChequeAnulacionGraphQL.chequesAAnular"));
 
     private static final Pattern FIRMA = Pattern.compile("^    public [^=;]*?\\b(\\w+)\\(");
     private static final Pattern ACEPTA_ACOTADO = Pattern.compile(

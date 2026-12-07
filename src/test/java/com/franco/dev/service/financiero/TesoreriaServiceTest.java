@@ -768,4 +768,57 @@ class TesoreriaServiceTest {
 
         verify(eventos).publishEvent((Object) TesoreriaCambio.deCaja(1L));
     }
+
+    private MovimientoCajaVirtual ingresoSinRetiro(Long id, double cantidad) {
+        MovimientoCajaVirtual m = mov(CajaVirtualTipoMovimiento.INGRESO, cantidad);
+        m.setId(id);
+        m.setActivo(true);
+        m.setOrigenTipo(OrigenMovimientoTipo.CAJA_SIN_RETIRO);
+        m.setOrigenId(7L);
+        m.setOrigenSucursalId(24L);
+        when(movimientoRepository.lockById(id)).thenReturn(Optional.of(m));
+        return m;
+    }
+
+    @Test
+    void anular_una_moneda_de_una_caja_sin_retiro_anula_el_ingreso_entero_en_orden_de_id() {
+        MovimientoCajaVirtual gsMov = ingresoSinRetiro(98L, 300);
+        MovimientoCajaVirtual otro = ingresoSinRetiro(99L, 200);
+        when(movimientoRepository.findVinculoById(99L)).thenReturn(Optional.of(new MovimientoCajaVirtualVinculo(
+                99L, CajaVirtualTipoMovimiento.INGRESO, OrigenMovimientoTipo.CAJA_SIN_RETIRO, 1L, null, null, 10L, 200.0, 7L, null)));
+        when(movimientoRepository.findIdsActivosDelMismoOrigen(99L)).thenReturn(java.util.Arrays.asList(98L, 99L));
+
+        MovimientoCajaVirtual contra = service.anular(99L, "carga mal", null);
+
+        InOrder orden = inOrder(seguridad, movimientoRepository);
+        orden.verify(seguridad).requireGestionar();
+        orden.verify(movimientoRepository).lockById(98L);
+        orden.verify(movimientoRepository).lockById(99L);
+        assertEquals(Boolean.FALSE, gsMov.getActivo());
+        assertEquals(Boolean.FALSE, otro.getActivo());
+        assertEquals(99L, contra.getReferenciaId());
+        assertEquals(0, saldo.getSaldo().compareTo(new BigDecimal("500"))); // 1000 - 300 - 200
+    }
+
+    @Test
+    void anular_una_caja_sin_retiro_exige_gestionar_aunque_el_rol_acotado_opere_la_caja() {
+        when(movimientoRepository.findVinculoById(99L)).thenReturn(Optional.of(new MovimientoCajaVirtualVinculo(
+                99L, CajaVirtualTipoMovimiento.INGRESO, OrigenMovimientoTipo.CAJA_SIN_RETIRO, 1L, null, null, 10L, 200.0, 7L, null)));
+        doThrow(new GraphQLException("No autorizado")).when(seguridad).requireGestionar();
+
+        assertThrows(GraphQLException.class, () -> service.anular(99L, "x", null));
+        verify(movimientoRepository, never()).lockById(any());
+        verify(movimientoRepository, never()).save(any());
+    }
+
+    @Test
+    void anular_una_moneda_ya_anulada_de_una_caja_sin_retiro_lo_dice() {
+        when(movimientoRepository.findVinculoById(99L)).thenReturn(Optional.of(new MovimientoCajaVirtualVinculo(
+                99L, CajaVirtualTipoMovimiento.INGRESO, OrigenMovimientoTipo.CAJA_SIN_RETIRO, 1L, null, null, 10L, 200.0, 7L, null)));
+        when(movimientoRepository.findIdsActivosDelMismoOrigen(99L)).thenReturn(java.util.Collections.singletonList(98L));
+
+        GraphQLException e = assertThrows(GraphQLException.class, () -> service.anular(99L, "x", null));
+        assertTrue(e.getMessage().contains("ya está anulado"), e.getMessage());
+        verify(movimientoRepository, never()).save(any());
+    }
 }

@@ -1,28 +1,53 @@
 type Combo {
     id: ID!
-    producto: Producto
-    valorTotal: Float
+    codigo: String
+    descripcion: String
+    activo: Boolean
+    todasSucursales: Boolean
     usuario: Usuario
-    comboItens:[ComboItem]
+    creadoEn: Date
+    comboItens: [ComboItem]
+    sucursales: [Sucursal]
+}
+
+type ComboItem {
+    id: ID!
+    presentacion: Presentacion
+    cantidad: Float
+}
+
+type ComboPage {
+    getTotalPages: Int
+    getTotalElements: Int
+    getNumberOfElements: Int
+    isFirst: Boolean
+    isLast: Boolean
+    hasNext: Boolean
+    hasPrevious: Boolean
+    getContent: [Combo]
+}
+
+input ComboItemInput {
+    presentacionId: Int!
+    cantidad: Float!
 }
 
 input ComboInput {
     id: ID
-    productoId: Int
-    valorTotal: Float
-    usuarioId: Int
+    codigo: String!
+    descripcion: String!
+    activo: Boolean
+    todasSucursales: Boolean
+    items: [ComboItemInput]!
+    sucursalIds: [Int]
 }
 
 extend type Query {
-    combo(id:ID!):Combo
-    combos(page:Int = 0, size:Int = 10):[Combo]!
-    countCombo: Int
-    comboPorProductoId(id:Int):Combo
+    combo(id: ID!): Combo
+    combos(texto: String, activo: Boolean, page: Int = 0, size: Int = 15): ComboPage
 }
 
 extend type Mutation {
-    saveCombo(combo:ComboInput!):Combo!
-    deleteCombo(id:ID!):Boolean!
+    saveCombo(input: ComboInput!): Combo!
+    deleteCombo(id: ID!): Boolean!
 }
-
-

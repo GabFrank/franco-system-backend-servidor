@@ -311,3 +311,15 @@ Dos auditores corrieron sin verse entre sí: eje A (contrato y propagación) y e
 | H3: el reemplazo de ítems choca con el `unique` | Guardado por diferencia + test |
 | H5: combo cargado a medias (lote asíncrono, cobro durante la carga, ítem sin precio, delivery) | Todo o nada, bandera `cargandoCombo`, `alTerminar` en serie, sin delivery en fase 1 |
 | N1 `lock_timeout`, N2 corte de emergencia, espejo sin `UNIQUE` | En «Modelo de datos» |
+
+## Desvíos de la implementación
+
+- **F1 (filial, `780810a6`)**: el plan pedía `ComboLectorTest`. El filtro (activo, sucursal,
+  mayúsculas) vive en la consulta SQL, que un test con mocks no ejerce. Quedó así:
+  - `ComboServiceTest` cubre la normalización del código y la sucursal propia;
+  - el filtro se probó en runtime contra `general@5551`, con 4 combos de prueba: todas,
+    solo 24, solo 1 e inactivo, y un código en minúsculas. Los datos se borraron.
+- **C3 (central)**: no hay `ComboGraphQLSeguridadTest` aparte. Lo cubren dos cosas:
+  - `ProductosControlRolMatrizTest` exige `EDITAR PRODUCTOS` o ADMIN en `saveCombo` y
+    `deleteCombo`, rechaza sin rol y con roles ajenos;
+  - en runtime, `PRUEBANR` (sin ese rol) no pudo guardar ni borrar.

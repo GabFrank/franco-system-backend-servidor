@@ -38,4 +38,7 @@ public class Combo implements Identifiable<Long> {
 
     @Column(name = "creado_en")
     private LocalDateTime creadoEn;
+
+    /** Precio del combo en guaranies; null = la suma de sus productos. El PDV reparte la rebaja por linea. */
+    private Double precio;
 }

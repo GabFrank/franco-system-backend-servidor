@@ -50,9 +50,15 @@ CREATE TABLE IF NOT EXISTS productos.combo (
     todas_sucursales BOOLEAN   NOT NULL DEFAULT TRUE,
     usuario_id       BIGINT,
     creado_en        TIMESTAMP DEFAULT NOW(),
+    -- Precio del combo en guaranies; NULL = la suma de sus productos. El PDV reparte la rebaja.
+    precio           NUMERIC,
+    CONSTRAINT ck_combo_precio CHECK (precio IS NULL OR precio > 0),
     CONSTRAINT fk_combo_usuario FOREIGN KEY (usuario_id)
         REFERENCES personas.usuario (id) ON DELETE SET NULL
 );
+
+-- La tabla pudo crearse antes sin el precio (base de prueba): se agrega si falta.
+ALTER TABLE productos.combo ADD COLUMN IF NOT EXISTS precio NUMERIC;
 
 CREATE TABLE IF NOT EXISTS productos.combo_item (
     id              BIGSERIAL PRIMARY KEY,

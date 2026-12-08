@@ -4,6 +4,8 @@ type Combo {
     descripcion: String
     activo: Boolean
     todasSucursales: Boolean
+    # Precio del combo en guaranies; null = la suma de sus productos (el PDV reparte la rebaja).
+    precio: Float
     usuario: Usuario
     creadoEn: Date
     comboItens: [ComboItem]
@@ -38,6 +40,8 @@ input ComboInput {
     descripcion: String!
     activo: Boolean
     todasSucursales: Boolean
+    # Guaranies, entero y mayor a 0; null = la suma de sus productos.
+    precio: Float
     items: [ComboItemInput]!
     sucursalIds: [Int]
 }
@@ -45,6 +49,18 @@ input ComboInput {
 extend type Query {
     combo(id: ID!): Combo
     combos(texto: String, activo: Boolean, page: Int = 0, size: Int = 15): ComboPage
+    # Combos vendidos por sucursal entre inicio y fin (yyyy-MM-dd, incluidas; hasta un año). EDITAR PRODUCTOS.
+    comboVentas(id: ID!, inicio: String!, fin: String!): [ComboVentasSucursal]
+}
+
+# combos: cuantos combos se vendieron (combo_cantidad, no la receta actual). total: suma de cantidad x precio
+# de sus lineas, sin descuentos de la venta.
+type ComboVentasSucursal {
+    sucursalId: Int
+    sucursal: String
+    combos: Int
+    tickets: Int
+    total: Float
 }
 
 extend type Mutation {

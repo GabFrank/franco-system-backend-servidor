@@ -50,6 +50,7 @@ public class ComboTicketService {
         d.local = local;
         d.codigo = combo.getCodigo();
         d.descripcion = combo.getDescripcion();
+        d.precio = combo.getPrecio();
         d.fecha = LocalDateTime.now().format(FECHA);
         for (ComboItem ci : comboService.items(comboId)) {
             Presentacion p = ci.getPresentacion();

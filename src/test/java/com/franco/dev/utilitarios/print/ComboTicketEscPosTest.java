@@ -47,7 +47,36 @@ class ComboTicketEscPosTest {
         assertTrue(t.contains("45.500"));
         assertTrue(t.contains(String.format("%.2f", 45500d / 1100d)));
         assertTrue(t.contains(String.format("%.2f", 45500d / 6240d)));
-        assertTrue(t.contains("Precios al 07-12-2026"));
+        assertTrue(t.contains("Fecha: 07-12-2026 16:55"));
+        assertFalse(t.contains("Precios al"), "sin aviso al pie: solo el separador antes del codigo de barras");
+    }
+
+    @Test
+    void conPrecioPropioMuestraSumaAhorroYPrecioEnTresMonedas() throws Exception {
+        ComboTicketEscPos.Datos d = canasta();
+        d.precio = 40000d;
+        String t = texto(d);
+        assertTrue(t.contains("Suma de productos:"));
+        assertTrue(t.contains("45.500"));
+        assertTrue(t.matches("(?s).*Ahorro: +5\\.500.*"), "ahorro");
+        assertTrue(t.contains("Precio combo Gs:"));
+        assertTrue(t.contains("40.000"));
+        assertTrue(t.contains(String.format("%.2f", 40000d / 1100d)));
+    }
+
+    @Test
+    void precioPropioMayorOIgualALaSumaCobraLaSuma() throws Exception {
+        // Mayor y exactamente igual a la suma (45.500): sin fila de ahorro, se muestra solo la suma.
+        for (double precio : new double[]{50000d, 45500d}) {
+            ComboTicketEscPos.Datos d = canasta();
+            d.precio = precio;
+            String t = texto(d);
+            assertFalse(t.contains("Precio combo"), "precio " + precio);
+            assertFalse(t.contains("Ahorro"), "precio " + precio);
+            assertFalse(t.contains("Suma de productos"), "precio " + precio);
+            assertTrue(t.contains("Total Gs:"), "precio " + precio);
+            assertTrue(t.contains(String.format("%.2f", 45500d / 1100d)), "precio " + precio);
+        }
     }
 
     @Test

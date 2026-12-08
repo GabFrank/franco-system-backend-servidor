@@ -84,8 +84,8 @@ class ComboServiceTest {
 
     @Test
     void altaNormalizaYGuardaItems() {
-        Combo c = service.guardar(input(" canasta-1 ", item(1, 2), item(3, 1)), null);
-        assertEquals("CANASTA-1", c.getCodigo());
+        Combo c = service.guardar(input(" 00123 ", item(1, 2), item(3, 1)), null);
+        assertEquals("00123", c.getCodigo());
         assertEquals("CANASTA NAVIDEÑA", c.getDescripcion());
         assertTrue(c.getActivo());
         assertTrue(c.getTodasSucursales());
@@ -96,7 +96,59 @@ class ComboServiceTest {
     @Test
     void codigoVacioOConEspacios() {
         rechaza(input("  ", item(1, 1)), "necesita un código");
-        rechaza(input("CANASTA 1", item(1, 1)), "sin espacios");
+        rechaza(input("001 23", item(1, 1)), "sin espacios");
+    }
+
+    @Test
+    void borrarRechazaUnComboVendido() {
+        when(repository.existsById(5L)).thenReturn(true);
+        when(repository.tieneVentas(5L)).thenReturn(true);
+        GraphQLException e = assertThrows(GraphQLException.class, () -> service.borrar(5L));
+        assertTrue(e.getMessage().contains("desactivalo"), e.getMessage());
+        verify(repository, never()).deleteById(any());
+
+        when(repository.existsById(6L)).thenReturn(true);
+        assertTrue(service.borrar(6L));
+        verify(repository).deleteById(6L);
+    }
+
+    @Test
+    void ventasValidaFechasYPasaElFinExclusivo() {
+        when(repository.existsById(8L)).thenReturn(true);
+        service.ventas(8L, "2026-12-01", "2026-12-31");
+        verify(repository).ventasPorSucursal(8L, java.time.LocalDateTime.of(2026, 12, 1, 0, 0),
+                java.time.LocalDateTime.of(2027, 1, 1, 0, 0));
+
+        assertTrue(assertThrows(GraphQLException.class, () -> service.ventas(8L, "01/12/2026", "2026-12-31"))
+                .getMessage().contains("año-mes-día"));
+        assertTrue(assertThrows(GraphQLException.class, () -> service.ventas(8L, "2026-12-31", "2026-12-01"))
+                .getMessage().contains("anterior"));
+        assertTrue(assertThrows(GraphQLException.class, () -> service.ventas(8L, "2025-12-01", "2026-12-31"))
+                .getMessage().contains("hasta un año"));
+        service.ventas(8L, "2024-01-01", "2024-12-31"); // 366 dias (bisiesto): entra
+        assertTrue(assertThrows(GraphQLException.class, () -> service.ventas(9L, "2026-12-01", "2026-12-31"))
+                .getMessage().contains("no existe"));
+    }
+
+    @Test
+    void precioDelCombo() {
+        ComboInput conDecimales = input("00001", item(1, 1));
+        conDecimales.setPrecio(40000.5);
+        rechaza(conDecimales, "sin decimales");
+        ComboInput enCero = input("00001", item(1, 1));
+        enCero.setPrecio(0d);
+        rechaza(enCero, "mayor a 0");
+        ComboInput ok = input("00001", item(1, 1));
+        ok.setPrecio(40000d);
+        assertEquals(40000d, service.guardar(ok, null).getPrecio());
+        assertNull(service.guardar(input("00001", item(1, 1)), null).getPrecio(), "sin precio = la suma");
+    }
+
+    @Test
+    void codigoSoloNumeros() {
+        // El lector convertia el guion en apostrofo con el teclado en espanol (prueba del 08/12).
+        rechaza(input("ZZ-1", item(1, 1)), "solo puede tener números");
+        rechaza(input("CANASTA1", item(1, 1)), "solo puede tener números");
     }
 
     @Test

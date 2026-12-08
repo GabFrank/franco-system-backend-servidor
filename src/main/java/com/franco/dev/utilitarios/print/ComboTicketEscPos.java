@@ -49,6 +49,8 @@ public final class ComboTicketEscPos {
         /** dd-MM-yyyy HH:mm de la impresion: los precios son de ese momento. */
         public String fecha;
         public List<Item> items = new ArrayList<>();
+        /** Precio propio del combo en Gs; null = la suma de los items. */
+        public Double precio;
         /** Cotizacion en Gs de cada moneda; null imprime «-» en su total. */
         public Double cambioRs;
         public Double cambioDs;
@@ -84,12 +86,21 @@ public final class ComboTicketEscPos {
             esc.writeLF(f.izqDer(izq, gs(subtotal)));
         }
         esc.writeLF(linea(COLUMNAS));
-        esc.writeLF(bold, f.izqDer("Total Gs:", gs(totalGs)));
-        esc.writeLF(f.izqDer("Total Rs:", TicketFormato.formatearTotalMoneda(enMoneda(totalGs, d.cambioRs), null)));
-        esc.writeLF(f.izqDer("Total Ds:", TicketFormato.formatearTotalMoneda(enMoneda(totalGs, d.cambioDs), null)));
-        esc.feed(1);
-        String aviso = "Precios al " + d.fecha.substring(0, 10) + ". En caja se cobra el precio del dia.";
-        for (String l : wrapAncho(aviso, COLUMNAS, COLUMNAS)) esc.writeLF(center, l);
+        // Con precio propio menor a la suma, se muestra la suma, el ahorro y el precio del combo; si no, la
+        // caja cobra la suma (el combo nunca sale mas caro que suelto) y el ticket muestra solo la suma.
+        boolean conPrecio = d.precio != null && d.precio > 0 && d.precio < totalGs;
+        double total = conPrecio ? d.precio : totalGs;
+        if (conPrecio) {
+            esc.writeLF(f.izqDer("Suma de productos:", gs(totalGs)));
+            esc.writeLF(f.izqDer("Ahorro:", gs(totalGs - d.precio)));
+            esc.writeLF(bold, f.izqDer("Precio combo Gs:", gs(total)));
+        } else {
+            esc.writeLF(bold, f.izqDer("Total Gs:", gs(total)));
+        }
+        esc.writeLF(f.izqDer("Total Rs:", TicketFormato.formatearTotalMoneda(enMoneda(total, d.cambioRs), null)));
+        esc.writeLF(f.izqDer("Total Ds:", TicketFormato.formatearTotalMoneda(enMoneda(total, d.cambioDs), null)));
+        // Separador entre los precios y el codigo de barras (la fecha de los precios ya va en el encabezado).
+        esc.writeLF(linea(COLUMNAS));
         esc.feed(1);
 
         BarCode barras = new BarCode()

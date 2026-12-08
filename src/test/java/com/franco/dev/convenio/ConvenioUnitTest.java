@@ -11,6 +11,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.mock.env.MockEnvironment;
 
+import com.franco.dev.service.financiero.TesoreriaSecurityService;
+import java.util.Arrays;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -79,6 +81,23 @@ class ConvenioUnitTest {
         ConvenioTokenAuthenticationProvider p = new ConvenioTokenAuthenticationProvider(config(false), tokens, mock(ConvenioAuditoria.class));
         assertThrows(BadCredentialsException.class, () -> p.authenticate(new ConvenioParAuthentication("frc_cv_xxxxxxxxxxxxxxxx", "1.1.1.1")));
         verifyNoInteractions(tokens);
+    }
+
+    @Test
+    void conLaRedApagadaLaAdministracionRespondeApagadaSinTocarNada() {
+        EmpresaParService empresas = mock(EmpresaParService.class);
+        ConvenioTokenService tokens = mock(ConvenioTokenService.class);
+        BandejaSalidaService bandeja = mock(BandejaSalidaService.class);
+        TesoreriaSecurityService seguridad = mock(TesoreriaSecurityService.class);
+        ConvenioGraphQL g = new ConvenioGraphQL(config(false), empresas, tokens, bandeja,
+                mock(ConvenioRecepcionService.class), seguridad, "Empresa", "80000001-1");
+        for (org.junit.jupiter.api.function.Executable op : Arrays.<org.junit.jupiter.api.function.Executable>asList(
+                g::convenioEmpresasPar, () -> g.convenioEmitirToken(1L), () -> g.convenioRevocarToken(1L),
+                () -> g.convenioBandeja("ERROR", 10), () -> g.convenioReintentar(1L))) {
+            graphql.GraphQLException e = assertThrows(graphql.GraphQLException.class, op);
+            assertTrue(e.getMessage().contains("apagada"), e.getMessage());
+        }
+        verifyNoInteractions(empresas, tokens, bandeja, seguridad);
     }
 
     @Test

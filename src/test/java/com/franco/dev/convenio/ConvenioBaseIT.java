@@ -124,6 +124,43 @@ class ConvenioBaseIT {
     }
 
     @Test
+    void laClaveRevocadaSeRechazaEnGraphql() throws Exception {
+        JsonNode antes = json(graphql("/graphql", clave, "{ convenioPing { empresaParId } }"));
+        assertEquals(empresaId.longValue(), antes.at("/data/convenioPing/empresaParId").asLong(), antes.toString());
+
+        Long tokenId = jdbc.queryForObject("select id from convenio.token_tecnico where empresa_par_id = ?", Long.class, empresaId);
+        assertTrue(tokens.revocar(tokenId));
+        assertNull(tokens.validar(clave));
+        HttpClientErrorException revocada = assertThrows(HttpClientErrorException.class,
+                () -> graphql("/graphql", clave, "{ convenioPing { empresaParId } }"));
+        assertEquals(401, revocada.getRawStatusCode());
+
+        // Una clave nueva de la misma empresa sigue andando: la revocación es por clave, no por empresa.
+        String nueva = tokens.emitir(empresaId, "it-rotada");
+        JsonNode rotada = json(graphql("/graphql", nueva, "{ convenioPing { empresaParId } }"));
+        assertEquals(empresaId.longValue(), rotada.at("/data/convenioPing/empresaParId").asLong(), rotada.toString());
+        Integer fallidas = jdbc.queryForObject("select count(*) from convenio.auditoria_llamada"
+                + " where operacion = 'autenticacion' and not ok", Integer.class);
+        assertTrue(fallidas >= 1);
+    }
+
+    @Test
+    void conLaEmpresaParInactivaSeRechaza() throws Exception {
+        JsonNode antes = json(graphql("/graphql", clave, "{ convenioPing { empresaParId } }"));
+        assertEquals(empresaId.longValue(), antes.at("/data/convenioPing/empresaParId").asLong(), antes.toString());
+
+        jdbc.update("update convenio.empresa_par set activo = false where id = ?", empresaId);
+        assertNull(tokens.validar(clave));
+        HttpClientErrorException inactiva = assertThrows(HttpClientErrorException.class,
+                () -> graphql("/graphql", clave, "{ convenioPing { empresaParId } }"));
+        assertEquals(401, inactiva.getRawStatusCode());
+
+        jdbc.update("update convenio.empresa_par set activo = true where id = ?", empresaId);
+        JsonNode reactivada = json(graphql("/graphql", clave, "{ convenioPing { empresaParId } }"));
+        assertEquals(empresaId.longValue(), reactivada.at("/data/convenioPing/empresaParId").asLong(), reactivada.toString());
+    }
+
+    @Test
     void sinTransaccionNoSeEncola() {
         assertThrows(IllegalTransactionStateException.class, () -> bandeja.encolar(empresaId, "PING", Collections.emptyMap()));
     }

@@ -61,6 +61,9 @@ class ComboTicketEscPosTest {
         assertTrue(t.matches("(?s).*Ahorro: +5\\.500.*"), "ahorro");
         assertTrue(t.contains("Precio combo Gs:"));
         assertTrue(t.contains("40.000"));
+        int ahorro = t.indexOf("Ahorro:");
+        int separador = t.indexOf("----------", ahorro);
+        assertTrue(separador > ahorro && separador < t.indexOf("Precio combo Gs:"), "separador entre ahorro y precio");
         assertTrue(t.contains(String.format("%.2f", 40000d / 1100d)));
     }
 

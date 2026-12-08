@@ -2,19 +2,14 @@ package com.franco.dev.domain.productos;
 
 import com.franco.dev.config.Identifiable;
 import com.franco.dev.domain.personas.Usuario;
-import com.franco.dev.domain.productos.enums.TipoConservacion;
-import com.franco.dev.utilitarios.PostgreSQLEnumType;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import org.hibernate.annotations.GenericGenerator;
-import org.hibernate.annotations.Type;
-import org.hibernate.annotations.TypeDef;
 
 import javax.persistence.*;
-import java.io.Serializable;
 import java.time.LocalDateTime;
 
+/** Combo por codigo para el PDV: lista de presentaciones que el cajero carga de una vez. MAIN_TO_ALL. */
 @Data
 @AllArgsConstructor
 @NoArgsConstructor
@@ -25,29 +20,25 @@ public class Combo implements Identifiable<Long> {
     private static final long serialVersionUID = 1L;
 
     @Id
-    @GenericGenerator(
-            name = "assigned-identity",
-            strategy = "com.franco.dev.config.AssignedIdentityGenerator"
-    )
-    @GeneratedValue(
-            generator = "assigned-identity",
-            strategy = GenerationType.IDENTITY
-    )
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "producto_id", nullable = true)
-    private Producto producto;
+    private String codigo;
 
-    private Double valorTotal;
+    private String descripcion;
+
+    private Boolean activo = true;
+
+    @Column(name = "todas_sucursales")
+    private Boolean todasSucursales = true;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "usuario_id")
+    private Usuario usuario;
 
     @Column(name = "creado_en")
     private LocalDateTime creadoEn;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "usuario_id", nullable = true)
-    private Usuario usuario;
+    /** Precio del combo en guaranies; null = la suma de sus productos. El PDV reparte la rebaja por linea. */
+    private Double precio;
 }
-
-
-

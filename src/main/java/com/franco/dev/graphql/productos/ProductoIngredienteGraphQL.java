@@ -1,10 +1,8 @@
 package com.franco.dev.graphql.productos;
 
 import com.franco.dev.service.productos.PrecioSecurityService;
-import com.franco.dev.domain.productos.ComboItem;
 import com.franco.dev.domain.productos.Ingrediente;
 import com.franco.dev.domain.productos.ProductoIngrediente;
-import com.franco.dev.graphql.productos.input.ComboItemInput;
 import com.franco.dev.graphql.productos.input.ProductoIngredienteInput;
 import com.franco.dev.service.personas.UsuarioService;
 import com.franco.dev.service.productos.*;

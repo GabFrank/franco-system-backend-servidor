@@ -12,6 +12,7 @@ import com.franco.dev.service.financiero.FacturaLegalService;
 import com.franco.dev.graphql.financiero.PdvCajaGraphQL;
 import com.franco.dev.service.financiero.PdvCajaService;
 import com.franco.dev.service.financiero.TesoreriaSecurityService;
+import com.franco.dev.service.impresion.ComboTicketService;
 import com.franco.dev.service.impresion.ImpresionService;
 import graphql.GraphQLException;
 import graphql.kickstart.tools.GraphQLQueryResolver;
@@ -31,6 +32,7 @@ import java.util.List;
  *   <li>FACTURA: "Reimprimir" de la lista de facturas (reimprimirFacturaLegal).</li>
  *   <li>BALANCE: "Imprimir Cierre" de la caja (imprimirBalance).</li>
  *   <li>VENTA: "Reimprimir" de la lista de ventas de la caja (reimprimirVenta).</li>
+ *   <li>COMBO: el ticket del combo para la canasta (lista de combos); solo este no lo imprime el central.</li>
  * </ul>
  * Nunca busca impresora (printerName va null). Devuelve null si el renderer no escribio nada y lanza
  * si lo pedido no existe. Las impresiones por servidor no pasan por aca y no cambian.
@@ -48,6 +50,7 @@ public class TicketEscposGraphQL implements GraphQLQueryResolver {
     // VentaGraphQL llega como proxy (aspecto de seguridad): sus campos no se leen desde acá.
     @Autowired private VentaGraphQL ventaGraphQL;
     @Autowired private VentaItemGraphQL ventaItemGraphQL;
+    @Autowired private ComboTicketService comboTicketService;
 
     public String ticketEscpos(TicketEscposTipo tipo, Long id, Long sucId, String local) throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -84,6 +87,10 @@ public class TicketEscposGraphQL implements GraphQLQueryResolver {
                 }
                 break;
             }
+            case COMBO:
+                // Solo precios de venta, como la lista de combos: alcanza con la sesion (aspecto).
+                comboTicketService.escribir(id, local, out);
+                break;
         }
         return out.size() > 0 ? Base64.getEncoder().encodeToString(out.toByteArray()) : null;
     }

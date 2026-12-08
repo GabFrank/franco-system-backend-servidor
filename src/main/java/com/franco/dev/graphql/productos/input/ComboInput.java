@@ -1,17 +1,18 @@
 package com.franco.dev.graphql.productos.input;
 
-import com.franco.dev.domain.personas.Usuario;
-import com.franco.dev.domain.productos.Producto;
-import com.franco.dev.domain.productos.enums.TipoConservacion;
 import lombok.Data;
 
-import javax.persistence.*;
-import java.time.LocalDateTime;
+import java.util.List;
 
 @Data
 public class ComboInput {
     private Long id;
-    private Long productoId;
-    private Double valorTotal;
-    private Long usuarioId;
+    private String codigo;
+    private String descripcion;
+    private Boolean activo;
+    private Boolean todasSucursales;
+    /** Guaranies, entero y mayor a 0; null = la suma de sus productos. */
+    private Double precio;
+    private List<ComboItemInput> items;
+    private List<Long> sucursalIds;
 }

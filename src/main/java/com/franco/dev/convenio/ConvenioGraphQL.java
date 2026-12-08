@@ -305,4 +305,15 @@ public class ConvenioGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
         config.exigirHabilitada();
         return movimientos.listar(deudaUuid);
     }
+
+    /** Con la red apagada: no pasa por exigirAdmin (que exige la red encendida). */
+    public Map<String, Object> convenioDesvincularDeuda(String uuid, String motivo) {
+        if (!seguridad.hasAnyRole(ROL_ADMIN)) throw new GraphQLException("No autorizado: hace falta el rol ADMIN o CONVENIO ADMIN.");
+        try {
+            Long deudaId = ((Number) deudas.buscar(uuid).get("id")).longValue();
+            return deudas.desvincular(uuid, motivo, config.habilitada(), movimientos.tieneMovimientosAbiertos(deudaId), usuarioId());
+        } catch (IllegalArgumentException | IllegalStateException | org.springframework.dao.EmptyResultDataAccessException e) {
+            throw new GraphQLException(e.getMessage());
+        }
+    }
 }

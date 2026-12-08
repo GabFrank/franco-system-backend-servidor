@@ -128,4 +128,5 @@ extend type Mutation {
     convenioPedirAnulacionMovimiento(uuid: String!, motivo: String): ConvenioMovimiento
     convenioConciliarMovimiento(uuid: String!, plata: ConvenioPlataInput!, motivoDiferencia: String): ConvenioMovimiento
     convenioRechazarMovimiento(uuid: String!, motivo: String!): ConvenioMovimiento
+    convenioDesvincularDeuda(uuid: String!, motivo: String!): ConvenioDeuda
 }

@@ -199,6 +199,33 @@ public class DeudaEmpresaService {
         log.warn("CONVENIO_DEUDA deuda {} revertida por descuadre", d.get("uuid"));
     }
 
+    /**
+     * Pasa la deuda al flujo manual de hoy (#746 F2b). Solo con la red apagada y sin movimientos de plata sin
+     * resolver con la otra empresa: si no, una empresa pagaría a mano mientras la otra sigue esperando el aviso.
+     * Lo hacen las dos administraciones, cada una en su sistema (runbook en docs/convenios). La SolicitudPago pasa a
+     * COMPRA para pagarse por las pantallas comunes; la cuenta del cliente-empresa queda como está.
+     */
+    @Transactional
+    public Map<String, Object> desvincular(String uuid, String motivo, boolean redHabilitada, boolean movimientosAbiertos,
+                                           Long usuarioId) {
+        if (redHabilitada)
+            throw new IllegalArgumentException("Primero hay que apagar la red de convenios: con la red encendida se gestiona desde la red");
+        if (motivo == null || motivo.trim().isEmpty()) throw new IllegalArgumentException("Indicá el motivo");
+        Map<String, Object> d = bloquear(uuid);
+        if (d.get("manual_desde") != null) return buscar(uuid);
+        if (movimientosAbiertos)
+            throw new IllegalArgumentException("La deuda tiene movimientos de plata sin resolver con la otra empresa:"
+                    + " conciliarlos, rechazarlos o anularlos antes de pasarla a manual");
+        if (d.get("solicitud_pago_id") != null) {
+            jdbc.update("update operaciones.solicitud_pago set tipo = 'COMPRA', observaciones = coalesce(observaciones, '') || ?"
+                    + " where id = ?", " · Pasada a manual: " + motivo.trim(), d.get("solicitud_pago_id"));
+        }
+        jdbc.update("update convenio.deuda_empresa set manual_desde = now(), actualizado_en = now() where id = ?", d.get("id"));
+        evento(largo(d.get("id")), String.valueOf(d.get("estado")), String.valueOf(d.get("estado")), "LOCAL",
+                "pasada a manual: " + motivo.trim(), null, usuarioId);
+        return buscar(uuid);
+    }
+
     /** Reintenta aplicar una deuda CONFIRMADO que quedó con error (p. ej. faltaba el cliente o proveedor). */
     @Transactional
     public Map<String, Object> aplicar(String uuid, Long usuarioId) {

@@ -395,13 +395,27 @@ public class DeudaEmpresaService {
         if (iso == null) return null;
         Moneda m = monedas.findFirstByCodigoIsoIgnoreCase(iso);
         if (m != null) return m;
-        String den = DENOMINACION_POR_ISO.get(iso.toUpperCase());
+        return porDenominacion(monedas.findAll(), iso);
+    }
+
+    /**
+     * Búsqueda alternativa por denominación, solo entre las monedas sin codigo_iso. No adivina: si hay más de una
+     * con la misma denominación es un error permanente (hay que cargar codigo_iso), no se elige la primera.
+     */
+    static Moneda porDenominacion(Iterable<Moneda> todas, String iso) {
+        if (iso == null) return null;
+        String den = DENOMINACION_POR_ISO.get(iso.trim().toUpperCase());
         if (den == null) return null;
-        for (Moneda x : monedas.findAll()) {
-            if (x.getCodigoIso() == null && den.equalsIgnoreCase(x.getDenominacion() == null ? "" : x.getDenominacion().trim()))
-                return x;
+        List<Moneda> encontradas = new ArrayList<>();
+        for (Moneda x : todas) {
+            String d = x.getDenominacion() == null ? "" : x.getDenominacion().trim();
+            if ((x.getCodigoIso() == null || x.getCodigoIso().trim().isEmpty()) && den.equalsIgnoreCase(d))
+                encontradas.add(x);
         }
-        return null;
+        if (encontradas.size() > 1)
+            throw new ConvenioErrorPermanente("Hay " + encontradas.size() + " monedas «" + den + "» sin código ISO:"
+                    + " cargá codigo_iso " + iso.toUpperCase() + " en la que corresponde");
+        return encontradas.isEmpty() ? null : encontradas.get(0);
     }
 
     private Moneda monedaLocal(String iso) {

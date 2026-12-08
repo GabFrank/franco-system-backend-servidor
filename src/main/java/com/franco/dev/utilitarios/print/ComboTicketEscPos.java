@@ -99,8 +99,8 @@ public final class ComboTicketEscPos {
                 .setJustification(EscPosConst.Justification.Center);
         esc.write(barras, "{B" + d.codigo);
         esc.feed(1);
-        // El codigo grande abajo, por si el lector no lo toma y hay que tipearlo.
-        esc.writeLF(new Style(centerBold).setFontSize(Style.FontSize._2, Style.FontSize._2), d.codigo);
+        // El codigo abajo en negrita, por si el lector no lo toma y hay que tipearlo.
+        esc.writeLF(centerBold, d.codigo);
         esc.feed(4);
         esc.cut(EscPos.CutMode.FULL);
         esc.close();

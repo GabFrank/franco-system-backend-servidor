@@ -92,6 +92,14 @@ public class VentaItem implements Serializable {
     @JoinColumn(name = "precio_moneda_id", nullable = true)
     private Moneda precioMoneda;
 
+    /** Combo con el que el PDV cargo este item (V300.1); null = item suelto. Sin relacion: no hay FK. */
+    @Column(name = "combo_id")
+    private Long comboId;
+
+    /** Cuantos combos de comboId tiene la venta (V300.1); igual en cada linea del combo. */
+    @Column(name = "combo_cantidad")
+    private Integer comboCantidad;
+
     @Column(name = "precio_lista")
     private BigDecimal precioLista;
 

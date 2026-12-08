@@ -1,4 +1,32 @@
-# Red de convenios entre empresas (#746), F1.
+# Red de convenios entre empresas (#746), F1 y F2a.
+type ConvenioDeuda {
+    id: ID!
+    uuid: String
+    empresa_par_id: Int
+    rol_propio: String
+    tipo: String
+    moneda_iso: String
+    monto: String
+    fecha_documento: String
+    fecha_vencimiento: String
+    cuotas: Int
+    interes: String
+    concepto: String
+    estado: String
+    propuesto_por: String
+    error_aplicacion: String
+    movimiento_cliente_id: Int
+    solicitud_pago_id: Int
+    cotizacion_aplicada: String
+    creado_en: String
+    actualizado_en: String
+}
+
+type ConvenioSaldo {
+    moneda_iso: String
+    saldo: String
+}
+
 type ConvenioEmpresaPar {
     id: ID!
     nombre: String
@@ -46,6 +74,8 @@ extend type Query {
     convenioTokens(empresaParId: ID!): [ConvenioToken]
     convenioBandeja(estado: String, limite: Int): [ConvenioEnvio]
     convenioPing: ConvenioPing
+    convenioDeudas(empresaParId: ID, estado: String): [ConvenioDeuda]
+    convenioSaldoEmpresa(empresaParId: ID!): [ConvenioSaldo]
 }
 
 extend type Mutation {
@@ -55,4 +85,11 @@ extend type Mutation {
     convenioRevocarToken(tokenId: ID!): Boolean
     convenioReintentar(id: ID!): Boolean
     convenioRecibir(uuid: String!, tipo: String!, payload: String!): String
+    convenioProponerDeuda(empresaParId: ID!, rolPropio: String!, tipo: String!, monedaIso: String!, monto: String!,
+        fechaDocumento: String, fechaVencimiento: String, cuotas: Int, interes: String, concepto: String!,
+        forzar: Boolean): String
+    convenioConfirmarDeuda(uuid: String!): ConvenioDeuda
+    convenioRechazarDeuda(uuid: String!, motivo: String): ConvenioDeuda
+    convenioPedirAnulacionDeuda(uuid: String!, motivo: String): ConvenioDeuda
+    convenioAplicarDeuda(uuid: String!): ConvenioDeuda
 }

@@ -1,5 +1,7 @@
 package com.franco.dev.convenio;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,16 +20,39 @@ public class ConvenioRecepcionService {
     public static final String DUPLICADO = "DUPLICADO";
 
     private final JdbcTemplate jdbc;
+    private final DeudaEmpresaService deudas;
+    private final ObjectMapper objectMapper;
 
-    public ConvenioRecepcionService(JdbcTemplate jdbc) {
+    public ConvenioRecepcionService(JdbcTemplate jdbc, DeudaEmpresaService deudas, ObjectMapper objectMapper) {
         this.jdbc = jdbc;
+        this.deudas = deudas;
+        this.objectMapper = objectMapper;
     }
 
-    @Transactional
     public String recibir(Long empresaParId, UUID uuid, String tipo) {
-        if (!"PING".equals(tipo)) throw new IllegalArgumentException("Tipo de envío no soportado: " + tipo);
+        return recibir(empresaParId, uuid, tipo, null);
+    }
+
+    /**
+     * Registra el envío y aplica su efecto en la misma transacción. Si el efecto falla, no queda registrado y la
+     * empresa par reintenta; con {@link ConvenioErrorPermanente} la par deja de reintentar.
+     */
+    @Transactional
+    public String recibir(Long empresaParId, UUID uuid, String tipo, String payload) {
+        if (!"PING".equals(tipo) && !DeudaEmpresaService.TIPOS_MENSAJE.contains(tipo))
+            throw new ConvenioErrorPermanente("Tipo de envío no soportado: " + tipo);
         int n = jdbc.update("insert into convenio.recibido (uuid, empresa_par_id, tipo) values (?,?,?) on conflict (uuid) do nothing",
                 uuid, empresaParId, tipo);
-        return n == 1 ? OK : DUPLICADO;
+        if (n == 0) return DUPLICADO;
+        if (!"PING".equals(tipo)) {
+            JsonNode p;
+            try {
+                p = objectMapper.readTree(payload == null ? "{}" : payload);
+            } catch (java.io.IOException e) {
+                throw new ConvenioErrorPermanente("Payload inválido");
+            }
+            deudas.recibir(empresaParId, uuid, tipo, p);
+        }
+        return OK;
     }
 }

@@ -88,6 +88,14 @@ public class BandejaSalidaService {
         return agotado;
     }
 
+    /** La empresa par respondió que el envío no se arregla reintentando: pasa directo a ERROR (#746 F2a). */
+    @Transactional
+    public void marcarErrorPermanente(long id, int intentosPrevios, String error) {
+        jdbc.update("update convenio.bandeja_salida set estado = 'ERROR', intentos = ?, reclamado_hasta = null,"
+                        + " ultimo_error = ? where id = ? and estado = 'ENVIANDO'", intentosPrevios + 1,
+                error == null ? null : error.substring(0, Math.min(500, error.length())), id);
+    }
+
     @Transactional
     public boolean reintentar(long id) {
         return jdbc.update("update convenio.bandeja_salida set estado = 'PENDIENTE', intentos = 0, proximo_intento = now()"

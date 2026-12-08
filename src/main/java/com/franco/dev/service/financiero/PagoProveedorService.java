@@ -388,6 +388,11 @@ public class PagoProveedorService {
         // Con lock, el mismo que toma el pago: asignar mientras otro la está pagando no puede pisar su save.
         SolicitudPago sp = solicitudPagoService.getRepository().lockById(solicitudId)
                 .orElseThrow(() -> new GraphQLException("Solicitud de pago no encontrada: " + solicitudId));
+        try {
+            SolicitudPagoService.exigirNoConvenio(sp);
+        } catch (IllegalStateException ex) {
+            throw new GraphQLException(ex.getMessage());
+        }
         if (sp.getTipo() == com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.RRHH) {
             throw new GraphQLException("Una obligación de RRHH no se asigna a una caja: la paga tesorería.");
         }
@@ -638,6 +643,11 @@ public class PagoProveedorService {
         for (SolicitudConLineas p : pagos) {
             SolicitudPago sp = solicitudPagoService.getRepository().lockById(p.getSolicitudId()).orElse(null);
             if (sp == null) throw new GraphQLException("Solicitud de pago no encontrada: " + p.getSolicitudId());
+            try {
+                SolicitudPagoService.exigirNoConvenio(sp);
+            } catch (IllegalStateException ex) {
+                throw new GraphQLException(ex.getMessage());
+            }
             if (sp.getEstado() == SolicitudPagoEstado.CONCLUIDO || sp.getEstado() == SolicitudPagoEstado.CANCELADO) {
                 throw new GraphQLException("La solicitud #" + sp.getId() + " ya está " + sp.getEstado());
             }

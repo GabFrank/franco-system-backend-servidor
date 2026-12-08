@@ -60,7 +60,11 @@ public class ConvenioBandejaScheduler {
                 bandeja.marcarEnviado(id);
                 ok++;
             } catch (RuntimeException e) {
-                if (bandeja.marcarFallo(id, intentos, e.getMessage())) {
+                if (ConvenioErrorPermanente.es(e.getMessage())) {
+                    bandeja.marcarErrorPermanente(id, intentos, e.getMessage());
+                    log.error("CONVENIO_BANDEJA_ERROR envío {} a la empresa par {} rechazado sin reintento: {}",
+                            f.get("uuid"), empresaId, e.getMessage());
+                } else if (bandeja.marcarFallo(id, intentos, e.getMessage())) {
                     log.error("CONVENIO_BANDEJA_ERROR envío {} a la empresa par {} quedó en ERROR tras {} intentos: {}",
                             f.get("uuid"), empresaId, intentos + 1, e.getMessage());
                 } else {

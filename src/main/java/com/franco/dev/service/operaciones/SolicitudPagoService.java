@@ -466,6 +466,7 @@ public class SolicitudPagoService extends CrudService<SolicitudPago, SolicitudPa
     public SolicitudPago exigirEditable(Long solicitudId, Set<SolicitudPagoEstado> permitidos, String accion) {
         SolicitudPago solicitud = repository.lockById(solicitudId).orElseThrow(
             () -> new IllegalArgumentException("Solicitud de pago no encontrada: " + solicitudId));
+        exigirNoConvenio(solicitud);
         if (!permitidos.contains(solicitud.getEstado())) {
             throw new IllegalStateException("No se puede " + accion + ": la solicitud " + solicitud.getNumeroSolicitud()
                 + " está en " + solicitud.getEstado() + ".");
@@ -612,7 +613,21 @@ public class SolicitudPagoService extends CrudService<SolicitudPago, SolicitudPa
             "DEVUELTA A COMPRAS" + firma(usuario) + ": " + motivoLimpio);
     }
 
+    /**
+     * Las deudas con otra empresa de la red de convenios (PRESTAMO, CONVENIO) las crea y las gestiona solo el módulo
+     * de convenios: editarlas, cambiarles el estado, pagarlas o eliminarlas por las pantallas de pago dejaría a las dos
+     * empresas con montos distintos (#746 F2a).
+     */
+    public static void exigirNoConvenio(SolicitudPago solicitud) {
+        if (solicitud != null && (solicitud.getTipo() == TipoSolicitudPago.PRESTAMO
+                || solicitud.getTipo() == TipoSolicitudPago.CONVENIO)) {
+            throw new IllegalStateException("La solicitud " + solicitud.getNumeroSolicitud()
+                + " es una deuda con otra empresa de la red de convenios: se gestiona desde la red de convenios.");
+        }
+    }
+
     private SolicitudPago cambiarEstado(SolicitudPago solicitud, SolicitudPagoEstado nuevoEstado, String observacion) {
+        exigirNoConvenio(solicitud);
         Long solicitudId = solicitud.getId();
         if (solicitud.getEstado() == SolicitudPagoEstado.CANCELADO) {
             throw new IllegalStateException("Una solicitud cancelada no puede cambiar de estado");
@@ -793,6 +808,7 @@ public class SolicitudPagoService extends CrudService<SolicitudPago, SolicitudPa
             () -> new IllegalArgumentException("Solicitud de pago no encontrada: " + solicitudId)
         );
         
+        exigirNoConvenio(solicitud);
         // Only allow deletion if in PENDIENTE state
         if (solicitud.getEstado() != SolicitudPagoEstado.PENDIENTE) {
             throw new IllegalStateException("Solo se pueden eliminar solicitudes en estado PENDIENTE");

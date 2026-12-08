@@ -93,6 +93,7 @@ public final class ComboTicketEscPos {
         if (conPrecio) {
             esc.writeLF(f.izqDer("Suma de productos:", gs(totalGs)));
             esc.writeLF(f.izqDer("Ahorro:", gs(totalGs - d.precio)));
+            esc.writeLF(linea(COLUMNAS));
             esc.writeLF(bold, f.izqDer("Precio combo Gs:", gs(total)));
         } else {
             esc.writeLF(bold, f.izqDer("Total Gs:", gs(total)));

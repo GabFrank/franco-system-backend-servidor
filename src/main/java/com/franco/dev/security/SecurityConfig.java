@@ -23,9 +23,13 @@ public class SecurityConfig extends WebSecurityConfigurerAdapter {
     @Autowired
     private JwtAuthenticationEntryPoint entryPoint;
 
+    @Autowired
+    private com.franco.dev.convenio.ConvenioTokenAuthenticationProvider convenioTokenAuthenticationProvider;
+
     @Bean
     public AuthenticationManager authenticationManager() {
-        return new ProviderManager(Collections.singletonList(authenticationProvider));
+        // El de convenio solo atiende ConvenioParAuthentication (cabecera X-Convenio-Token, #746).
+        return new ProviderManager(java.util.Arrays.asList(authenticationProvider, convenioTokenAuthenticationProvider));
     }
 
     @Bean

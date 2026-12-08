@@ -1,0 +1,58 @@
+# Red de convenios entre empresas (#746), F1.
+type ConvenioEmpresaPar {
+    id: ID!
+    nombre: String
+    ruc: String
+    url_api: String
+    rol: String
+    cliente_id: Int
+    proveedor_id: Int
+    activo: Boolean
+    creado_en: String
+}
+
+type ConvenioToken {
+    id: ID!
+    empresa_par_id: Int
+    prefijo: String
+    creado_en: String
+    creado_por: String
+    revocado_en: String
+    ultimo_uso: String
+}
+
+type ConvenioEnvio {
+    id: ID!
+    uuid: String
+    empresa_par_id: Int
+    tipo: String
+    estado: String
+    intentos: Int
+    proximo_intento: String
+    ultimo_error: String
+    creado_en: String
+    enviado_en: String
+}
+
+type ConvenioPing {
+    nombre: String
+    ruc: String
+    versionContrato: String
+    empresaParId: Int
+}
+
+extend type Query {
+    convenioEmpresasPar: [ConvenioEmpresaPar]
+    convenioTokens(empresaParId: ID!): [ConvenioToken]
+    convenioBandeja(estado: String, limite: Int): [ConvenioEnvio]
+    convenioPing: ConvenioPing
+}
+
+extend type Mutation {
+    convenioGuardarEmpresaPar(id: ID, nombre: String!, ruc: String!, urlApi: String!, rol: String!,
+        clienteId: ID, proveedorId: ID, activo: Boolean): ID
+    convenioEmitirToken(empresaParId: ID!): String
+    convenioRevocarToken(tokenId: ID!): Boolean
+    convenioReintentar(id: ID!): Boolean
+    convenioRecibir(uuid: String!, tipo: String!, payload: String!): String
+}

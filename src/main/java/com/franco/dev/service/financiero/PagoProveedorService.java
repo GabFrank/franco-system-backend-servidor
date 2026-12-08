@@ -637,6 +637,29 @@ public class PagoProveedorService {
     // ── Núcleo: procesar un evento de pago consolidado ──
 
     private Pago procesarEvento(List<SolicitudConLineas> pagos, Usuario usuario) {
+        return procesarEvento(pagos, usuario, false);
+    }
+
+    /**
+     * Pago de una deuda con otra empresa de la red de convenios (#746 F2b). Es la única entrada que pasa el bloqueo
+     * {@link SolicitudPagoService#exigirNoConvenio}: la llama solo el módulo de convenios, en la misma transacción en
+     * la que registra el movimiento y encola el aviso a la otra empresa. Solo acepta solicitudes PRESTAMO o CONVENIO.
+     */
+    @Transactional
+    public Pago pagarDeudaConvenio(Long solicitudId, List<LineaPago> lineas, Usuario usuario) {
+        com.franco.dev.domain.operaciones.enums.TipoSolicitudPago tipo = solicitudPagoService.getRepository()
+                .findTipoById(solicitudId).orElse(null);
+        if (tipo != com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.PRESTAMO
+                && tipo != com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.CONVENIO) {
+            throw new GraphQLException("La solicitud #" + solicitudId + " no es una deuda de la red de convenios");
+        }
+        SolicitudConLineas s = new SolicitudConLineas();
+        s.setSolicitudId(solicitudId);
+        s.setLineas(lineas);
+        return procesarEvento(List.of(s), usuario, true);
+    }
+
+    private Pago procesarEvento(List<SolicitudConLineas> pagos, Usuario usuario, boolean desdeConvenio) {
         if (pagos == null || pagos.isEmpty()) throw new GraphQLException("Seleccione al menos una solicitud a pagar");
 
         // 1) Lock + validación + tope por solicitud (serializa pagos parciales concurrentes).
@@ -646,10 +669,12 @@ public class PagoProveedorService {
         for (SolicitudConLineas p : pagos) {
             SolicitudPago sp = solicitudPagoService.getRepository().lockById(p.getSolicitudId()).orElse(null);
             if (sp == null) throw new GraphQLException("Solicitud de pago no encontrada: " + p.getSolicitudId());
-            try {
-                SolicitudPagoService.exigirNoConvenio(sp);
-            } catch (IllegalStateException ex) {
-                throw new GraphQLException(ex.getMessage());
+            if (!desdeConvenio) {
+                try {
+                    SolicitudPagoService.exigirNoConvenio(sp);
+                } catch (IllegalStateException ex) {
+                    throw new GraphQLException(ex.getMessage());
+                }
             }
             if (sp.getEstado() == SolicitudPagoEstado.CONCLUIDO || sp.getEstado() == SolicitudPagoEstado.CANCELADO) {
                 throw new GraphQLException("La solicitud #" + sp.getId() + " ya está " + sp.getEstado());
@@ -827,7 +852,11 @@ public class PagoProveedorService {
             sp.setPago(pago);
             boolean concluido = nuevoPagado.subtract(total).abs().compareTo(TOLERANCIA) <= 0
                     || nuevoPagado.compareTo(total) >= 0;
-            if (concluido) {
+            if (concluido && desdeConvenio) {
+                // Una deuda de la red no tiene notas de recepción, y actualizarEstado la rechaza (exigirNoConvenio).
+                sp.setEstado(SolicitudPagoEstado.CONCLUIDO);
+                solicitudPagoService.save(sp);
+            } else if (concluido) {
                 // Persistir monto/pago y delegar la transición a CONCLUIDO en el servicio, que
                 // además marca las notas de recepción como pagadas (marcarNotasComoPagadas).
                 // La rama PARCIAL NO pasa por actualizarEstado: PARCIAL→PARCIAL no es transición válida.

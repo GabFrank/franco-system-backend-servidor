@@ -21,11 +21,14 @@ public class ConvenioRecepcionService {
 
     private final JdbcTemplate jdbc;
     private final DeudaEmpresaService deudas;
+    private final DeudaMovimientoService movimientos;
     private final ObjectMapper objectMapper;
 
-    public ConvenioRecepcionService(JdbcTemplate jdbc, DeudaEmpresaService deudas, ObjectMapper objectMapper) {
+    public ConvenioRecepcionService(JdbcTemplate jdbc, DeudaEmpresaService deudas, DeudaMovimientoService movimientos,
+                                    ObjectMapper objectMapper) {
         this.jdbc = jdbc;
         this.deudas = deudas;
+        this.movimientos = movimientos;
         this.objectMapper = objectMapper;
     }
 
@@ -39,7 +42,8 @@ public class ConvenioRecepcionService {
      */
     @Transactional
     public String recibir(Long empresaParId, UUID uuid, String tipo, String payload) {
-        if (!"PING".equals(tipo) && !DeudaEmpresaService.TIPOS_MENSAJE.contains(tipo))
+        if (!"PING".equals(tipo) && !DeudaEmpresaService.TIPOS_MENSAJE.contains(tipo)
+                && !DeudaMovimientoService.TIPOS_MENSAJE.contains(tipo))
             throw new ConvenioErrorPermanente("Tipo de envío no soportado: " + tipo);
         int n = jdbc.update("insert into convenio.recibido (uuid, empresa_par_id, tipo) values (?,?,?) on conflict (uuid) do nothing",
                 uuid, empresaParId, tipo);
@@ -51,7 +55,8 @@ public class ConvenioRecepcionService {
             } catch (java.io.IOException e) {
                 throw new ConvenioErrorPermanente("Payload inválido");
             }
-            deudas.recibir(empresaParId, uuid, tipo, p);
+            if (DeudaMovimientoService.TIPOS_MENSAJE.contains(tipo)) movimientos.recibir(empresaParId, uuid, tipo, p);
+            else deudas.recibir(empresaParId, uuid, tipo, p);
         }
         return OK;
     }

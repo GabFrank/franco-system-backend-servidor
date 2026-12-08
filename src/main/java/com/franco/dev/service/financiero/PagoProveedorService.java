@@ -923,6 +923,22 @@ public class PagoProveedorService {
     @Transactional
     public Pago anularPagoCpp(Long pagoId, String motivo,
                               com.franco.dev.graphql.financiero.input.AnulacionChequeInput anulacionCheque, Usuario usuario) {
+        return anularPago(pagoId, motivo, anulacionCheque, usuario, false);
+    }
+
+    /**
+     * Anula el pago de una deuda de la red de convenios (#746 F2b). Solo la llama el módulo de convenios cuando la
+     * otra empresa confirmó la anulación: por las pantallas comunes ese pago no se anula, porque la otra empresa
+     * quedaría con el cobro y acá volvería la plata.
+     */
+    @Transactional
+    public Pago anularPagoConvenio(Long pagoId, String motivo) {
+        return anularPago(pagoId, motivo, null, null, true);
+    }
+
+    private Pago anularPago(Long pagoId, String motivo,
+                            com.franco.dev.graphql.financiero.input.AnulacionChequeInput anulacionCheque, Usuario usuario,
+                            boolean desdeConvenio) {
         ChequeGestionService.validarAnulacionCheque(anulacionCheque);
         // Con lock: el pago se puede anular desde su fila de caja y desde su fila de banco. Sin el,
         // dos anulaciones simultaneas pasan las dos el chequeo de CANCELADO y cada una postea su
@@ -958,7 +974,16 @@ public class PagoProveedorService {
             throw new GraphQLException("El gasto " + canceladas.get(0) + " de este pago está cancelado y el pago"
                     + " sigue vigente: avisá a sistemas antes de anularlo.");
         }
-        exigirAnulacionPermitidaEnModoAcotado(detalles);
+        java.util.Set<Long> idsSolicitudes = detalles.stream().map(PagoSolicitudDetalle::getSolicitudPagoId)
+                .collect(Collectors.toSet());
+        boolean deConvenio = !solicitudPagoService.getRepository().findNumerosByIdInAndTipoIn(idsSolicitudes,
+                List.of(com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.PRESTAMO,
+                        com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.CONVENIO)).isEmpty();
+        if (deConvenio && !desdeConvenio) {
+            throw new GraphQLException("Este pago es de una deuda con otra empresa de la red de convenios: se anula"
+                    + " desde la red, para que las dos empresas queden iguales.");
+        }
+        if (!desdeConvenio) exigirAnulacionPermitidaEnModoAcotado(detalles);
         String razon = (motivo != null && !motivo.trim().isEmpty()) ? motivo : "Anulación pago #" + pagoId;
 
         // Revertir cada movimiento consolidado una sola vez (varios detalles comparten el mismo movimiento).

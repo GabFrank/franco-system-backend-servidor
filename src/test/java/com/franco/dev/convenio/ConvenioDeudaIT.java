@@ -440,4 +440,60 @@ class ConvenioDeudaIT {
                 String.class, PAR_EN_FARMACIA));
         assertEquals(0, bJdbc.queryForObject("select count(*) from convenio.deuda_empresa where uuid = cast(? as uuid)", Integer.class, uuid));
     }
+
+    // F2b) Salida de un DESCUADRE: la proponente pide la reversión y la árbitra deshace lo que aplicó.
+    /** Bodega confirma y aplica, pero a Farmacia le llega «otra cosa»: se simula dejándola en DESCUADRE. */
+    private String descuadreConBodegaAplicada(String rolFarmacia) {
+        String uuid = proponerEnFarmacia(rolFarmacia, "SALDO_INICIAL", "PYG", "150000");
+        assertEquals(1, farmaciaEnvia());
+        bDeudas.confirmar(uuid, null);
+        assertEquals("APLICADO", deuda(bJdbc, uuid).get("estado"));
+        bJdbc.update("delete from convenio.bandeja_salida where empresa_par_id = ?", PAR_EN_BODEGA);
+        fJdbc.update("update convenio.deuda_empresa set estado = 'DESCUADRE' where uuid = cast(? as uuid)", uuid);
+        return uuid;
+    }
+
+    @Test
+    void descuadreConSolicitudSinPagosSeRevierteEnLasDos() {
+        String uuid = descuadreConBodegaAplicada("ACREEDORA");
+        Long spId = ((Number) deuda(bJdbc, uuid).get("solicitud_pago_id")).longValue();
+        assertThrows(IllegalArgumentException.class, () -> fDeudas.resolverDescuadre(uuid, " ", null));
+        fDeudas.resolverDescuadre(uuid, "montos distintos", null);
+        assertEquals("DESCUADRE", deuda(fJdbc, uuid).get("estado"), "la proponente no cambia hasta que la otra revierta");
+        assertEquals(1, farmaciaEnvia());
+        assertEquals("ANULADO", deuda(bJdbc, uuid).get("estado"));
+        assertEquals("CANCELADO", bJdbc.queryForObject("select cast(estado as text) from operaciones.solicitud_pago where id = ?",
+                String.class, spId));
+        assertEquals(1, bodegaEnvia());
+        assertEquals("ANULADO", deuda(fJdbc, uuid).get("estado"));
+        // Repetir el pedido no hace nada nuevo: la árbitra solo vuelve a confirmar la anulación.
+        assertThrows(IllegalArgumentException.class, () -> fDeudas.resolverDescuadre(uuid, "otra vez", null));
+    }
+
+    @Test
+    void descuadreConCargoSeRevierteConAjusteNegativo() {
+        BigDecimal saldoAntes = saldoCliente(bJdbc, PAR_EN_BODEGA);
+        String uuid = descuadreConBodegaAplicada("DEUDORA");
+        assertEquals(0, saldoAntes.add(new BigDecimal("150000")).compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)));
+        fDeudas.resolverDescuadre(uuid, "montos distintos", null);
+        assertEquals(1, farmaciaEnvia());
+        assertEquals("ANULADO", deuda(bJdbc, uuid).get("estado"));
+        assertEquals(0, saldoAntes.compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)), "el ajuste deja el saldo como antes");
+        assertEquals("AJUSTE_NEGATIVO", bJdbc.queryForObject("select tipo from financiero.movimiento_cliente where cliente_id ="
+                + " (select cliente_id from convenio.empresa_par where id = ?) order by id desc limit 1", String.class, PAR_EN_BODEGA));
+        assertEquals(1, bodegaEnvia());
+        assertEquals("ANULADO", deuda(fJdbc, uuid).get("estado"));
+    }
+
+    @Test
+    void descuadreConPagosNoSeRevierte() {
+        String uuid = descuadreConBodegaAplicada("ACREEDORA");
+        bJdbc.update("update operaciones.solicitud_pago set monto_pagado = 1 where id = ?", deuda(bJdbc, uuid).get("solicitud_pago_id"));
+        fDeudas.resolverDescuadre(uuid, "montos distintos", null);
+        farmaciaEnvia();
+        assertEquals("APLICADO", deuda(bJdbc, uuid).get("estado"));
+        assertEquals("ERROR", fJdbc.queryForObject("select estado from convenio.bandeja_salida where empresa_par_id = ? order by id desc limit 1",
+                String.class, PAR_EN_FARMACIA));
+        assertEquals("DESCUADRE", deuda(fJdbc, uuid).get("estado"));
+    }
 }

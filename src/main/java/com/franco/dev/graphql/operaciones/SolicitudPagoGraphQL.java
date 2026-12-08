@@ -426,7 +426,10 @@ public class SolicitudPagoGraphQL implements GraphQLQueryResolver, GraphQLMutati
     private void exigirLectura(Long solicitudPagoId) {
         if (solicitudPagoId == null) return;
         TipoSolicitudPago tipo = solicitudPagoService.getRepository().findTipoById(solicitudPagoId).orElse(null);
+        // Las deudas con otra empresa de la red de convenios (#746) son de tesorería, no de caja chica.
+        boolean convenio = tipo == TipoSolicitudPago.PRESTAMO || tipo == TipoSolicitudPago.CONVENIO;
         boolean permitido = tipo == TipoSolicitudPago.RRHH ? puedeVerObligacionesRrhh()
+                : convenio ? tesoreriaSecurityService.hasAnyRole(TesoreriaSecurityService.TODOS)
                 : tipo != TipoSolicitudPago.COMPRA || tesoreriaSecurityService.hasAnyRole(ROLES_COMPRAS);
         if (!permitido) {
             // Sin nombrar el tipo: el mensaje no debe revelar de qué tipo es el id.

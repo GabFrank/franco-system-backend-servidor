@@ -149,6 +149,15 @@ public class ConvenioGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
         }
     }
 
+    public Map<String, Object> convenioResolverDescuadre(String uuid, String motivo) {
+        exigirAdmin();
+        try {
+            return deudas.resolverDescuadre(uuid, motivo, null);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            throw error(e);
+        }
+    }
+
     public Map<String, Object> convenioAplicarDeuda(String uuid) {
         exigirAdmin();
         try {

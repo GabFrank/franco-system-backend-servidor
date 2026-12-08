@@ -92,4 +92,5 @@ extend type Mutation {
     convenioRechazarDeuda(uuid: String!, motivo: String): ConvenioDeuda
     convenioPedirAnulacionDeuda(uuid: String!, motivo: String): ConvenioDeuda
     convenioAplicarDeuda(uuid: String!): ConvenioDeuda
+    convenioResolverDescuadre(uuid: String!, motivo: String!): ConvenioDeuda
 }

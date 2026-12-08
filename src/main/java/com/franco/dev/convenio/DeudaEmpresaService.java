@@ -46,8 +46,11 @@ public class DeudaEmpresaService {
     public static final String DEUDA_RECHAZADA = "DEUDA_RECHAZADA";
     public static final String DEUDA_ANULACION_PEDIDA = "DEUDA_ANULACION_PEDIDA";
     public static final String DEUDA_ANULADA = "DEUDA_ANULADA";
+    /** La proponente con una deuda en DESCUADRE le pide a la árbitra que revierta lo que aplicó (#746 F2b). */
+    public static final String DEUDA_REVERSION_PEDIDA = "DEUDA_REVERSION_PEDIDA";
     public static final Set<String> TIPOS_MENSAJE = new HashSet<>(Arrays.asList(
-            DEUDA_PROPUESTA, DEUDA_CONFIRMADA, DEUDA_RECHAZADA, DEUDA_ANULACION_PEDIDA, DEUDA_ANULADA));
+            DEUDA_PROPUESTA, DEUDA_CONFIRMADA, DEUDA_RECHAZADA, DEUDA_ANULACION_PEDIDA, DEUDA_ANULADA,
+            DEUDA_REVERSION_PEDIDA));
 
     private static final Set<String> TIPOS = new HashSet<>(Arrays.asList("SALDO_INICIAL", "PRESTAMO"));
 
@@ -150,6 +153,52 @@ public class DeudaEmpresaService {
         return buscar(uuid);
     }
 
+    /**
+     * Salida de un DESCUADRE (#746 F2b): la proponente quedó en DESCUADRE porque la árbitra confirmó y aplicó otros
+     * datos (o confirmó algo que acá ya estaba rechazado o anulado). No se aplica nada acá: se le pide a la árbitra
+     * que revierta lo suyo; cuando contesta DEUDA_ANULADA, esta copia pasa a ANULADO y las dos quedan iguales.
+     * Después, si corresponde, se propone una deuda nueva con los datos correctos.
+     */
+    @Transactional
+    public Map<String, Object> resolverDescuadre(String uuid, String motivo, Long usuarioId) {
+        Map<String, Object> d = bloquear(uuid);
+        if (!"DESCUADRE".equals(d.get("estado")))
+            throw new IllegalArgumentException("Solo se resuelve una deuda en DESCUADRE (está " + d.get("estado") + ")");
+        if (motivo == null || motivo.trim().isEmpty())
+            throw new IllegalArgumentException("Indicá el motivo para pedir la reversión");
+        evento(largo(d.get("id")), "DESCUADRE", "DESCUADRE", "LOCAL", "reversión pedida: " + motivo.trim(), null, usuarioId);
+        bandeja.encolar(largo(d.get("empresa_par_id")), DEUDA_REVERSION_PEDIDA, mensaje(d, motivo.trim()));
+        return buscar(uuid);
+    }
+
+    /**
+     * En la árbitra: revierte lo aplicado (AJUSTE_NEGATIVO por el CARGO, o cancela la SolicitudPago sin pagos) y
+     * deja la deuda ANULADO. Si la solicitud ya tiene pagos no se revierte: es un error permanente para quien la
+     * pidió (primero hay que anular o devolver esos pagos).
+     */
+    private void revertirAplicada(Map<String, Object> d, UUID mensajeUuid, String motivo) {
+        Long movId = largo(d.get("movimiento_cliente_id"));
+        Long spId = largo(d.get("solicitud_pago_id"));
+        if (spId != null) {
+            int n = jdbc.update("update operaciones.solicitud_pago set estado = cast('CANCELADO' as"
+                    + " operaciones.solicitud_pago_estado), observaciones = coalesce(observaciones, '') || ?"
+                    + " where id = ? and coalesce(monto_pagado, 0) = 0", " · Revertida por descuadre del convenio", spId);
+            if (n == 0) throw new ConvenioErrorPermanente("La deuda " + d.get("uuid") + " ya tiene pagos en esta empresa:"
+                    + " no se revierte hasta anularlos");
+        }
+        if (movId != null) {
+            Map<String, Object> mov = jdbc.queryForMap("select cliente_id, monto from financiero.movimiento_cliente where id = ?", movId);
+            MovimientoCliente plantilla = new MovimientoCliente();
+            String desc = "Reversión convenio (descuadre) · uuid " + d.get("uuid");
+            plantilla.setDescripcion(desc);
+            plantilla.setCotizacion((BigDecimal) d.get("cotizacion_aplicada"));
+            cuentaCliente.registrar(largo(mov.get("cliente_id")), MovimientoClienteTipo.AJUSTE_NEGATIVO,
+                    (BigDecimal) mov.get("monto"), plantilla, null);
+        }
+        cambiarEstado(d, "ANULADO", "PAR", "revertida por descuadre" + (motivo == null ? "" : ": " + motivo), mensajeUuid, null);
+        log.warn("CONVENIO_DEUDA deuda {} revertida por descuadre", d.get("uuid"));
+    }
+
     /** Reintenta aplicar una deuda CONFIRMADO que quedó con error (p. ej. faltaba el cliente o proveedor). */
     @Transactional
     public Map<String, Object> aplicar(String uuid, Long usuarioId) {
@@ -234,7 +283,23 @@ public class DeudaEmpresaService {
                     bandeja.encolar(empresaParId, DEUDA_RECHAZADA, mensaje(d, null));
                 }
                 return;
+            case DEUDA_REVERSION_PEDIDA:
+                if ("CONFIRMADO".equals(estado) || "APLICADO".equals(estado)) {
+                    revertirAplicada(d, mensajeUuid, texto(p, "motivo"));
+                    bandeja.encolar(empresaParId, DEUDA_ANULADA, mensaje(d, "revertida por descuadre"));
+                } else if ("ANULADO".equals(estado) || "RECHAZADO".equals(estado)) {
+                    // Ya no tiene nada aplicado: se le confirma que acá quedó anulada.
+                    bandeja.encolar(empresaParId, DEUDA_ANULADA, mensaje(d, null));
+                } else {
+                    evento(largo(d.get("id")), estado, estado, "PAR", "reversión ignorada: la deuda está " + estado,
+                            mensajeUuid, null);
+                }
+                return;
             case DEUDA_ANULADA:
+                if ("DESCUADRE".equals(estado)) {
+                    cambiarEstado(d, "ANULADO", "PAR", "la otra empresa revirtió lo aplicado", mensajeUuid, null);
+                    return;
+                }
                 if ("PROPUESTO".equals(estado) || "ANULACION_PENDIENTE".equals(estado))
                     cambiarEstado(d, "ANULADO", "PAR", texto(p, "motivo"), mensajeUuid, null);
                 else if (!"ANULADO".equals(estado)) evento(largo(d.get("id")), estado, estado, "PAR",

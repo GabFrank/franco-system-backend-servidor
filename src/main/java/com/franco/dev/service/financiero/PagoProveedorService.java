@@ -592,8 +592,11 @@ public class PagoProveedorService {
             list = solicitudPagoService.getRepository()
                     .findByEstadoIn(List.of(SolicitudPagoEstado.SOLICITADO, SolicitudPagoEstado.PARCIAL))
                     .stream()
+                    // Las deudas de la red de convenios (PRESTAMO, CONVENIO) se pagan desde la red (#746), no acá.
                     .filter(s -> s.getTipo() != com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.GASTO
-                            && s.getTipo() != com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.RRHH)
+                            && s.getTipo() != com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.RRHH
+                            && s.getTipo() != com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.PRESTAMO
+                            && s.getTipo() != com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.CONVENIO)
                     .collect(Collectors.toList());
         }
         if (proveedorId != null) {

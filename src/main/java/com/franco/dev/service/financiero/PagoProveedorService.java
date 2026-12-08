@@ -162,7 +162,7 @@ public class PagoProveedorService {
                 i.setDecimales(sp.getMoneda().getDecimales());
             }
             i.setMontoImputado(e.getValue());
-            i.setMontoTotal(sp.getMontoTotal() != null ? java.math.BigDecimal.valueOf(sp.getMontoTotal()) : null);
+            i.setMontoTotal(sp.getMontoTotal());
             i.setMontoPagado(sp.getMontoPagado());
             i.setEstado(sp.getEstado() != null ? sp.getEstado().name() : null);
             out.add(i);
@@ -648,7 +648,7 @@ public class PagoProveedorService {
             }
             if (p.getLineas() == null || p.getLineas().isEmpty()) throw new GraphQLException("Debe indicar al menos una línea de pago");
 
-            BigDecimal total = BigDecimal.valueOf(sp.getMontoTotal() != null ? sp.getMontoTotal() : 0.0);
+            BigDecimal total = (sp.getMontoTotal() != null ? sp.getMontoTotal() : BigDecimal.ZERO);
             BigDecimal pagado = sp.getMontoPagado() != null ? sp.getMontoPagado() : BigDecimal.ZERO;
             BigDecimal restante = total.subtract(pagado);
             BigDecimal aplicado = BigDecimal.ZERO;
@@ -807,7 +807,7 @@ public class PagoProveedorService {
                 detalleRepository.save(det);
             }
 
-            BigDecimal total = BigDecimal.valueOf(sp.getMontoTotal() != null ? sp.getMontoTotal() : 0.0);
+            BigDecimal total = (sp.getMontoTotal() != null ? sp.getMontoTotal() : BigDecimal.ZERO);
             BigDecimal pagado = sp.getMontoPagado() != null ? sp.getMontoPagado() : BigDecimal.ZERO;
             BigDecimal nuevoPagado = pagado.add(aplicadoById.get(sp.getId()));
             sp.setMontoPagado(nuevoPagado);

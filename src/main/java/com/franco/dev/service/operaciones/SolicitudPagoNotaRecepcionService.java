@@ -56,6 +56,12 @@ public class SolicitudPagoNotaRecepcionService extends CrudService<SolicitudPago
         return BigDecimal.valueOf(valor).setScale(decimales, RoundingMode.HALF_UP).doubleValue();
     }
 
+    /** Igual que {@link #redondearAMoneda(Double, Moneda)}, pero en BigDecimal (monto_total de la solicitud). */
+    public static BigDecimal montoEnMoneda(Double valor, Moneda moneda) {
+        Double redondeado = redondearAMoneda(valor, moneda);
+        return redondeado != null ? BigDecimal.valueOf(redondeado) : null;
+    }
+
     /**
      * Add a nota recepcion to a solicitud pago
      * @param solicitudId The ID of the solicitud pago
@@ -177,7 +183,7 @@ public class SolicitudPagoNotaRecepcionService extends CrudService<SolicitudPago
             .orElseThrow(() -> new IllegalArgumentException("Solicitud de pago no encontrada: " + solicitudId));
         
         // La suma en double de montos con centavos deja ruido (300.29999999999995).
-        solicitud.setMontoTotal(redondearAMoneda(nuevoTotal, solicitud.getMoneda()));
+        solicitud.setMontoTotal(montoEnMoneda(nuevoTotal, solicitud.getMoneda()));
         solicitudPagoRepository.save(solicitud);
     }
 }

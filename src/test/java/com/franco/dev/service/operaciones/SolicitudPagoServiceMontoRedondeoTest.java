@@ -100,7 +100,7 @@ class SolicitudPagoServiceMontoRedondeoTest {
     void unaNotaEnGuaraniesConMedioGuaraniNaceRedondeada() {
         SolicitudPago sp = crear(guarani, nota(3954L, guarani, 899854.5));
 
-        assertEquals(899855.0, sp.getMontoTotal());
+        assertEquals(899855.0, sp.getMontoTotal().doubleValue());
         assertEquals(899855.0, relacionesGuardadas(1).get(0).getMontoIncluido());
     }
 
@@ -109,21 +109,21 @@ class SolicitudPagoServiceMontoRedondeoTest {
     void elTotalEsLaSumaDeLasNotasYaRedondeadas() {
         SolicitudPago sp = crear(guarani, nota(1L, guarani, 10.5), nota(2L, guarani, 10.5));
 
-        assertEquals(22.0, sp.getMontoTotal());
+        assertEquals(22.0, sp.getMontoTotal().doubleValue());
         relacionesGuardadas(2).forEach(r -> assertEquals(11.0, r.getMontoIncluido()));
     }
 
     @Test
     void unaMonedaConCentavosConservaDosDecimales() {
         SolicitudPago sp = crear(dolar, nota(1L, dolar, 10.005));
-        assertEquals(10.01, sp.getMontoTotal());
+        assertEquals(10.01, sp.getMontoTotal().doubleValue());
     }
 
     /** 100.10 + 200.20 en double da 300.29999999999995. */
     @Test
     void laSumaConCentavosNoDejaRuidoDeDouble() {
         SolicitudPago sp = crear(dolar, nota(1L, dolar, 100.10), nota(2L, dolar, 200.20));
-        assertEquals(300.30, sp.getMontoTotal());
+        assertEquals(300.30, sp.getMontoTotal().doubleValue());
     }
 
     @Test
@@ -134,7 +134,7 @@ class SolicitudPagoServiceMontoRedondeoTest {
         SolicitudPago sp = crear(guarani, n);
 
         // 123.45 * 7310.5 = 902481.225
-        assertEquals(902481.0, sp.getMontoTotal());
+        assertEquals(902481.0, sp.getMontoTotal().doubleValue());
         assertEquals(902481.0, relacionesGuardadas(1).get(0).getMontoIncluido());
     }
 
@@ -169,6 +169,6 @@ class SolicitudPagoServiceMontoRedondeoTest {
 
         relacionService.recalcularMontoTotalSolicitud(7L);
 
-        assertEquals(300.30, sp.getMontoTotal());
+        assertEquals(300.30, sp.getMontoTotal().doubleValue());
     }
 }

@@ -47,7 +47,7 @@ class SolicitudPagoServiceCancelacionTest {
         sp.setNumeroSolicitud("SP-000018");
         sp.setTipo(TipoSolicitudPago.COMPRA);
         sp.setEstado(SolicitudPagoEstado.SOLICITADO);
-        sp.setMontoTotal(8057655.0);
+        sp.setMontoTotal(new java.math.BigDecimal("8057655.0"));
         sp.setMontoPagado(BigDecimal.ZERO);
         when(repository.findById(18L)).thenReturn(Optional.of(sp));
         when(repository.save(any())).thenAnswer(i -> i.getArgument(0));

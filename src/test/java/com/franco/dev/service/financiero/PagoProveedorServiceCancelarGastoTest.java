@@ -85,7 +85,7 @@ class PagoProveedorServiceCancelarGastoTest {
         sp.setNumeroSolicitud("SP-000030");
         sp.setTipo(TipoSolicitudPago.GASTO);
         sp.setEstado(SolicitudPagoEstado.SOLICITADO);
-        sp.setMontoTotal(2500000.0);
+        sp.setMontoTotal(new java.math.BigDecimal("2500000.0"));
         sp.setMontoPagado(BigDecimal.ZERO);
         sp.setObservaciones("ALQUILER NOVIEMBRE");
         when(spRepo.lockById(30L)).thenReturn(Optional.of(sp));
@@ -114,7 +114,7 @@ class PagoProveedorServiceCancelarGastoTest {
         assertEquals(SolicitudPagoEstado.CANCELADO, r.getEstado());
         String texto = "CANCELADA POR JPEREZ (estaba SOLICITADO): SE PAGÓ CON OTRA SOLICITUD";
         assertEquals("ALQUILER NOVIEMBRE | " + texto, r.getObservaciones());
-        assertEquals(2500000.0, r.getMontoTotal());
+        assertEquals(2500000.0, r.getMontoTotal().doubleValue());
         verify(gastoTesoreriaService).sincronizarDesdeSolicitudPago(sp);
         // El PreGasto recibe solo el texto de esta cancelación, no todas las observaciones.
         verify(preGastoService).cancelarDesdeSolicitudPago(sp, texto, usuario);

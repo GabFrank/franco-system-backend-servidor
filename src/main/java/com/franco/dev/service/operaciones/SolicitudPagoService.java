@@ -366,7 +366,7 @@ public class SolicitudPagoService extends CrudService<SolicitudPago, SolicitudPa
         
         // Calculate total amount — converte a la moneda cabecera de la solicitud cuando difiere de la nota.
         // Cada nota ya viene redondeada a la moneda; la suma se redondea de nuevo por el ruido del double.
-        Double montoTotal = SolicitudPagoNotaRecepcionService.redondearAMoneda(notas.stream()
+        java.math.BigDecimal montoTotal = SolicitudPagoNotaRecepcionService.montoEnMoneda(notas.stream()
             .mapToDouble(n -> calcularMontoNotaEnMoneda(n, moneda))
             .sum(), moneda);
 
@@ -420,7 +420,7 @@ public class SolicitudPagoService extends CrudService<SolicitudPago, SolicitudPa
         solicitud.setTipoGasto(categoria);
         solicitud.setProveedor(beneficiario); // puede ser null
         solicitud.setMoneda(moneda);
-        solicitud.setMontoTotal(montoTotal);
+        solicitud.setMontoTotal(montoTotal != null ? java.math.BigDecimal.valueOf(montoTotal) : null);
         solicitud.setObservaciones(observaciones);
         solicitud.setFechaPagoPropuesta(fechaVencimiento);
         solicitud.setUsuario(usuario);
@@ -439,7 +439,7 @@ public class SolicitudPagoService extends CrudService<SolicitudPago, SolicitudPa
         SolicitudPago solicitud = new SolicitudPago();
         solicitud.setTipo(com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.RRHH);
         solicitud.setMoneda(moneda);
-        solicitud.setMontoTotal(montoTotal);
+        solicitud.setMontoTotal(montoTotal != null ? java.math.BigDecimal.valueOf(montoTotal) : null);
         solicitud.setObservaciones(observaciones);
         solicitud.setUsuario(usuario);
         // save() fuerza PENDIENTE en el alta; se re-marca SOLICITADO (lista para pagar directo).
@@ -697,7 +697,7 @@ public class SolicitudPagoService extends CrudService<SolicitudPago, SolicitudPa
             agregarObservacion(solicitud, "CANCELADO - Notas vinculadas al cancelar (liberadas): " + numerosNotas);
         }
         solicitudPagoNotaRecepcionService.eliminarTodasRelaciones(solicitudId);
-        solicitud.setMontoTotal(0.0);
+        solicitud.setMontoTotal(java.math.BigDecimal.ZERO);
     }
 
     /** Las solicitudes de gasto y de RRHH se gestionan desde su módulo (pre-gasto, vale, liquidación). */

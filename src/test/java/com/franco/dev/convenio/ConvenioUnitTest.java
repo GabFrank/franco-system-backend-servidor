@@ -91,7 +91,7 @@ class ConvenioUnitTest {
         TesoreriaSecurityService seguridad = mock(TesoreriaSecurityService.class);
         DeudaEmpresaService deudas = mock(DeudaEmpresaService.class);
         ConvenioGraphQL g = new ConvenioGraphQL(config(false), empresas, tokens, bandeja,
-                mock(ConvenioRecepcionService.class), seguridad, deudas, "Empresa", "80000001-1");
+                mock(ConvenioRecepcionService.class), seguridad, deudas, mock(DeudaMovimientoService.class), "Empresa", "80000001-1");
         java.util.List<org.junit.jupiter.api.function.Executable> ops = Arrays.asList(
                 g::convenioEmpresasPar, () -> g.convenioEmitirToken(1L), () -> g.convenioRevocarToken(1L),
                 () -> g.convenioBandeja("ERROR", 10), () -> g.convenioReintentar(1L),

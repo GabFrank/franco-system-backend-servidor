@@ -22,6 +22,34 @@ type ConvenioDeuda {
     actualizado_en: String
 }
 
+type ConvenioMovimiento {
+    uuid: String
+    tipo: String
+    lado: String
+    estado: String
+    monto: String
+    diferencia: String
+    motivo_diferencia: String
+    fuente: String
+    moneda_salida_iso: String
+    monto_salida: String
+    moneda_entrada_iso: String
+    monto_entrada: String
+    vence_en: String
+    detalle: String
+    creado_en: String
+    actualizado_en: String
+}
+
+input ConvenioPlataInput {
+    fuente: FuentePago!
+    cajaVirtualId: ID
+    cuentaBancariaId: ID
+    monedaIso: String
+    monto: String!
+    cotizacion: String
+}
+
 type ConvenioSaldo {
     moneda_iso: String
     saldo: String
@@ -76,6 +104,7 @@ extend type Query {
     convenioPing: ConvenioPing
     convenioDeudas(empresaParId: ID, estado: String): [ConvenioDeuda]
     convenioSaldoEmpresa(empresaParId: ID!): [ConvenioSaldo]
+    convenioMovimientosDeuda(deudaUuid: String!): [ConvenioMovimiento]
 }
 
 extend type Mutation {
@@ -93,4 +122,10 @@ extend type Mutation {
     convenioPedirAnulacionDeuda(uuid: String!, motivo: String): ConvenioDeuda
     convenioAplicarDeuda(uuid: String!): ConvenioDeuda
     convenioResolverDescuadre(uuid: String!, motivo: String!): ConvenioDeuda
+    convenioRegistrarDesembolso(deudaUuid: String!, uuid: String, plata: ConvenioPlataInput!): ConvenioMovimiento
+    convenioPagarDeuda(deudaUuid: String!, uuid: String, lineas: [LineaPagoInput]!): ConvenioMovimiento
+    convenioRegistrarDevolucion(movimientoUuid: String!, uuid: String, plata: ConvenioPlataInput!, motivo: String): ConvenioMovimiento
+    convenioPedirAnulacionMovimiento(uuid: String!, motivo: String): ConvenioMovimiento
+    convenioConciliarMovimiento(uuid: String!, plata: ConvenioPlataInput!, motivoDiferencia: String): ConvenioMovimiento
+    convenioRechazarMovimiento(uuid: String!, motivo: String!): ConvenioMovimiento
 }

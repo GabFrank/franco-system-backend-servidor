@@ -32,12 +32,14 @@ public class ConvenioGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
     private final ConvenioRecepcionService recepcion;
     private final TesoreriaSecurityService seguridad;
     private final DeudaEmpresaService deudas;
+    private final DeudaMovimientoService movimientos;
     private final String nombrePropio;
     private final String rucPropio;
 
     public ConvenioGraphQL(ConvenioConfig config, EmpresaParService empresas, ConvenioTokenService tokens,
                            BandejaSalidaService bandeja, ConvenioRecepcionService recepcion,
                            TesoreriaSecurityService seguridad, DeudaEmpresaService deudas,
+                           DeudaMovimientoService movimientos,
                            @Value("${convenio.propio.nombre:}") String nombrePropio,
                            @Value("${convenio.propio.ruc:}") String rucPropio) {
         this.config = config;
@@ -47,6 +49,7 @@ public class ConvenioGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
         this.recepcion = recepcion;
         this.seguridad = seguridad;
         this.deudas = deudas;
+        this.movimientos = movimientos;
         this.nombrePropio = nombrePropio;
         this.rucPropio = rucPropio;
     }
@@ -202,5 +205,104 @@ public class ConvenioGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
         } catch (RuntimeException e) {
             throw error(e);
         }
+    }
+
+    // ---- plata de las deudas entre empresas (#746 F2b): permiso de tesorería y después la red ----
+
+    /** Entrada de GraphQL para «dónde sale o entra la plata» (montos como texto: sin decimales flotantes). */
+    @lombok.Data
+    public static class PlataInput {
+        private com.franco.dev.domain.financiero.enums.FuentePago fuente;
+        private Long cajaVirtualId;
+        private Long cuentaBancariaId;
+        private String monedaIso;
+        private String monto;
+        private String cotizacion;
+    }
+
+    private static DeudaMovimientoService.Plata plata(PlataInput in) {
+        if (in == null) return null;
+        DeudaMovimientoService.Plata p = new DeudaMovimientoService.Plata();
+        p.fuente = in.getFuente();
+        p.cajaVirtualId = in.getCajaVirtualId();
+        p.cuentaBancariaId = in.getCuentaBancariaId();
+        p.monedaIso = in.getMonedaIso();
+        p.monto = in.getMonto() == null ? null : new java.math.BigDecimal(in.getMonto());
+        p.cotizacion = in.getCotizacion() == null ? null : new java.math.BigDecimal(in.getCotizacion());
+        return p;
+    }
+
+    private Long usuarioId() {
+        com.franco.dev.domain.personas.Usuario u = seguridad.currentUsuario();
+        return u == null ? null : u.getId();
+    }
+
+    public Map<String, Object> convenioRegistrarDesembolso(String deudaUuid, String uuid, PlataInput plata) {
+        seguridad.requirePagarCpp();
+        config.exigirHabilitada();
+        try {
+            return movimientos.registrarDesembolso(deudaUuid, uuid, plata(plata), usuarioId());
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            throw error(e);
+        }
+    }
+
+    public Map<String, Object> convenioPagarDeuda(String deudaUuid, String uuid,
+                                                  List<com.franco.dev.graphql.financiero.PagoProveedorGraphQL.LineaPagoInputWrapper> lineas) {
+        seguridad.requirePagarCpp();
+        config.exigirHabilitada();
+        try {
+            return movimientos.pagar(deudaUuid, uuid,
+                    com.franco.dev.graphql.financiero.PagoProveedorGraphQL.mapLineas(lineas), seguridad.currentUsuario());
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            throw error(e);
+        }
+    }
+
+    public Map<String, Object> convenioRegistrarDevolucion(String movimientoUuid, String uuid, PlataInput plata, String motivo) {
+        seguridad.requirePagarCpp();
+        config.exigirHabilitada();
+        try {
+            return movimientos.registrarDevolucion(movimientoUuid, uuid, plata(plata), motivo, usuarioId());
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            throw error(e);
+        }
+    }
+
+    public Map<String, Object> convenioPedirAnulacionMovimiento(String uuid, String motivo) {
+        seguridad.requirePagarCpp();
+        config.exigirHabilitada();
+        try {
+            return movimientos.pedirAnulacion(uuid, motivo, usuarioId());
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            throw error(e);
+        }
+    }
+
+    public Map<String, Object> convenioConciliarMovimiento(String uuid, PlataInput plata, String motivoDiferencia) {
+        seguridad.requireCobrarCpc();
+        config.exigirHabilitada();
+        try {
+            return movimientos.conciliar(uuid, plata(plata), motivoDiferencia, usuarioId());
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            throw error(e);
+        }
+    }
+
+    public Map<String, Object> convenioRechazarMovimiento(String uuid, String motivo) {
+        seguridad.requireCobrarCpc();
+        config.exigirHabilitada();
+        try {
+            return movimientos.rechazar(uuid, motivo, usuarioId());
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            throw error(e);
+        }
+    }
+
+    public List<Map<String, Object>> convenioMovimientosDeuda(String deudaUuid) {
+        if (!seguridad.hasAnyRole(TesoreriaSecurityService.TODOS) && !seguridad.hasAnyRole(ROL_ADMIN))
+            throw new GraphQLException("No autorizado: hace falta un rol de tesorería.");
+        config.exigirHabilitada();
+        return movimientos.listar(deudaUuid);
     }
 }

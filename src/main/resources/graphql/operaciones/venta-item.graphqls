@@ -43,6 +43,8 @@ type ProductoVendidoEstadistica {
     indiceRotacion: Float
     desglosePeriodos: [DesglosePeriodoGrafico!]
     desgloseAnhos: [DesgloseAnhoGrafico!]
+    "Solo con más de una sucursal elegida: cantidad y total de cada una."
+    desgloseSucursales: [DesgloseSucursalGrafico!]
 }
 
 type ProductoVentaPorPeriodo {

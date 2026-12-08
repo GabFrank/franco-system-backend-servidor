@@ -39,6 +39,13 @@ type DesglosePeriodoGrafico {
     cantidad: Float
 }
 
+type DesgloseSucursalGrafico {
+    sucursalId: ID
+    sucursal: String
+    total: Float!
+    cantidad: Float
+}
+
 type DesgloseAnhoGrafico {
     anio: Int!
     total: Float!

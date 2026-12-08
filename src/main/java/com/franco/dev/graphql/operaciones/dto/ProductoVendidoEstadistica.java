@@ -2,6 +2,7 @@ package com.franco.dev.graphql.operaciones.dto;
 
 import com.franco.dev.domain.grafico.DesgloseAnhoGrafico;
 import com.franco.dev.domain.grafico.DesglosePeriodoGrafico;
+import com.franco.dev.domain.grafico.DesgloseSucursalGrafico;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -28,4 +29,6 @@ public class ProductoVendidoEstadistica {
     private Double indiceRotacion;
     private List<DesglosePeriodoGrafico> desglosePeriodos = new ArrayList<>();
     private List<DesgloseAnhoGrafico> desgloseAnhos = new ArrayList<>();
+    /** Por sucursal; solo se llena cuando se eligen varias sucursales. */
+    private List<DesgloseSucursalGrafico> desgloseSucursales = new ArrayList<>();
 }

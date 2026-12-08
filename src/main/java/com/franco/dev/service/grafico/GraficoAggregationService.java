@@ -2,6 +2,7 @@ package com.franco.dev.service.grafico;
 
 import com.franco.dev.domain.financiero.GastoPorCategoria;
 import com.franco.dev.domain.grafico.DesglosePeriodoGrafico;
+import com.franco.dev.domain.grafico.DesgloseSucursalGrafico;
 import com.franco.dev.domain.grafico.IngresoGastoSerieGrafico;
 import com.franco.dev.domain.grafico.VentasPorHoraSerieGrafico;
 import com.franco.dev.domain.operaciones.VentaPorFuncionario;
@@ -24,11 +25,15 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static com.franco.dev.service.grafico.GraficoPeriodoUtil.agregarDesglose;
 import static com.franco.dev.service.grafico.GraficoPeriodoUtil.agregarDesgloseAnho;
@@ -187,31 +192,119 @@ public class GraficoAggregationService {
         validarPeriodos(periodos);
         boolean multiPeriodo = esMultiPeriodo(periodos);
         List<Long> sucursales = normalizarSucIds(sucIds);
+        boolean multiSucursal = sucursales.size() > 1;
         int limiteConsulta = limit != null && limit > 0 ? limit : 10;
+        Map<Long, String> nombresSucursal = new HashMap<>();
 
         Map<Long, ProductoVendidoEstadistica> mapa = new LinkedHashMap<>();
+        // Qué productos devolvió cada consulta (período + sucursal), para completar después.
+        Map<String, Set<Long>> devueltosPorConsulta = new HashMap<>();
 
         for (PeriodoGraficoInput periodo : periodos) {
             Integer anio = extraerAnho(periodo.getInicio());
             for (Long sucId : sucursales) {
-                LocalDateTime inicio = stringToDate(periodo.getInicio());
-                LocalDateTime fin = stringToDate(periodo.getFin());
-                List<ProductoVendidoEstadistica> items = ventaItemService.obtenerProductosMasVendidos(
-                        inicio,
-                        fin,
-                        limiteConsulta,
-                        sucId,
-                        familiaId,
-                        subfamiliaId,
-                        ascendente,
-                        null,
-                        productoIds);
+                List<ProductoVendidoEstadistica> items = consultarProductosMasVendidos(
+                        periodo, sucId, limiteConsulta, familiaId, subfamiliaId, ascendente, productoIds);
                 acumularProductos(mapa, items, periodo.getEtiqueta(), multiPeriodo, anio);
+                if (multiSucursal) {
+                    acumularDesgloseSucursal(mapa, items, sucId, nombresSucursal);
+                    devueltosPorConsulta.put(
+                            claveConsulta(periodo, sucId),
+                            items.stream()
+                                    .map(ProductoVendidoEstadistica::getProductoId)
+                                    .filter(Objects::nonNull)
+                                    .collect(Collectors.toSet()));
+                }
             }
         }
 
+        List<ProductoVendidoEstadistica> resultado = ordenarProductos(mapa.values(), ascendente, limiteConsulta);
+
+        if (multiSucursal && !resultado.isEmpty()) {
+            // Cada sucursal se consulta con su propio top: un producto del ranking final puede
+            // haber quedado fuera del top de alguna sucursal aunque vendió ahí. Se trae lo que
+            // falta solo de esos productos, para que el total y el desglose por sucursal sean reales.
+            Map<Long, ProductoVendidoEstadistica> finales = new LinkedHashMap<>();
+            resultado.forEach(p -> finales.put(p.getProductoId(), p));
+            for (PeriodoGraficoInput periodo : periodos) {
+                Integer anio = extraerAnho(periodo.getInicio());
+                for (Long sucId : sucursales) {
+                    Set<Long> devueltos = devueltosPorConsulta.getOrDefault(
+                            claveConsulta(periodo, sucId), Collections.emptySet());
+                    List<Long> faltantes = finales.keySet().stream()
+                            .filter(id -> !devueltos.contains(id))
+                            .collect(Collectors.toList());
+                    if (faltantes.isEmpty()) {
+                        continue;
+                    }
+                    List<ProductoVendidoEstadistica> items = consultarProductosMasVendidos(
+                            periodo, sucId, faltantes.size(), familiaId, subfamiliaId, ascendente, faltantes);
+                    acumularProductos(finales, items, periodo.getEtiqueta(), multiPeriodo, anio);
+                    acumularDesgloseSucursal(finales, items, sucId, nombresSucursal);
+                }
+            }
+            resultado = ordenarProductos(finales.values(), ascendente, limiteConsulta);
+            resultado.forEach(p -> p.getDesgloseSucursales().sort(
+                    Comparator.comparing(DesgloseSucursalGrafico::getTotal).reversed()));
+        }
+
+        // Porcentaje sobre todo lo vendido (no solo el top), como antes.
         recalcularPorcentajeProductos(mapa.values());
-        return ordenarProductos(mapa.values(), ascendente, limiteConsulta);
+        return resultado;
+    }
+
+    private List<ProductoVendidoEstadistica> consultarProductosMasVendidos(
+            PeriodoGraficoInput periodo,
+            Long sucId,
+            int limite,
+            Long familiaId,
+            Long subfamiliaId,
+            Boolean ascendente,
+            List<Long> productoIds) {
+        return ventaItemService.obtenerProductosMasVendidos(
+                stringToDate(periodo.getInicio()),
+                stringToDate(periodo.getFin()),
+                limite,
+                sucId,
+                familiaId,
+                subfamiliaId,
+                ascendente,
+                null,
+                productoIds);
+    }
+
+    private static String claveConsulta(PeriodoGraficoInput periodo, Long sucId) {
+        return periodo.getInicio() + "|" + periodo.getFin() + "|" + sucId;
+    }
+
+    /** Suma cantidad y total de cada producto en la sucursal consultada (solo productos ya en el mapa). */
+    private void acumularDesgloseSucursal(
+            Map<Long, ProductoVendidoEstadistica> mapa,
+            List<ProductoVendidoEstadistica> items,
+            Long sucId,
+            Map<Long, String> nombresSucursal) {
+        for (ProductoVendidoEstadistica item : items) {
+            ProductoVendidoEstadistica acc = item.getProductoId() != null ? mapa.get(item.getProductoId()) : null;
+            if (acc == null) {
+                continue;
+            }
+            double total = item.getTotalMonto() != null ? item.getTotalMonto() : 0.0;
+            double cantidad = item.getCantidad() != null ? item.getCantidad() : 0.0;
+            DesgloseSucursalGrafico desglose = acc.getDesgloseSucursales().stream()
+                    .filter(d -> sucId.equals(d.getSucursalId()))
+                    .findFirst()
+                    .orElse(null);
+            if (desglose == null) {
+                desglose = new DesgloseSucursalGrafico(
+                        sucId,
+                        nombresSucursal.computeIfAbsent(sucId, this::resolverNombreSucursal),
+                        0.0,
+                        0.0);
+                acc.getDesgloseSucursales().add(desglose);
+            }
+            desglose.setTotal(desglose.getTotal() + total);
+            desglose.setCantidad(desglose.getCantidad() + cantidad);
+        }
     }
 
     public List<IngresoGastoSerieGrafico> ingresosGastosPorMesMulti(

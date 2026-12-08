@@ -420,7 +420,8 @@ public class SolicitudPagoService extends CrudService<SolicitudPago, SolicitudPa
         solicitud.setTipoGasto(categoria);
         solicitud.setProveedor(beneficiario); // puede ser null
         solicitud.setMoneda(moneda);
-        solicitud.setMontoTotal(montoTotal != null ? java.math.BigDecimal.valueOf(montoTotal) : null);
+        // El input llega en Double: se redondea a los decimales de la moneda (PYG entero) al pasar a BigDecimal.
+        solicitud.setMontoTotal(SolicitudPagoNotaRecepcionService.montoEnMoneda(montoTotal, moneda));
         solicitud.setObservaciones(observaciones);
         solicitud.setFechaPagoPropuesta(fechaVencimiento);
         solicitud.setUsuario(usuario);
@@ -439,7 +440,8 @@ public class SolicitudPagoService extends CrudService<SolicitudPago, SolicitudPa
         SolicitudPago solicitud = new SolicitudPago();
         solicitud.setTipo(com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.RRHH);
         solicitud.setMoneda(moneda);
-        solicitud.setMontoTotal(montoTotal != null ? java.math.BigDecimal.valueOf(montoTotal) : null);
+        // El input llega en Double: se redondea a los decimales de la moneda (PYG entero) al pasar a BigDecimal.
+        solicitud.setMontoTotal(SolicitudPagoNotaRecepcionService.montoEnMoneda(montoTotal, moneda));
         solicitud.setObservaciones(observaciones);
         solicitud.setUsuario(usuario);
         // save() fuerza PENDIENTE en el alta; se re-marca SOLICITADO (lista para pagar directo).

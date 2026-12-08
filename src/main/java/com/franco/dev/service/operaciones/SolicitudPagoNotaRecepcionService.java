@@ -50,16 +50,20 @@ public class SolicitudPagoNotaRecepcionService extends CrudService<SolicitudPago
      */
     public static Double redondearAMoneda(Double valor, Moneda moneda) {
         if (valor == null || moneda == null) return valor;
+        return montoEnMoneda(valor, moneda).doubleValue();
+    }
+
+    /**
+     * Igual que {@link #redondearAMoneda(Double, Moneda)}, pero en BigDecimal con la escala de la moneda
+     * (monto_total de la solicitud). BigDecimal.valueOf usa el decimal más corto del double, sin ruido binario.
+     */
+    public static BigDecimal montoEnMoneda(Double valor, Moneda moneda) {
+        if (valor == null) return null;
+        if (moneda == null) return BigDecimal.valueOf(valor);
         int decimales = moneda.getDecimales() != null
                 ? moneda.getDecimales()
                 : ("GUARANI".equalsIgnoreCase(moneda.getDenominacion()) ? 0 : 2);
-        return BigDecimal.valueOf(valor).setScale(decimales, RoundingMode.HALF_UP).doubleValue();
-    }
-
-    /** Igual que {@link #redondearAMoneda(Double, Moneda)}, pero en BigDecimal (monto_total de la solicitud). */
-    public static BigDecimal montoEnMoneda(Double valor, Moneda moneda) {
-        Double redondeado = redondearAMoneda(valor, moneda);
-        return redondeado != null ? BigDecimal.valueOf(redondeado) : null;
+        return BigDecimal.valueOf(valor).setScale(decimales, RoundingMode.HALF_UP);
     }
 
     /**

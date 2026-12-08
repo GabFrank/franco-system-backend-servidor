@@ -171,4 +171,16 @@ class SolicitudPagoServiceMontoRedondeoTest {
 
         assertEquals(300.30, sp.getMontoTotal().doubleValue());
     }
+
+    @Test
+    void gastoYValeGuardanElMontoEnBigDecimalRedondeadoALaMoneda() {
+        SolicitudPago gastoPyg = service.crearSolicitudGasto(null, null, guarani, 150000.6, null, null, null);
+        assertEquals(new java.math.BigDecimal("150001"), gastoPyg.getMontoTotal());
+
+        SolicitudPago gastoUsd = service.crearSolicitudGasto(null, null, dolar, 0.1 + 0.2, null, null, null);
+        assertEquals(new java.math.BigDecimal("0.30"), gastoUsd.getMontoTotal());
+
+        SolicitudPago vale = service.crearSolicitudVale(guarani, 899855.0, null, null);
+        assertEquals(new java.math.BigDecimal("899855"), vale.getMontoTotal());
+    }
 }

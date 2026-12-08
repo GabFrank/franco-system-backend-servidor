@@ -346,3 +346,112 @@ cantidades, el total en guaraníes, reales y dólares, y abajo el código para e
 - **Prueba**: `ComboTicketEscPosTest` (texto, totales, sin cotización, CODE128, ancho de barra). Por
   la API real: combo creado con `saveCombo`, `ticketEscpos COMBO` devolvió 4064 bytes y salió por la
   `frc-ticket`. El botón dentro de Electron no se probó (no se levantó `npm start`).
+
+## Fase 3 — el combo en la venta (Franco, 2026-12-08)
+
+Pedido: que la lista de ventas de la caja muestre agrupados los ítems que entraron por un combo.
+Antes, en la prueba del PDV, el código del combo pasó a **solo números**: el lector escribía el
+guion como apóstrofo con el teclado en español (`ZZ-TICKET1` → `ZZ'TICKET1`).
+
+### Datos
+
+`operaciones.venta_item.combo_id BIGINT` (null = ítem suelto) y `combo_cantidad INTEGER` (cuántos
+combos cargó el cajero; null en un ítem suelto), central `V300.1` y filial `V125.1`.
+**Sin FK** en ninguno: `venta_item` sube del filial y `combo` baja del central; una FK frenaría la
+réplica en el sentido que fuere. Sin índice: hoy solo lo lee el borrado de un combo (abajo).
+
+### Orden de despliegue — al revés que las tablas de combos
+
+`venta_item` sube por `filial<N>_pub`, **sin lista de columnas**: un filial con la columna la
+publica y un central sin ella deja la suscripción en crash-loop. Mismo caso que `precio_moneda_id`
+(central V260.5 → filial V110.5). Queda:
+
+1. Filial PR 1 (espejo de combos), como antes.
+2. Central PR 2 (combos + `V300.1`).
+3. **Filial PR 4** (`feature/productos-combos-venta`: `V125.1` + `comboId` en el input), después
+   del central de su canal.
+4. Desktop PR 3, después del filial PR 4 de su canal: manda `comboId` solo en los ítems de un
+   combo (clave omitida si es null), así que con un filial viejo solo fallaría una venta con combo.
+
+### Cambios
+
+- **Filial**: columnas, `VentaItem.comboId`/`comboCantidad`, `VentaItemInput` (`.graphqls`); se
+  guardan en `saveVentaItem` (`comboCantidad` solo si hay `comboId`).
+- **Central**: columnas, `VentaItem.comboId`/`comboCantidad`; `type VentaItem` gana `comboId` y
+  `combo` (resolver por id; un combo borrado da null). `borrar` rechaza un combo ya vendido («desactivalo»): con el
+  id colgado la lista perdería el nombre.
+- **Desktop**:
+  - `armarItemsDeCombo` marca cada ítem con `comboId` y `comboCantidad`; `toInput` manda las dos
+    claves solo si `comboId` no es null (un filial viejo no rechaza el input de un ítem suelto).
+  - El carrito **no junta** una línea de combo con una suelta del mismo producto y precio (sí dos
+    del mismo combo, sumando `comboCantidad`): si no, el combo absorbería el producto suelto.
+  - Los combos de una venta salen de una consulta aparte, solo del central
+    (`ventaItemListPorVentaId { id comboId combo {...} }`): `ventaPorId` también se usa contra el
+    filial (últimas ventas), que no tiene `combo` en el tipo. La lista de ventas de la caja
+    ordena los ítems por grupo (cada combo junto, en el orden en que apareció) y antes de cada
+    grupo muestra una fila «COMBO <descripción>» con su subtotal. La agrupación se calcula al
+    cargar el detalle (`agruparItemsPorCombo`, sobre copias: los objetos de Apollo están
+    congelados), no desde el HTML. El detalle de la lista de movimientos de stock agrupa igual.
+    Los ítems del combo llevan una franja roja a la izquierda y el título va subrayado en rojo.
+
+### Reporte de ventas de un combo
+
+Botón «Ventas» en la lista de combos (EDITAR PRODUCTOS): `comboVentas(id, inicio, fin)` del central
+devuelve por sucursal los combos vendidos, los tickets y el total (suma de `cantidad × precio` de
+sus líneas, sin el descuento del cobro). Combos por venta = `max(combo_cantidad)`; solo ventas
+`CONCLUIDA` e ítems activos; el fin es inclusivo (se consulta hasta el día siguiente); rango de
+hasta un año. El diálogo filtra por sucursal sin volver al servidor.
+
+### Límites
+
+- Las ventas de combos anteriores a `combo_cantidad` cuentan 0 combos en el reporte (sí suman ticket
+  y total).
+- Ventas anteriores y deliveries (no aceptan combos) no tienen `combo_id`.
+- Cada movimiento de stock sigue siendo por producto; la agrupación es solo de la vista.
+
+## Fase 4 — precio propio del combo (Franco, 2026-12-08)
+
+Decisión de Franco: **precio fijo**. El combo tiene un precio (null = la suma de sus productos, como
+hasta ahora) y el PDV lo cobra repartiendo la rebaja entre sus líneas.
+
+### Cómo se cobra: precio cobrado por línea, no descuento por ítem
+
+- `venta_item.descuento_unitario` no se lee igual en todos lados: el ticket simple lo resta, pero la
+  factura silenciosa y la con DE facturan `venta_item.precio` («el precio que cobró el PDV»). Con
+  descuento por ítem, ticket y factura mostrarían importes distintos. Y el descuento de la venta
+  vive en el cobro (CLAUDE.md del filial).
+- Por eso cada línea del combo se guarda con su **precio cobrado** rebajado en `venta_item.precio`
+  y conserva el precio de lista en `precio_venta_id`. Es el camino que ya respetan factura, DE,
+  ticket, lucro y el reporte de ventas del combo. Sin cambios en el filial salvo el espejo.
+- Reparto (`repartirPrecioCombo`, desktop, con spec): precio unitario de cada ítem =
+  `floor(lista × precio / suma)`, mínimo 1; el resto de guaraníes va a un ítem de cantidad 1 (o se
+  reparte por cantidades). Si no cierra exacto (todos con cantidad > 1), se cobra hasta unos pocos
+  guaraníes menos, nunca más.
+- **Si la suma del día es menor o igual al precio fijo, se cobra la suma** (el combo nunca sale más
+  caro que suelto) y el PDV avisa.
+- **Solo en guaraníes**: si el PDV cobra en otra moneda o algún ítem tiene precio en otra moneda, se
+  cobra la suma y el PDV avisa. shortcut: ampliar si aparecen combos con precios en USD.
+- Una línea de combo **no se parte en presentación caja**: el reparto es sobre la presentación del
+  combo, y la caja traería otro precio. El stock se descuenta igual, en unidades.
+
+### Datos
+
+`productos.combo.precio NUMERIC` (null = suma), en `V299.1` y en el espejo `V124.1`: ninguna está
+pusheada, así que no suma migraciones ni cambia el orden de despliegue.
+
+### Cambios
+
+- **Central**: entidad, input y `.graphqls`; precio entero > 0 si viene. El ticket impreso muestra
+  la suma de los productos, el ahorro y el **precio del combo** (y Rs/Ds sobre ese precio) solo
+  cuando es menor; si no, solo «Total Gs» con la suma. Sin aviso al pie: un separador entre los
+  precios y el código de barras (Franco).
+- **Filial**: entidad y `type Combo.precio` (lo pide `comboPorCodigo`).
+- **Desktop**: campo «Precio del combo» en el diálogo con la suma actual y el ahorro; columna
+  «Precio» en la lista, marcada si la suma del día ya no lo supera; el PDV reparte el precio.
+
+### Verificación (2026-12-08)
+
+- PDV local: combo 900001 a 40.000 (suma 45.500) cargó 9.670 × 2 + 14.067 + 6.593 = 40.000; la venta
+  guardó el precio cobrado en `venta_item.precio` y el de lista en `precio_id`, descuento 0.
+- SIFEN PROD: factura 001-001-0037422 (número reservado en la filial 24 de producción) con esos
+  precios y total 40.000, **aprobada 0260 y cancelada 0600** (evento 90581841).

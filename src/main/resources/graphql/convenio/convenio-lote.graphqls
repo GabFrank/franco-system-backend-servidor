@@ -49,5 +49,6 @@ extend type Mutation {
     convenioLoteReproponer(uuid: String!, motivo: String): ConvenioLote
     convenioLoteItemObservar(uuid: String!, itemUuid: String!, motivo: String!): ConvenioLote
     convenioLoteConfirmar(uuid: String!): ConvenioLote
+    convenioLotePedirAnulacion(uuid: String!, motivo: String!): ConvenioLote
     convenioEmpresaParCierre(empresaParId: ID!, diaCorte: Int, liquidaEnSistema: Boolean, inicioRed: String, motivo: String!): Int
 }

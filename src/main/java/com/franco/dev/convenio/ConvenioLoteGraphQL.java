@@ -126,6 +126,11 @@ public class ConvenioLoteGraphQL implements GraphQLQueryResolver, GraphQLMutatio
         return ejecutar(() -> cierres.confirmar(uuid, usuarioId()));
     }
 
+    public Map<String, Object> convenioLotePedirAnulacion(String uuid, String motivo) {
+        exigir(ConvenioGraphQL.ROL_ADMIN);
+        return ejecutar(() -> cierres.pedirAnulacion(uuid, motivo, usuarioId()));
+    }
+
     public Integer convenioEmpresaParCierre(Long empresaParId, Integer diaCorte, Boolean liquidaEnSistema, String inicioRed, String motivo) {
         exigir(ConvenioGraphQL.ROL_ADMIN);
         try {

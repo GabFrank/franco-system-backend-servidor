@@ -352,6 +352,102 @@ public class CierreConvenioService {
             + " - coalesce((select sum(i.monto) from convenio.lote_item i join convenio.lote l on l.id = i.lote_id"
             + "     where i.cuota_id = c.id and i.cuota_sucursal_id = c.sucursal_id and i.vigente and i.tipo = 'CONSUMO' and l.estado = 'APLICADO'), 0))";
 
+    // ================================================================== anulación bilateral (A2, B1, B3)
+
+    /**
+     * La acreedora pide anular un lote APLICADO. Solo si la deuda no tiene pagos, movimientos ni compensaciones; la
+     * empleadora la rechaza si algún ítem está en una liquidación no anulada (aunque sea BORRADOR). Con descuentos
+     * hechos, la corrección va siempre por AJUSTE en el lote siguiente.
+     */
+    @Transactional
+    public Map<String, Object> pedirAnulacion(String loteUuid, String motivo, Long usuarioId) {
+        exigirRed();
+        if (motivo == null || motivo.trim().length() < 5) throw new IllegalArgumentException("Falta el motivo");
+        Map<String, Object> l = bloquear(loteUuid, "ACREEDORA");
+        String est = String.valueOf(l.get("estado"));
+        Long parId = largo(l.get("empresa_par_id"));
+        if ("PROPUESTO".equals(est) || "OBSERVADO".equals(est)) {
+            // Todavía no confirmado: se retira y se le avisa a la empleadora.
+            jdbc.update("update convenio.lote_item set vigente = false where lote_id = ?", largo(l.get("id")));
+            cambiar(l, "ANULADO", "LOCAL", motivo, null, usuarioId);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("uuid", loteUuid);
+            m.put("motivo", motivo);
+            bandeja.encolar(parId, LOTE_ANULADO, m);
+            return buscar(loteUuid);
+        }
+        if (!"APLICADO".equals(est)) throw new IllegalArgumentException("No se puede anular un lote " + est);
+        String problema = deudas.problemaParaAnularDeLote((String) l.get("deuda_uuid") == null ? null : String.valueOf(l.get("deuda_uuid")));
+        if (problema != null) throw new IllegalArgumentException("No se puede anular: " + problema);
+        cambiar(l, "ANULACION_PEDIDA", "LOCAL", motivo, null, usuarioId);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("uuid", loteUuid);
+        m.put("version", entero(l.get("version")));
+        m.put("motivo", motivo);
+        bandeja.encolar(parId, LOTE_ANULACION_PEDIDA, m);
+        return buscar(loteUuid);
+    }
+
+    /** Empleadora: decide la anulación con el lote tomado (serializa con armar/aprobar/pagar liquidaciones). */
+    private void recibirAnulacionPedida(Map<String, Object> l, Long parId, UUID mensaje, JsonNode p) {
+        String uuid = String.valueOf(l.get("uuid_txt"));
+        String est = String.valueOf(l.get("estado"));
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("uuid", uuid);
+        if ("ANULADO".equals(est)) {
+            bandeja.encolar(parId, LOTE_ANULADO, m);
+            return;
+        }
+        if (!"APLICADO".equals(est)) {
+            m.put("motivo", "el lote está " + est + " en la empresa del funcionario");
+            bandeja.encolar(parId, LOTE_ANULACION_RECHAZADA, m);
+            return;
+        }
+        Long id = largo(l.get("id"));
+        Integer enLiq = jdbc.queryForObject("select count(distinct i.funcionario_id) from convenio.lote_item i where i.lote_id = ? and ("
+                + " exists (select 1 from rrhh.liquidacion_item li join rrhh.liquidacion_sueldo ls on ls.id = li.liquidacion_id"
+                + "   where li.referencia_tipo = '" + ConvenioLoteDescuentos.REF_TIPO + "' and li.referencia_id = i.id and ls.estado <> 'ANULADA')"
+                + " or exists (select 1 from rrhh.liquidacion_final_item fi join rrhh.liquidacion_final lf on lf.id = fi.liquidacion_final_id"
+                + "   where fi.referencia_tipo = '" + ConvenioLoteDescuentos.REF_TIPO + "' and fi.referencia_id = i.id and lf.estado <> 'ANULADA'))",
+                Integer.class, id);
+        String problema = enLiq != null && enLiq > 0 ? "ya está en la liquidación de " + enLiq + " funcionario(s)"
+                : deudas.problemaParaAnularDeLote(l.get("deuda_uuid") == null ? null : String.valueOf(l.get("deuda_uuid")));
+        if (problema != null) {
+            evento(id, est, est, entero(l.get("version")), "PAR", "anulación rechazada: " + problema, mensaje, null);
+            m.put("motivo", problema);
+            bandeja.encolar(parId, LOTE_ANULACION_RECHAZADA, m);
+            return;
+        }
+        deudas.anularDeLote(l.get("deuda_uuid") == null ? null : String.valueOf(l.get("deuda_uuid")), "lote anulado de común acuerdo");
+        jdbc.update("update convenio.lote_item set vigente = false where lote_id = ?", id);
+        cambiar(l, "ANULADO", "PAR", texto(p, "motivo"), mensaje, null);
+        bandeja.encolar(parId, LOTE_ANULADO, m);
+    }
+
+    /** Acreedora: la empleadora aceptó; revierte la deuda, libera las cuotas y devuelve las ventas a su estado previo. */
+    private void anularAcreedora(Map<String, Object> l, UUID mensaje, String motivo) {
+        Long id = largo(l.get("id"));
+        deudas.anularDeLote(l.get("deuda_uuid") == null ? null : String.valueOf(l.get("deuda_uuid")), "lote anulado de común acuerdo");
+        List<Map<String, Object>> ventas = jdbc.queryForList("select i.venta_credito_id, i.sucursal_id, min(i.cuota_id) as cuota_id,"
+                + " min(i.estado_previo_venta) as previo from convenio.lote_item i where i.lote_id = ? and i.vigente and i.tipo = 'CONSUMO'"
+                + " group by i.venta_credito_id, i.sucursal_id", id);
+        jdbc.update("update convenio.lote_item set vigente = false where lote_id = ?", id);
+        cambiar(l, "ANULADO", "PAR", motivo, mensaje, null);
+        for (Map<String, Object> v : ventas) {
+            Object previo = v.get("previo");
+            if (previo == null || "FINALIZADO".equals(previo)) continue;
+            Long vcId = largo(v.get("venta_credito_id")), sucId = largo(v.get("sucursal_id"));
+            Integer pendientes = jdbc.queryForObject("select count(*) from financiero.venta_credito_cuota c where c.venta_credito_id = ? and c.sucursal_id = ?"
+                    + " and c.cobro_id is null and coalesce(c.activo, true) and " + REMANENTE_SQL + " > 0", Integer.class, vcId, sucId);
+            if (pendientes == null || pendientes == 0) continue;
+            com.franco.dev.domain.financiero.VentaCreditoCuota c = ventasCredito.cuota(largo(v.get("cuota_id")), sucId);
+            if (c != null && c.getVentaCredito() != null
+                    && c.getVentaCredito().getEstado() == com.franco.dev.domain.financiero.enums.EstadoVentaCredito.FINALIZADO)
+                ventasCredito.revertirFinalizacion(c.getVentaCredito(),
+                        com.franco.dev.domain.financiero.enums.EstadoVentaCredito.valueOf(String.valueOf(previo)));
+        }
+    }
+
     // ================================================================== EMPLEADORA
 
     /** RRHH observa un ítem del lote recibido (no es funcionario, monto en disputa…). */
@@ -506,12 +602,87 @@ public class CierreConvenioService {
                     cambiar(l, "APLICADO", "PAR", null, mensaje, null);
                 }
                 return;
+            case LOTE_ANULACION_PEDIDA:
+                if (!config.habilitada()) throw new IllegalStateException("Red apagada: la anulación queda en la bandeja");
+                recibirAnulacionPedida(l, parId, mensaje, p);
+                return;
+            case LOTE_ANULACION_RECHAZADA:
+                if ("ANULACION_PEDIDA".equals(est)) cambiar(l, "APLICADO", "PAR", "anulación rechazada: " + texto(p, "motivo"), mensaje, null);
+                return;
             case LOTE_ANULADO:
-                if (!"APLICADO".equals(est) && !"ANULADO".equals(est)) cambiar(l, "ANULADO", "PAR", texto(p, "motivo"), mensaje, null);
+                if ("ANULADO".equals(est)) return;
+                if ("ACREEDORA".equals(l.get("rol_propio")) && "ANULACION_PEDIDA".equals(est)) {
+                    anularAcreedora(l, mensaje, texto(p, "motivo"));
+                } else if ("EMPLEADORA".equals(l.get("rol_propio")) && !"APLICADO".equals(est)) {
+                    jdbc.update("update convenio.lote_item set vigente = false where lote_id = ?", largo(l.get("id")));
+                    cambiar(l, "ANULADO", "PAR", texto(p, "motivo"), mensaje, null);
+                } else {
+                    log.error("CONVENIO_LOTE_DESCUADRE lote {}: LOTE_ANULADO sobre un lote {} ({})", uuid, est, l.get("rol_propio"));
+                }
                 return;
             default:
                 throw new ConvenioErrorPermanente("Tipo de lote no soportado todavía: " + tipo);
         }
+    }
+
+    // ================================================================== automático y monitoreo
+
+    /** Período a cerrar hoy para un par: el último cuyo corte ya pasó. */
+    static String periodoACerrar(Integer diaCorte, LocalDateTime ahora) {
+        YearMonth ym = YearMonth.from(ahora);
+        return LoteHash.corte(ym.toString(), diaCorte).isAfter(ahora) ? ym.minusMonths(1).toString() : ym.toString();
+    }
+
+    /** Pares (como acreedora) y períodos sin ningún lote MENSUAL todavía, para el cierre automático del día siguiente al corte. */
+    public List<Object[]> cierresPendientes() {
+        List<Object[]> out = new ArrayList<>();
+        if (!config.habilitada()) return out;
+        for (Map<String, Object> p : jdbc.queryForList("select p.id, p.dia_corte from convenio.empresa_par p where p.activo and p.inicio_red is not null"
+                + " and exists (select 1 from convenio.vinculo v where v.empresa_par_id = p.id and v.cliente_id is not null)")) {
+            String periodo = periodoACerrar(entero(p.get("dia_corte")), LocalDateTime.now());
+            Integer hay = jdbc.queryForObject("select count(*) from convenio.lote where empresa_par_id = ? and rol_propio = 'ACREEDORA'"
+                    + " and tipo = 'MENSUAL' and periodo = ?", Integer.class, p.get("id"), periodo);
+            if (hay != null && hay == 0) out.add(new Object[]{largo(p.get("id")), periodo});
+        }
+        return out;
+    }
+
+    /** Vínculos dados de baja (desde el inicio de la red) sin lote EGRESO, con el día de la baja ya cerrado. */
+    public List<Object[]> egresosPendientes() {
+        List<Object[]> out = new ArrayList<>();
+        if (!config.habilitada()) return out;
+        for (Map<String, Object> v : jdbc.queryForList("select v.empresa_par_id, v.id_remoto from convenio.vinculo v join convenio.empresa_par p on p.id = v.empresa_par_id"
+                + " where p.activo and p.inicio_red is not null and v.estado = 'BAJA' and v.fecha_baja is not null"
+                + " and v.fecha_baja >= p.inicio_red and date_trunc('day', v.fecha_baja) + interval '1 day' <= now()"
+                + " and not exists (select 1 from convenio.lote l where l.empresa_par_id = v.empresa_par_id and l.rol_propio = 'ACREEDORA'"
+                + "   and l.tipo = 'EGRESO' and l.id_remoto_funcionario = v.id_remoto and l.corte = date_trunc('day', v.fecha_baja) + interval '1 day')"))
+            out.add(new Object[]{largo(v.get("empresa_par_id")), String.valueOf(v.get("id_remoto"))});
+        return out;
+    }
+
+    /**
+     * B4: ventas a crédito de vinculados dados de baja hechas después del día de la baja (offline, con el crédito ya en
+     * 0). No entran en ningún lote: la acreedora las absorbe o las cobra por su cuenta.
+     */
+    public List<Map<String, Object>> ventasPosterioresALaBaja(Long parId) {
+        return jdbc.queryForList("select v.id_remoto, v.nombre_remoto, v.fecha_baja, vc.id as venta_credito_id, vc.sucursal_id, vc.creado_en, vc.saldo_total"
+                + " from convenio.vinculo v join financiero.venta_credito vc on vc.cliente_id = v.cliente_id"
+                + " where v.empresa_par_id = ? and v.estado = 'BAJA' and v.fecha_baja is not null"
+                + "   and vc.creado_en >= date_trunc('day', v.fecha_baja) + interval '1 day' and vc.estado in ('ABIERTO','EN_MORA','INCOBRABLE')"
+                + " order by v.id_remoto, vc.creado_en", parId);
+    }
+
+    /** Alertas en el log (cada pasada del scheduler de vencidos). Devuelve cuántas. */
+    public int alertar() {
+        int n = 0;
+        for (Map<String, Object> l : jdbc.queryForList("select uuid::text as uuid, empresa_par_id, rol_propio, estado, actualizado_en from convenio.lote"
+                + " where (estado in ('PROPUESTO','OBSERVADO','ANULACION_PEDIDA') and actualizado_en < now() - interval '3 days')"
+                + "    or (estado = 'CONFIRMADO' and actualizado_en < now() - interval '4 hours')")) {
+            log.warn("CONVENIO_LOTE_TRABADO lote {} ({} con la par {}) en {} desde {}", l.get("uuid"), l.get("rol_propio"),
+                    l.get("empresa_par_id"), l.get("estado"), l.get("actualizado_en"));
+            n++;
+        }
+        return n;
     }
 
     // ================================================================== consultas

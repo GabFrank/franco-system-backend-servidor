@@ -138,6 +138,39 @@ public class DeudaEmpresaService {
         return deudaUuid;
     }
 
+    /**
+     * #746 F4: por qué no se puede anular la deuda CONVENIO de un lote (pagos, movimientos o compensaciones vivos), o
+     * null si se puede. Toma la deuda con FOR UPDATE.
+     */
+    public String problemaParaAnularDeLote(String deudaUuid) {
+        if (deudaUuid == null) return null;
+        List<Map<String, Object>> l = jdbc.queryForList("select * from convenio.deuda_empresa where uuid = cast(? as uuid) for update", deudaUuid);
+        if (l.isEmpty()) return null;
+        Long id = largo(l.get(0).get("id"));
+        Integer movs = jdbc.queryForObject("select count(*) from convenio.deuda_movimiento where deuda_id = ? and estado <> 'ANULADO'", Integer.class, id);
+        if (movs != null && movs > 0) return "la deuda del lote tiene pagos o movimientos: primero hay que anularlos";
+        if (reservas.reservada(id) || reservas.conCompensacionAplicada(id)) return "la deuda del lote está en una compensación: primero hay que anularla";
+        Long spId = largo(l.get(0).get("solicitud_pago_id"));
+        if (spId != null) {
+            BigDecimal pagado = jdbc.queryForObject("select coalesce(monto_pagado, 0) from operaciones.solicitud_pago where id = ?", BigDecimal.class, spId);
+            if (pagado != null && pagado.signum() > 0) return "la deuda del lote ya tiene pagos en esta empresa";
+        }
+        return null;
+    }
+
+    /** #746 F4: anula de este lado la deuda CONVENIO de un lote anulado de común acuerdo (revierte lo aplicado). */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void anularDeLote(String deudaUuid, String motivo) {
+        if (deudaUuid == null) return;
+        List<Map<String, Object>> l = jdbc.queryForList("select * from convenio.deuda_empresa where uuid = cast(? as uuid) for update", deudaUuid);
+        if (l.isEmpty()) return;
+        Map<String, Object> d = new HashMap<>(l.get(0));
+        String estado = String.valueOf(d.get("estado"));
+        if ("CONFIRMADO".equals(estado) || "APLICADO".equals(estado) || "DESCUADRE".equals(estado)) revertirAplicada(d, null, motivo);
+        else if ("PROPUESTO".equals(estado) || "ANULACION_PENDIENTE".equals(estado))
+            cambiarEstado(d, "ANULADO", "LOCAL", motivo, null, null);
+    }
+
     /** Id del lote EMPLEADORA confirmado/aplicado cuya deuda derivada es {@code deudaUuid} con ese total, o null. */
     private Long loteConfirmadoDeDeuda(Long empresaParId, String deudaUuid, BigDecimal monto) {
         List<Map<String, Object>> l = jdbc.queryForList("select id, uuid::text as uuid, version, total from convenio.lote"

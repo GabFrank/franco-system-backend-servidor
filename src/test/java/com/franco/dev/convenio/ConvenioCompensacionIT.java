@@ -1136,4 +1136,41 @@ class ConvenioCompensacionIT {
             System.out.println("CONCURRENCIA vuelta " + vuelta + ": " + est + ", aplicados " + n);
         }
     }
+
+    // Desvío 2 — la anulación llega antes que la confirmación y agota los reintentos: queda en ERROR en la bandeja,
+    // las deudas siguen reservadas en Bodega y el scheduler de vencidos de Farmacia la reenvía; al llegar en orden, las dos ANULADO.
+    @Test
+    void anulacionAgotaReintentosYElSchedulerLaReenvia() {
+        String[] e = escenario();
+        BigDecimal bCxc = saldoCliente(bJdbc, PAR_EN_BODEGA), fCxc = saldoCliente(fJdbc, PAR_EN_FARMACIA);
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000000", e[1], "1000000"), null).get("uuid"));
+        assertEquals(1, bodegaEnvia());
+        fComp().confirmar(uuid, null);
+        fComp().pedirAnulacion(uuid, "mal tomada", null);
+        // Se retiene la confirmación y la anulación sale sola, en su último intento.
+        fJdbc.update("update convenio.bandeja_salida set proximo_intento = now() + interval '1 day' where empresa_par_id = ? and tipo = ?",
+                PAR_EN_FARMACIA, CompensacionService.COMP_CONFIRMADA);
+        fJdbc.update("update convenio.bandeja_salida set intentos = ? where empresa_par_id = ? and tipo = ?",
+                BandejaSalidaService.MAX_INTENTOS - 1, PAR_EN_FARMACIA, CompensacionService.COMP_ANULACION_PEDIDA);
+        farmaciaEnvia();
+        assertEquals("ERROR", fJdbc.queryForObject("select estado from convenio.bandeja_salida where empresa_par_id = ? and tipo = ?",
+                String.class, PAR_EN_FARMACIA, CompensacionService.COMP_ANULACION_PEDIDA));
+        assertEquals("PROPUESTO", estadoComp(bJdbc, uuid));
+        assertEquals("ANULACION_PENDIENTE", estadoComp(fJdbc, uuid));
+        assertTrue(bJdbc.queryForObject("select count(*) from convenio.compensacion_item i join convenio.compensacion c on c.id = i.compensacion_id"
+                + " where c.uuid = cast(? as uuid) and i.reserva_activa", Integer.class, uuid) > 0, "Bodega sigue reservada");
+        // Llega la confirmación y vence: el scheduler de Farmacia reenvía la anulación.
+        fJdbc.update("update convenio.bandeja_salida set proximo_intento = now() where empresa_par_id = ? and tipo = ?",
+                PAR_EN_FARMACIA, CompensacionService.COMP_CONFIRMADA);
+        assertTrue(farmaciaEnvia() >= 1);
+        fJdbc.update("update convenio.compensacion set vence_en = now() - interval '1 minute' where uuid = cast(? as uuid)", uuid);
+        assertTrue(fComp().avisarVencidos() >= 1);
+        entregarTodo();
+        assertEquals("ANULADO", estadoComp(bJdbc, uuid));
+        assertEquals("ANULADO", estadoComp(fJdbc, uuid));
+        assertEquals(0, bCxc.compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)));
+        assertEquals(0, fCxc.compareTo(saldoCliente(fJdbc, PAR_EN_FARMACIA)));
+        assertEquals(0, bJdbc.queryForObject("select count(*) from convenio.compensacion_item i join convenio.compensacion c on c.id = i.compensacion_id"
+                + " where c.uuid = cast(? as uuid) and i.reserva_activa", Integer.class, uuid), "sin reservas colgadas");
+    }
 }

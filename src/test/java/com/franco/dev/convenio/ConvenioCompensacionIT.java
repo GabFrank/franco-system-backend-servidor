@@ -610,4 +610,32 @@ class ConvenioCompensacionIT {
         assertEquals("ANULADO", estadoComp(bJdbc, uuid));
         assertEquals(0, clienteAntes.compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)), "la cuenta del cliente vuelve a como estaba");
     }
+
+    // 16) Falla inesperada al escribir el 2.º ítem (después de asentar el 1.º): no queda nada a medias; CONFIRMADO con error y se reintenta.
+    @Test
+    void fallaEnSegundoItemNoDejaNadaAMedias() {
+        String[] e = escenario();
+        BigDecimal clienteAntes = saldoCliente(bJdbc, PAR_EN_BODEGA);
+        Long spId = ((Number) deuda(bJdbc, e[1]).get("solicitud_pago_id")).longValue();
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000000", e[1], "1000000"), null).get("uuid"));
+        entregarTodo();
+        bJdbc.execute("create or replace function convenio.it_falla_sp() returns trigger language plpgsql as $$ begin"
+                + " if new.id = " + spId + " then raise exception 'falla inyectada IT'; end if; return new; end $$");
+        bJdbc.execute("create trigger it_falla_sp before update on operaciones.solicitud_pago for each row execute function convenio.it_falla_sp()");
+        try {
+            fComp().confirmar(uuid, null);
+            entregarTodo();
+            assertEquals("CONFIRMADO", estadoComp(bJdbc, uuid));
+            assertNotNull(bJdbc.queryForObject("select error_aplicacion from convenio.compensacion where uuid = cast(? as uuid)", String.class, uuid));
+            assertEquals(0, clienteAntes.compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)), "el 1.er ítem no quedó asentado");
+            assertEquals(0, bJdbc.queryForObject("select count(*) from convenio.compensacion_item i join convenio.compensacion c on c.id = i.compensacion_id"
+                    + " where c.uuid = cast(? as uuid) and (i.movimiento_cliente_id is not null or i.aplicado_en is not null)", Integer.class, uuid));
+        } finally {
+            bJdbc.execute("drop trigger if exists it_falla_sp on operaciones.solicitud_pago");
+            bJdbc.execute("drop function if exists convenio.it_falla_sp()");
+        }
+        bComp.aplicar(uuid, null);
+        assertEquals("APLICADO", estadoComp(bJdbc, uuid));
+        igual("1000000", sp(bJdbc, e[1]).get("pagado"));
+    }
 }

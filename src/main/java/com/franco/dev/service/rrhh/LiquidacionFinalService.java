@@ -80,6 +80,9 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
     private final VentaCreditoRepository ventaCreditoRepository;
     private final PenalizacionRepository penalizacionRepository;
     private final CreditoConvenioService creditoConvenioService;
+    /** Descuentos por lotes de la red de convenios (#746 F4); null en tests unitarios sin contexto. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.franco.dev.convenio.ConvenioLoteDescuentos loteDescuentos;
     private final com.franco.dev.repository.rrhh.AguinaldoRepository aguinaldoRepository;
     private final BaseRemunerativaService baseRemunerativaService;
     private final PrestamoCuotaDescuentoService prestamoCuotaDescuentoService;
@@ -477,6 +480,27 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
                 // Las cuotas de venta a credito son en guaranies.
                 itemRepository.save(en(m, monedaService.guarani(), it));
             }
+            // #746 F4: todo lo pendiente de lotes de la red (también el lote EGRESO), después de las cuotas propias.
+            if (loteDescuentos != null) {
+                BigDecimal disp = disponibleFiniquito(lf);
+                for (com.franco.dev.convenio.ConvenioLoteDescuentos.Linea l :
+                        loteDescuentos.planificar(f.getId(), null, disp, null, lf.getId())) {
+                    LiquidacionFinalItem it = descItem(lf, l.descripcion, l.monto, l.loteItemId,
+                            com.franco.dev.convenio.ConvenioLoteDescuentos.REF_TIPO);
+                    if (l.reintegro) it.setTipo(LiquidacionItemTipo.HABER);
+                    itemRepository.save(en(m, monedaService.guarani(), it));
+                }
+            }
+        }
+    }
+
+    /** #746 F4 (B1): no se aprueba ni paga descontando un lote de la red que está en anulación. */
+    private void exigirLotesConvenio(Long lfId) {
+        if (loteDescuentos == null) return;
+        try {
+            loteDescuentos.exigirLotesAplicados("liquidacion_final_item", "liquidacion_final_id", lfId);
+        } catch (IllegalStateException e) {
+            throw new GraphQLException(e.getMessage());
         }
     }
 
@@ -681,6 +705,7 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
         // Con lock: no aprueba con el total de antes de que otro elimine un ítem en paralelo.
         LiquidacionFinal lf = repository.lockById(id).orElseThrow(() -> new GraphQLException("Liquidacion final no encontrada"));
         if (lf.getEstado() != LiquidacionFinalEstado.BORRADOR) throw new GraphQLException("Solo se aprueba un BORRADOR");
+        exigirLotesConvenio(lf.getId());
         // Aprobado con total negativo no se puede pagar y queda trabado en APROBADA (issue #515).
         exigirTotalNoNegativo(lf);
         lf.setEstado(LiquidacionFinalEstado.APROBADA);
@@ -720,6 +745,7 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
     public LiquidacionFinal pagar(Long id, Long cajaVirtualId) {
         LiquidacionFinal lf = repository.findById(id).orElseThrow(() -> new GraphQLException("Liquidacion final no encontrada"));
         if (lf.getEstado() != LiquidacionFinalEstado.APROBADA) throw new GraphQLException("Solo se paga una APROBADA");
+        exigirLotesConvenio(lf.getId());
         // Sin este corte el EGRESO se postea con la cantidad negada y saca de la caja
         // justamente lo que habria que cobrar.
         exigirTotalNoNegativo(lf);

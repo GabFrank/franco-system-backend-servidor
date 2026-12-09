@@ -25,11 +25,13 @@ public class ConvenioRecepcionService {
     private final CompensacionService compensaciones;
     private final ObjectMapper objectMapper;
     private final ConvenioFuncionarioReceptor funcionarios;
+    private final CierreConvenioService cierres;
 
     public ConvenioRecepcionService(JdbcTemplate jdbc, DeudaEmpresaService deudas, DeudaMovimientoService movimientos,
                                     CompensacionService compensaciones, ObjectMapper objectMapper,
-                                    ConvenioFuncionarioReceptor funcionarios) {
+                                    ConvenioFuncionarioReceptor funcionarios, CierreConvenioService cierres) {
         this.funcionarios = funcionarios;
+        this.cierres = cierres;
         this.jdbc = jdbc;
         this.deudas = deudas;
         this.movimientos = movimientos;
@@ -49,7 +51,7 @@ public class ConvenioRecepcionService {
     public String recibir(Long empresaParId, UUID uuid, String tipo, String payload) {
         if (!"PING".equals(tipo) && !DeudaEmpresaService.TIPOS_MENSAJE.contains(tipo)
                 && !DeudaMovimientoService.TIPOS_MENSAJE.contains(tipo) && !CompensacionService.TIPOS_MENSAJE.contains(tipo)
-                && !ConvenioFuncionarioReceptor.TIPOS_MENSAJE.contains(tipo))
+                && !ConvenioFuncionarioReceptor.TIPOS_MENSAJE.contains(tipo) && !CierreConvenioService.TIPOS_MENSAJE.contains(tipo))
             throw new ConvenioErrorPermanente("Tipo de envío no soportado: " + tipo);
         int n = jdbc.update("insert into convenio.recibido (uuid, empresa_par_id, tipo) values (?,?,?) on conflict (uuid) do nothing",
                 uuid, empresaParId, tipo);
@@ -64,6 +66,7 @@ public class ConvenioRecepcionService {
             if (DeudaMovimientoService.TIPOS_MENSAJE.contains(tipo)) movimientos.recibir(empresaParId, uuid, tipo, p);
             else if (CompensacionService.TIPOS_MENSAJE.contains(tipo)) compensaciones.recibir(empresaParId, uuid, tipo, p);
             else if (ConvenioFuncionarioReceptor.TIPOS_MENSAJE.contains(tipo)) funcionarios.recibir(empresaParId, tipo, p);
+            else if (CierreConvenioService.TIPOS_MENSAJE.contains(tipo)) cierres.recibir(empresaParId, uuid, tipo, p);
             else deudas.recibir(empresaParId, uuid, tipo, p);
         }
         return OK;

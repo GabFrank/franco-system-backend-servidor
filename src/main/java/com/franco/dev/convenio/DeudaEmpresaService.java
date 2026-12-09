@@ -116,6 +116,39 @@ public class DeudaEmpresaService {
         return uuid;
     }
 
+    /**
+     * #746 F4: deuda CONVENIO de un lote de cierre APLICADO (la acreedora la propone con uuid derivado del lote). Sin
+     * control de duplicado por monto: el uuid es único por lote y versión. La empleadora la confirma sola.
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public String proponerDeLote(Long empresaParId, String deudaUuid, BigDecimal total, LocalDate fecha, String concepto) {
+        Map<String, Object> par = parActiva(empresaParId);
+        if (rucPropio == null || rucPropio.trim().isEmpty())
+            throw new IllegalStateException("Falta convenio.propio.ruc en este servidor");
+        if (!jdbc.queryForList("select 1 from convenio.deuda_empresa where uuid = cast(? as uuid)", deudaUuid).isEmpty())
+            return deudaUuid;
+        BigDecimal m = DeudaHash.montoValido(total, "PYG");
+        String conc = DeudaHash.concepto(concepto);
+        String rucPar = String.valueOf(par.get("ruc"));
+        String hash = DeudaHash.calcular(deudaUuid, "CONVENIO", rucPropio, rucPar, "PYG", m, fecha, null, null, null, conc);
+        Long id = insertar(deudaUuid, empresaParId, "ACREEDORA", rucPropio, rucPar, "CONVENIO", "PYG", m, fecha, null, null,
+                null, conc, "PROPUESTO", "PROPIO", hash, null);
+        evento(id, null, "PROPUESTO", "LOCAL", "lote de cierre", null, null);
+        bandeja.encolar(empresaParId, DEUDA_PROPUESTA, payload(buscarPorId(id)));
+        return deudaUuid;
+    }
+
+    /** Id del lote EMPLEADORA confirmado/aplicado cuya deuda derivada es {@code deudaUuid} con ese total, o null. */
+    private Long loteConfirmadoDeDeuda(Long empresaParId, String deudaUuid, BigDecimal monto) {
+        List<Map<String, Object>> l = jdbc.queryForList("select id, uuid::text as uuid, version, total from convenio.lote"
+                + " where empresa_par_id = ? and rol_propio = 'EMPLEADORA' and estado in ('CONFIRMADO','APLICADO')", empresaParId);
+        for (Map<String, Object> r : l) {
+            String esperado = CierreConvenioService.deudaUuid(String.valueOf(r.get("uuid")), ((Number) r.get("version")).intValue());
+            if (esperado.equals(deudaUuid) && ((BigDecimal) r.get("total")).compareTo(monto) == 0) return largo(r.get("id"));
+        }
+        return null;
+    }
+
     /** La árbitra (la que no propuso) confirma: aplica en su sistema y le avisa a la otra. */
     @Transactional
     public Map<String, Object> confirmar(String uuid, Long usuarioId) {
@@ -358,7 +391,9 @@ public class DeudaEmpresaService {
         if (!somosAcreedora && !somosDeudora)
             throw new ConvenioErrorPermanente("Los RUC de la deuda no son los de estas dos empresas");
         String tipo = texto(p, "tipo");
-        if (!TIPOS.contains(tipo)) throw new ConvenioErrorPermanente("Tipo de deuda no válido: " + tipo);
+        boolean deLote = "CONVENIO".equals(tipo);
+        if (!TIPOS.contains(tipo) && !deLote) throw new ConvenioErrorPermanente("Tipo de deuda no válido: " + tipo);
+        if (deLote && !somosDeudora) throw new ConvenioErrorPermanente("Una deuda de convenio la propone la acreedora");
         String iso = String.valueOf(texto(p, "monedaIso")).toUpperCase();
         BigDecimal monto;
         try {
@@ -380,9 +415,16 @@ public class DeudaEmpresaService {
         }
         Long empresaParId = largo(par.get("id"));
         boolean monedaOk = resolverMoneda(iso) != null;
+        if (deLote && loteConfirmadoDeDeuda(empresaParId, uuid, monto) == null)
+            throw new ConvenioErrorPermanente("La deuda de convenio " + uuid + " no corresponde a un lote confirmado acá por ese total");
         Long id = insertar(uuid, empresaParId, somosAcreedora ? "ACREEDORA" : "DEUDORA", rucAcr, rucDeu, tipo, iso, monto,
                 fDoc, fVen, cuotas, interes, conc, "PROPUESTO", "PAR", hash, null);
         evento(id, null, "PROPUESTO", "PAR", null, mensajeUuid, null);
+        if (deLote && monedaOk) {
+            // #746 F4: la deuda sale de un lote que esta empresa ya revisó y confirmó con ese total: se confirma sola.
+            confirmar(uuid, null);
+            return;
+        }
         if (!monedaOk) {
             Map<String, Object> d = bloquear(uuid);
             cambiarEstado(d, "RECHAZADO", "LOCAL", "moneda no disponible: " + iso, null, null);

@@ -1,0 +1,53 @@
+# Red de convenios (#746) F4: cierre mensual por lote.
+type ConvenioLoteItem {
+    item_uuid: String
+    tipo: String
+    id_remoto: String
+    funcionario_id: Int
+    documento: String
+    nombre: String
+    venta_credito_id: Int
+    sucursal_id: Int
+    fecha_venta: String
+    monto: String
+    estado_empleadora: String
+    motivo_observacion: String
+    vigente: Boolean
+    ajuste_de: String
+}
+
+type ConvenioLote {
+    uuid: String!
+    empresa_par_id: Int
+    rol_propio: String
+    tipo: String
+    periodo: String
+    id_remoto_funcionario: String
+    inicio: String
+    corte: String
+    version: Int
+    estado: String
+    total: String
+    hash_sha256: String
+    deuda_uuid: String
+    arrastre: String
+    forzado_motivo: String
+    error_aplicacion: String
+    actualizado_en: String
+    items: [ConvenioLoteItem]
+}
+
+extend type Query {
+    convenioLotes(empresaParId: ID, estado: String): [ConvenioLote]
+    convenioLote(uuid: String!): ConvenioLote
+}
+
+extend type Mutation {
+    convenioLoteProponer(empresaParId: ID!, periodo: String!, forzarReplica: Boolean, motivo: String): ConvenioLote
+    convenioLoteProponerEgreso(empresaParId: ID!, idRemoto: String!): ConvenioLote
+    convenioLoteItemRetirar(uuid: String!, itemUuid: String!, motivo: String!): ConvenioLote
+    convenioLoteReproponer(uuid: String!, motivo: String): ConvenioLote
+    convenioLoteItemObservar(uuid: String!, itemUuid: String!, motivo: String!): ConvenioLote
+    convenioLoteConfirmar(uuid: String!): ConvenioLote
+    convenioEmpresaParCierre(empresaParId: ID!, diaCorte: Int, liquidaEnSistema: Boolean, inicioRed: String, motivo: String!): Int
+}

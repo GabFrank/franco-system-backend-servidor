@@ -517,4 +517,28 @@ class ConvenioCompensacionIT {
         assertTrue(comps <= 1, "a lo sumo una compensación en curso");
         assertFalse(comps == 1 && pagos > 0, "no puede haber una compensación en curso y un pago abierto sobre la misma deuda");
     }
+
+    // 11) Con reserva no se pasa a manual; con compensación aplicada tampoco (primero se anula).
+    @Test
+    void desvincularConCompensacion() {
+        String[] e = escenario();
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000000", e[1], "1000000"), null).get("uuid"));
+        assertThrows(IllegalArgumentException.class, () -> bDeudas.desvincular(e[1], "manual", false, false, null));
+        assertEquals(1, bodegaEnvia());
+        fComp().confirmar(uuid, null);
+        entregarTodo();
+        assertEquals("APLICADO", estadoComp(bJdbc, uuid));
+        assertThrows(IllegalArgumentException.class, () -> bDeudas.desvincular(e[1], "manual", false, false, null));
+    }
+
+    // 12) Pedido de anulación que llega antes que la confirmación (reordenado): se reintenta, no se descarta.
+    @Test
+    void anulacionAntesDeLaConfirmacionSeReintenta() throws Exception {
+        String[] e = escenario();
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000000", e[1], "1000000"), null).get("uuid"));
+        com.fasterxml.jackson.databind.JsonNode p = objectMapper.readTree("{\"uuid\":\"" + uuid + "\",\"motivo\":\"x\"}");
+        assertThrows(IllegalStateException.class, () -> new TransactionTemplate(bTx).executeWithoutResult(st ->
+                bComp.recibir(PAR_EN_BODEGA, UUID.randomUUID(), CompensacionService.COMP_ANULACION_PEDIDA, p)));
+        assertEquals("PROPUESTO", estadoComp(bJdbc, uuid));
+    }
 }

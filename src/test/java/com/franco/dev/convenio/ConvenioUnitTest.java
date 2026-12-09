@@ -180,4 +180,20 @@ class ConvenioUnitTest {
         assertThrows(GraphQLException.class, r::convenioPing);
         verifyNoInteractions(auditoria);
     }
+
+    // F2c: con la red apagada ninguna mutación de compensación toca la base (las deudas quedan congeladas, no se mueven).
+    @Test
+    void compensacionConRedApagadaNoMuta() {
+        org.springframework.jdbc.core.JdbcTemplate jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
+        CompensacionService s = new CompensacionService(jdbc, mock(BandejaSalidaService.class), mock(DeudaEmpresaService.class),
+                mock(DeudaMovimientoService.class), mock(com.franco.dev.service.financiero.ClienteCuentaService.class), config(false),
+                mock(org.springframework.transaction.PlatformTransactionManager.class), "80011111-1", 72);
+        String u = java.util.UUID.randomUUID().toString();
+        assertThrows(IllegalStateException.class, () -> s.proponer(1L, Collections.emptyList(), null));
+        assertThrows(IllegalStateException.class, () -> s.confirmar(u, null));
+        assertThrows(IllegalStateException.class, () -> s.rechazar(u, "x", null));
+        assertThrows(IllegalStateException.class, () -> s.retirar(u, "x", null));
+        assertThrows(IllegalStateException.class, () -> s.pedirAnulacion(u, "x", null));
+        verifyNoInteractions(jdbc);
+    }
 }

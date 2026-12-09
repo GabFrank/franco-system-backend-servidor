@@ -33,13 +33,14 @@ public class ConvenioGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
     private final TesoreriaSecurityService seguridad;
     private final DeudaEmpresaService deudas;
     private final DeudaMovimientoService movimientos;
+    private final CompensacionService compensaciones;
     private final String nombrePropio;
     private final String rucPropio;
 
     public ConvenioGraphQL(ConvenioConfig config, EmpresaParService empresas, ConvenioTokenService tokens,
                            BandejaSalidaService bandeja, ConvenioRecepcionService recepcion,
                            TesoreriaSecurityService seguridad, DeudaEmpresaService deudas,
-                           DeudaMovimientoService movimientos,
+                           DeudaMovimientoService movimientos, CompensacionService compensaciones,
                            @Value("${convenio.propio.nombre:}") String nombrePropio,
                            @Value("${convenio.propio.ruc:}") String rucPropio) {
         this.config = config;
@@ -50,6 +51,7 @@ public class ConvenioGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
         this.seguridad = seguridad;
         this.deudas = deudas;
         this.movimientos = movimientos;
+        this.compensaciones = compensaciones;
         this.nombrePropio = nombrePropio;
         this.rucPropio = rucPropio;
     }
@@ -315,5 +317,91 @@ public class ConvenioGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
         } catch (IllegalArgumentException | IllegalStateException | org.springframework.dao.EmptyResultDataAccessException e) {
             throw new GraphQLException(e.getMessage());
         }
+    }
+
+    // ---- compensaciones (#746 F2c) ----
+
+    @lombok.Data
+    public static class CompensacionItemInput {
+        private String deuda;
+        private String monto;
+    }
+
+    private static List<CompensacionService.Item> items(List<CompensacionItemInput> in) {
+        List<CompensacionService.Item> r = new java.util.ArrayList<>();
+        if (in != null) for (CompensacionItemInput x : in)
+            r.add(new CompensacionService.Item(x.getDeuda(), x.getMonto() == null ? null : new java.math.BigDecimal(x.getMonto())));
+        return r;
+    }
+
+    private interface Op {
+        Map<String, Object> run();
+    }
+
+    private Map<String, Object> admin(Op op) {
+        exigirAdmin();
+        try {
+            return op.run();
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            throw error(e);
+        }
+    }
+
+    public List<Map<String, Object>> convenioSugerirCompensacion(Long empresaParId, String monedaIso) {
+        exigirAdmin();
+        List<Map<String, Object>> r = new java.util.ArrayList<>();
+        for (CompensacionService.Item it : compensaciones.sugerir(empresaParId, monedaIso)) {
+            Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("deuda", it.deuda);
+            m.put("monto", it.monto.toPlainString());
+            r.add(m);
+        }
+        return r;
+    }
+
+    public Map<String, Object> convenioProponerCompensacion(Long empresaParId, List<CompensacionItemInput> items) {
+        return admin(() -> compensaciones.proponer(empresaParId, items(items), usuarioId()));
+    }
+
+    public Map<String, Object> convenioConfirmarCompensacion(String uuid) {
+        return admin(() -> compensaciones.confirmar(uuid, usuarioId()));
+    }
+
+    public Map<String, Object> convenioRechazarCompensacion(String uuid, String motivo) {
+        return admin(() -> compensaciones.rechazar(uuid, motivo, usuarioId()));
+    }
+
+    public Map<String, Object> convenioRetirarCompensacion(String uuid, String motivo) {
+        return admin(() -> compensaciones.retirar(uuid, motivo, usuarioId()));
+    }
+
+    public Map<String, Object> convenioPedirAnulacionCompensacion(String uuid, String motivo) {
+        return admin(() -> compensaciones.pedirAnulacion(uuid, motivo, usuarioId()));
+    }
+
+    /** Reintento local: también con la red apagada (completa lo que las dos ya acordaron). */
+    public Map<String, Object> convenioAplicarCompensacion(String uuid) {
+        if (!seguridad.hasAnyRole(ROL_ADMIN)) throw new GraphQLException("No autorizado: hace falta el rol ADMIN o CONVENIO ADMIN.");
+        try {
+            return compensaciones.aplicar(uuid, usuarioId());
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            throw error(e);
+        }
+    }
+
+    public List<Map<String, Object>> convenioCompensaciones(Long empresaParId, String estado) {
+        exigirAdmin();
+        return compensaciones.listar(empresaParId, estado);
+    }
+
+    public Map<String, Object> convenioCompensacion(String uuid) {
+        exigirAdmin();
+        return compensaciones.buscar(uuid);
+    }
+
+    /** Con la red apagada también: para saber qué deudas quedaron congeladas. */
+    public List<Map<String, Object>> convenioCompensacionesPendientes() {
+        if (!seguridad.hasAnyRole(ROL_ADMIN)) throw new GraphQLException("No autorizado: hace falta el rol ADMIN o CONVENIO ADMIN.");
+        return compensaciones.pendientes();
     }
 }

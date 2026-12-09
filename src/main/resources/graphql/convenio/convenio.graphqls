@@ -97,6 +97,45 @@ type ConvenioPing {
     empresaParId: Int
 }
 
+type ConvenioCompensacionItem {
+    deuda: String
+    rol_propio: String
+    monto: String
+    reserva_activa: Boolean
+    monto_gs_asentado: String
+    monto_pagado_aplicado: String
+    aplicado_en: String
+    revertido_en: String
+}
+
+type ConvenioCompensacion {
+    id: ID
+    uuid: String
+    empresa_par_id: Int
+    rol_propio: String
+    moneda_iso: String
+    monto: String
+    estado: String
+    estado_previo: String
+    error_aplicacion: String
+    aplicado_en: String
+    revertido_en: String
+    motivo: String
+    creado_en: String
+    actualizado_en: String
+    items: [ConvenioCompensacionItem]
+}
+
+type ConvenioCompensacionSugerida {
+    deuda: String
+    monto: String
+}
+
+input ConvenioCompensacionItemInput {
+    deuda: String!
+    monto: String!
+}
+
 extend type Query {
     convenioEmpresasPar: [ConvenioEmpresaPar]
     convenioTokens(empresaParId: ID!): [ConvenioToken]
@@ -105,6 +144,10 @@ extend type Query {
     convenioDeudas(empresaParId: ID, estado: String): [ConvenioDeuda]
     convenioSaldoEmpresa(empresaParId: ID!): [ConvenioSaldo]
     convenioMovimientosDeuda(deudaUuid: String!): [ConvenioMovimiento]
+    convenioSugerirCompensacion(empresaParId: ID!, monedaIso: String!): [ConvenioCompensacionSugerida]
+    convenioCompensaciones(empresaParId: ID, estado: String): [ConvenioCompensacion]
+    convenioCompensacion(uuid: String!): ConvenioCompensacion
+    convenioCompensacionesPendientes: [ConvenioCompensacion]
 }
 
 extend type Mutation {
@@ -129,4 +172,10 @@ extend type Mutation {
     convenioConciliarMovimiento(uuid: String!, plata: ConvenioPlataInput!, motivoDiferencia: String): ConvenioMovimiento
     convenioRechazarMovimiento(uuid: String!, motivo: String!): ConvenioMovimiento
     convenioDesvincularDeuda(uuid: String!, motivo: String!): ConvenioDeuda
+    convenioProponerCompensacion(empresaParId: ID!, items: [ConvenioCompensacionItemInput]!): ConvenioCompensacion
+    convenioConfirmarCompensacion(uuid: String!): ConvenioCompensacion
+    convenioRechazarCompensacion(uuid: String!, motivo: String!): ConvenioCompensacion
+    convenioRetirarCompensacion(uuid: String!, motivo: String): ConvenioCompensacion
+    convenioPedirAnulacionCompensacion(uuid: String!, motivo: String!): ConvenioCompensacion
+    convenioAplicarCompensacion(uuid: String!): ConvenioCompensacion
 }

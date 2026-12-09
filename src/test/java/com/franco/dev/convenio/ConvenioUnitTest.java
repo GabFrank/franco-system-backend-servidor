@@ -196,4 +196,24 @@ class ConvenioUnitTest {
         assertThrows(IllegalStateException.class, () -> s.pedirAnulacion(u, "x", null));
         verifyNoInteractions(jdbc);
     }
+
+    // F2c: sin el rol CONVENIO ADMIN (o ADMIN) ninguna operación de compensación llega al servicio, con la red encendida.
+    @Test
+    void compensacionSinRolNoLlegaAlServicio() {
+        TesoreriaSecurityService seguridad = mock(TesoreriaSecurityService.class);
+        when(seguridad.hasAnyRole(any())).thenReturn(false);
+        CompensacionService comp = mock(CompensacionService.class);
+        ConvenioGraphQL g = new ConvenioGraphQL(config(true), mock(EmpresaParService.class), mock(ConvenioTokenService.class),
+                mock(BandejaSalidaService.class), mock(ConvenioRecepcionService.class), seguridad, mock(DeudaEmpresaService.class),
+                mock(DeudaMovimientoService.class), comp, "Empresa", "80000001-1");
+        java.util.List<org.junit.jupiter.api.function.Executable> ops = Arrays.asList(
+                () -> g.convenioSugerirCompensacion(1L, "PYG"),
+                () -> g.convenioProponerCompensacion(1L, Collections.emptyList()),
+                () -> g.convenioConfirmarCompensacion("u"), () -> g.convenioRechazarCompensacion("u", "x"),
+                () -> g.convenioRetirarCompensacion("u", "x"), () -> g.convenioPedirAnulacionCompensacion("u", "x"),
+                () -> g.convenioAplicarCompensacion("u"), () -> g.convenioCompensaciones(1L, null),
+                () -> g.convenioCompensacion("u"), () -> g.convenioCompensacionItems("u"), g::convenioCompensacionesPendientes);
+        for (org.junit.jupiter.api.function.Executable op : ops) assertThrows(GraphQLException.class, op);
+        verifyNoInteractions(comp);
+    }
 }

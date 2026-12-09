@@ -629,6 +629,11 @@ public class CompensacionService {
     /** Reenvía el último mensaje de lo que espera a la otra empresa y avisa una vez; reintenta aplicar las CONFIRMADO. */
     public int avisarVencidos() {
         if (!config.habilitada()) return 0;
+        // Ventana del desvío 1 (aplicar después del commit del acuerdo): si el proceso cayó entre el acuerdo y el aplicar,
+        // queda CONFIRMADO sin aplicar. Se reintenta en cada pasada, sin esperar el vencimiento.
+        for (String u : jdbc.queryForList("select uuid::text from convenio.compensacion where estado = 'CONFIRMADO'"
+                + " and actualizado_en < now() - interval '2 minutes'", String.class))
+            aplicarEnTransaccionPropia(u, null);
         List<Map<String, Object>> l = jdbc.queryForList("select uuid::text as uuid from convenio.compensacion where estado in"
                 + " ('PROPUESTO','RETIRO_PENDIENTE','CONFIRMADO','DESCUADRE','ANULACION_PENDIENTE') and vence_en < now()");
         int n = 0;

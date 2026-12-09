@@ -904,4 +904,141 @@ class ConvenioCompensacionIT {
         assertEquals("APLICADO", estadoComp(fJdbc, uuid));
         igual("1000000", sp(bJdbc, e[1]).get("pagado"));
     }
+
+    // ------------------------------------------------------------------ 2.ª auditoría: pruebas 5, 6, 8, ventana del desvío 1, RETIRO_PENDIENTE
+
+    private void reservaEnCurso(JdbcTemplate j, long par, String deudaUuid) {
+        Long cid = j.queryForObject("insert into convenio.compensacion (uuid, empresa_par_id, rol_propio, estado, hash_sha256)"
+                + " values (gen_random_uuid(), ?, 'PROPONENTE', 'PROPUESTO', repeat('a', 64)) returning id", Long.class, par);
+        j.update("insert into convenio.compensacion_item (compensacion_id, deuda_id, monto, reserva_activa) values (?, ?, 1, true)",
+                cid, deuda(j, deudaUuid).get("id"));
+    }
+
+    private void bloqueadaPorReserva(org.junit.jupiter.api.function.Executable op, String que) {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, op, que);
+        assertTrue(e.getMessage().contains("compensación en curso"), que + ": " + e.getMessage());
+    }
+
+    private int compsEn(JdbcTemplate j, String uuid) {
+        return j.queryForObject("select count(*) from convenio.compensacion where uuid = cast(? as uuid)", Integer.class, uuid);
+    }
+
+    // Plan 5: propuesta con hash inválido, RUC ajeno o rol no opuesto → error permanente y nada guardado en la árbitra.
+    @Test
+    void protocoloInvalidoNoGuardaNada() throws Exception {
+        String[] e = escenario();
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "500000", e[1], "500000"), null).get("uuid"));
+        com.fasterxml.jackson.databind.node.ObjectNode prop = (com.fasterxml.jackson.databind.node.ObjectNode) objectMapper.readTree(
+                bJdbc.queryForObject("select payload::text from convenio.bandeja_salida where empresa_par_id = ? and tipo = ? order by id desc limit 1",
+                        String.class, PAR_EN_BODEGA, CompensacionService.COMP_PROPUESTA));
+        List<com.fasterxml.jackson.databind.node.ObjectNode> malas = Arrays.asList(
+                prop.deepCopy().put("hash", "0".repeat(64)),                 // hash inválido
+                prop.deepCopy().put("monto", "999999"),                      // datos que no coinciden con el hash
+                prop.deepCopy().put("rucProponente", "80099999-9"),          // RUC ajeno
+                prop.deepCopy().put("rucArbitra", RUC_BODEGA));              // rol no opuesto (la árbitra sería la misma proponente)
+        for (com.fasterxml.jackson.databind.node.ObjectNode m : malas) {
+            assertThrows(ConvenioErrorPermanente.class, () -> fRecibe(CompensacionService.COMP_PROPUESTA, m), m.toString());
+            assertEquals(0, compsEn(fJdbc, uuid), "nada guardado");
+            assertEquals(0, fJdbc.queryForObject("select count(*) from convenio.compensacion_item i join convenio.deuda_empresa d on d.id = i.deuda_id"
+                    + " where d.empresa_par_id = ? and i.reserva_activa", Integer.class, PAR_EN_FARMACIA), "nada reservado");
+        }
+        entregarTodo();
+        assertEquals("PROPUESTO", estadoComp(fJdbc, uuid), "la propuesta íntegra sí entra");
+    }
+
+    // Plan 6: la árbitra rechaza sola (con motivo) si la deuda pasó a manual, es de otro par, es de otra moneda o no tiene saldo.
+    @Test
+    void arbitraRechazaAutomaticamente() {
+        String[] e = escenario();
+        Map<String, String[]> casos = new LinkedHashMap<>();
+        casos.put("manual", new String[]{"update convenio.deuda_empresa set manual_desde = now() where uuid = cast(? as uuid)",
+                "update convenio.deuda_empresa set manual_desde = null where uuid = cast(? as uuid)"});
+        casos.put("moneda", new String[]{"update convenio.deuda_empresa set moneda_iso = 'USD' where uuid = cast(? as uuid)",
+                "update convenio.deuda_empresa set moneda_iso = 'PYG' where uuid = cast(? as uuid)"});
+        casos.put("saldo", new String[]{"update convenio.deuda_empresa set monto = 500000 where uuid = cast(? as uuid)",
+                "update convenio.deuda_empresa set monto = 4000000 where uuid = cast(? as uuid)"});
+        fJdbc.update("insert into convenio.empresa_par (id, nombre, ruc, url_api, rol, cliente_id, proveedor_id, activo)"
+                + " select 900003, 'Otra IT', '80033333-3', 'https://otra.invalid', rol, cliente_id, proveedor_id, true from convenio.empresa_par where id = ?", PAR_EN_FARMACIA);
+        casos.put("otro par", new String[]{"update convenio.deuda_empresa set empresa_par_id = 900003 where uuid = cast(? as uuid)",
+                "update convenio.deuda_empresa set empresa_par_id = " + PAR_EN_FARMACIA + " where uuid = cast(? as uuid)"});
+        try {
+            for (Map.Entry<String, String[]> c : casos.entrySet()) {
+                fJdbc.update(c.getValue()[0], e[1]);
+                try {
+                    String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000000", e[1], "1000000"), null).get("uuid"));
+                    entregarTodo();
+                    assertEquals("RECHAZADO", estadoComp(bJdbc, uuid), c.getKey());
+                    String motivo = bJdbc.queryForObject("select string_agg(coalesce(detalle, ''), ' | ') from convenio.compensacion_evento"
+                            + " where compensacion_id = (select id from convenio.compensacion where uuid = cast(? as uuid))", String.class, uuid);
+                    assertTrue(motivo != null && motivo.replace("|", "").trim().length() > 0, c.getKey() + ": el rechazo trae el motivo: " + motivo);
+                } finally {
+                    fJdbc.update(c.getValue()[1], e[1]);
+                }
+            }
+        } finally {
+            fJdbc.update("delete from convenio.empresa_par where id = 900003");
+        }
+        // Y libera: con todo en orden, la misma propuesta pasa.
+        aplicadaEnLasDosComp(e, "1000000", "1000000");
+    }
+
+    // Plan 8: con la deuda reservada fallan pagar, desembolso, devolución, conciliar, rechazar, anular movimiento y desvincular.
+    @Test
+    void conReservaFallanTodasLasOperaciones() {
+        String[] e = escenario(); // e[0]: préstamo de Bodega a Farmacia
+        String p2 = UUID.randomUUID().toString();
+        fMov().pagar(e[0], p2, lineaBanco("1000000"), fUsuario());
+        assertEquals(1, farmaciaEnvia());
+        bMov.conciliar(p2, porBanco("1000000"), null, null);
+        entregarTodo();
+        String p = UUID.randomUUID().toString();
+        fMov().pagar(e[0], p, lineaBanco("1000000"), fUsuario());
+        assertEquals(1, farmaciaEnvia());
+        reservaEnCurso(bJdbc, PAR_EN_BODEGA, e[0]);
+        reservaEnCurso(fJdbc, PAR_EN_FARMACIA, e[0]);
+        bloqueadaPorReserva(() -> bMov.conciliar(p, porBanco("1000000"), null, null), "conciliar");
+        bloqueadaPorReserva(() -> bMov.rechazar(p, "x", null), "rechazar");
+        bloqueadaPorReserva(() -> bMov.registrarDevolucion(p2, UUID.randomUUID().toString(), porBanco("1000000"), "x", null), "devolución");
+        bloqueadaPorReserva(() -> bMov.registrarDesembolso(e[0], UUID.randomUUID().toString(), porBanco("100000"), null), "desembolso");
+        bloqueadaPorReserva(() -> fMov().pedirAnulacion(p, "x", null), "anular movimiento");
+        bloqueadaPorReserva(() -> fMov().pagar(e[0], UUID.randomUUID().toString(), lineaBanco("100000"), fUsuario()), "pagar");
+        assertThrows(IllegalArgumentException.class, () -> fDeudas.desvincular(e[0], "manual", false, false, null), "desvincular");
+        // Control: sin la reserva, la misma operación pasa.
+        bJdbc.update("update convenio.compensacion_item set reserva_activa = false where deuda_id = ?", deuda(bJdbc, e[0]).get("id"));
+        bMov.conciliar(p, porBanco("1000000"), null, null);
+    }
+
+    // Ventana del desvío 1: el proceso cae después del commit del acuerdo y antes de aplicar (CONFIRMADO sin error y con reserva).
+    // Mientras tanto las deudas siguen reservadas; la pasada del scheduler la aplica sin esperar el vencimiento.
+    @Test
+    void caidaEntreAcuerdoYAplicarLaCompletaElScheduler() {
+        String[] e = escenario();
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000000", e[1], "1000000"), null).get("uuid"));
+        entregarTodo();
+        // Simula la caída en Farmacia: el acuerdo quedó confirmado (y su mensaje encolado) pero el aplicar nunca corrió.
+        fJdbc.update("update convenio.compensacion set estado = 'CONFIRMADO', error_aplicacion = null, actualizado_en = now() - interval '10 minutes'"
+                + " where uuid = cast(? as uuid)", uuid);
+        assertEquals(1, fJdbc.queryForObject("select count(*) from convenio.compensacion_item i join convenio.compensacion c on c.id = i.compensacion_id"
+                + " where c.uuid = cast(? as uuid) and i.reserva_activa", Integer.class, uuid) > 0 ? 1 : 0, "las deudas siguen reservadas");
+        assertThrows(IllegalArgumentException.class, () -> fMov().pagar(e[0], UUID.randomUUID().toString(), lineaBanco("100000"), fUsuario()));
+        fComp().avisarVencidos();
+        assertEquals("APLICADO", estadoComp(fJdbc, uuid));
+        assertEquals(0, fJdbc.queryForObject("select count(*) from convenio.compensacion_item i join convenio.compensacion c on c.id = i.compensacion_id"
+                + " where c.uuid = cast(? as uuid) and i.reserva_activa", Integer.class, uuid), "libera al aplicar");
+        fComp().avisarVencidos();
+        assertEquals(2, fJdbc.queryForObject("select count(*) from convenio.compensacion_item i join convenio.compensacion c on c.id = i.compensacion_id"
+                + " where c.uuid = cast(? as uuid) and i.aplicado_en is not null", Integer.class, uuid), "una sola aplicación");
+    }
+
+    // Desvío 2 también en RETIRO_PENDIENTE: un pedido de anulación que llega antes de la confirmación se reintenta.
+    @Test
+    void anulacionEnRetiroPendienteSeReintenta() throws Exception {
+        String[] e = escenario();
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000000", e[1], "1000000"), null).get("uuid"));
+        entregarTodo();
+        bComp.retirar(uuid, "x", null);
+        assertEquals("RETIRO_PENDIENTE", estadoComp(bJdbc, uuid));
+        assertThrows(IllegalStateException.class, () -> bRecibe(CompensacionService.COMP_ANULACION_PEDIDA, json(uuid)));
+        assertEquals("RETIRO_PENDIENTE", estadoComp(bJdbc, uuid));
+    }
 }

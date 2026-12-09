@@ -185,11 +185,15 @@ public class InicioSesionService extends CrudService<InicioSesion, InicioSesionR
         repository.liberarTokenDeOtrasSesiones(token, sesionActivaId);
     }
 
+    /**
+     * Sesiones abiertas del usuario, la mas reciente primero: de aca sale
+     * {@code usuario.inicioSesion} y, con el, la sucursal que usa la app (#749).
+     */
     public Page<InicioSesion> findByUsuarioIdAndHoraFinIsNul(Long id, Long sucId, Pageable pageable) {
         if (sucId != null) {
-            return repository.findByUsuarioIdAndSucursalIdAndHoraFinIsNullOrderByIdDescSucursalIdDesc(id, sucId, pageable);
+            return repository.findAbiertasMasRecientePrimero(id, sucId, pageable);
         } else {
-            return repository.findByUsuarioIdAndHoraFinIsNullOrderByIdDescSucursalIdDesc(id, pageable);
+            return repository.findAbiertasMasRecientePrimero(id, pageable);
         }
     }
 

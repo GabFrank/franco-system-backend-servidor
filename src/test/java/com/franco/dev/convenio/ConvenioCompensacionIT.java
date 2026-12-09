@@ -1173,4 +1173,34 @@ class ConvenioCompensacionIT {
         assertEquals(0, bJdbc.queryForObject("select count(*) from convenio.compensacion_item i join convenio.compensacion c on c.id = i.compensacion_id"
                 + " where c.uuid = cast(? as uuid) and i.reserva_activa", Integer.class, uuid), "sin reservas colgadas");
     }
+
+    // Plan 12) DESCUADRE por saldo editado a mano en Bodega antes de aplicar: Bodega no asienta nada y la anulación
+    // acordada lo resuelve sin asientos en esa base; Farmacia (que sí aplicó) revierte.
+    @Test
+    void descuadrePorSaldoEditadoSeResuelveSinAsientos() {
+        String[] e = escenario();
+        BigDecimal bCxc = saldoCliente(bJdbc, PAR_EN_BODEGA), fCxc = saldoCliente(fJdbc, PAR_EN_FARMACIA);
+        Map<String, Object> bSp = sp(bJdbc, e[1]);
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000000", e[1], "1000000"), null).get("uuid"));
+        assertEquals(1, bodegaEnvia());
+        BigDecimal monto = bJdbc.queryForObject("select monto from convenio.deuda_empresa where uuid = cast(? as uuid)", BigDecimal.class, e[1]);
+        bJdbc.update("update convenio.deuda_empresa set monto = 500000 where uuid = cast(? as uuid)", e[1]);
+        fComp().confirmar(uuid, null);
+        assertEquals("APLICADO", estadoComp(fJdbc, uuid));
+        assertEquals(1, farmaciaEnvia());
+        assertEquals("DESCUADRE", estadoComp(bJdbc, uuid));
+        assertEquals(0, aplicados(bJdbc, uuid), "Bodega no asentó nada");
+        bJdbc.update("update convenio.deuda_empresa set monto = ? where uuid = cast(? as uuid)", monto, e[1]);
+        bComp.pedirAnulacion(uuid, "saldo editado", null);
+        entregarTodo();
+        assertEquals("ANULADO", estadoComp(bJdbc, uuid));
+        assertEquals("ANULADO", estadoComp(fJdbc, uuid));
+        assertEquals(0, bCxc.compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)));
+        assertEquals(0, fCxc.compareTo(saldoCliente(fJdbc, PAR_EN_FARMACIA)));
+        igual(String.valueOf(bSp.get("pagado")), sp(bJdbc, e[1]).get("pagado"));
+        assertEquals(0, (int) bJdbc.queryForObject("select count(*) from financiero.movimiento_cliente where descripcion like ?",
+                Integer.class, "%comp " + uuid + "%"), "sin asientos en Bodega");
+        assertEquals(1, (int) fJdbc.queryForObject("select count(*) from financiero.movimiento_cliente where tipo = 'AJUSTE_POSITIVO'"
+                + " and descripcion like ?", Integer.class, "Reversión compensación convenio · comp " + uuid + "%"), "Farmacia revierte una vez");
+    }
 }

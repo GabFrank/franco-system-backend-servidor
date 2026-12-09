@@ -24,6 +24,26 @@ public interface InicioSesionRepository extends HelperRepository<InicioSesion, E
 
     Page<InicioSesion> findByUsuarioIdAndSucursalIdAndHoraFinIsNullOrderByIdDescSucursalIdDesc(Long id, Long sucId, Pageable page);
 
+    /**
+     * Sesiones abiertas del usuario, la mas reciente primero.
+     *
+     * No se ordena por id: la clave es (id, sucursal_id) y cada sucursal numera
+     * sus sesiones por separado, asi que el id mas alto puede ser una sesion de
+     * hace semanas en otra sucursal (#749). El id solo desempata.
+     */
+    @Query(value = "SELECT s FROM InicioSesion s WHERE s.usuario.id = :usuarioId AND s.horaFin IS NULL "
+            + "ORDER BY COALESCE(s.horaInicio, s.creadoEn) DESC NULLS LAST, s.id DESC, s.sucursalId DESC",
+            countQuery = "SELECT COUNT(s) FROM InicioSesion s WHERE s.usuario.id = :usuarioId AND s.horaFin IS NULL")
+    Page<InicioSesion> findAbiertasMasRecientePrimero(@Param("usuarioId") Long usuarioId, Pageable page);
+
+    @Query(value = "SELECT s FROM InicioSesion s WHERE s.usuario.id = :usuarioId AND s.sucursalId = :sucursalId "
+            + "AND s.horaFin IS NULL "
+            + "ORDER BY COALESCE(s.horaInicio, s.creadoEn) DESC NULLS LAST, s.id DESC, s.sucursalId DESC",
+            countQuery = "SELECT COUNT(s) FROM InicioSesion s WHERE s.usuario.id = :usuarioId "
+                    + "AND s.sucursalId = :sucursalId AND s.horaFin IS NULL")
+    Page<InicioSesion> findAbiertasMasRecientePrimero(@Param("usuarioId") Long usuarioId,
+                                                      @Param("sucursalId") Long sucursalId, Pageable page);
+
     List<InicioSesion> findByUsuarioIdInAndHoraFinIsNullOrderByIdDesc(Collection<Long> usuarioIds);
 
     List<InicioSesion> findByToken(String token);

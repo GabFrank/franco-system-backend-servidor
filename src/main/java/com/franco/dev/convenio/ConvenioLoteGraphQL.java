@@ -52,19 +52,22 @@ public class ConvenioLoteGraphQL implements GraphQLQueryResolver, GraphQLMutatio
             Object v = e.getValue();
             if (v instanceof BigDecimal) v = ((BigDecimal) v).toPlainString();
             else if (v instanceof java.util.Date || v instanceof java.time.temporal.Temporal) v = v.toString();
-            else if (v instanceof List) {
-                List<Object> l = new ArrayList<>();
-                for (Object x : (List<?>) v) l.add(x instanceof Map ? grafo(castMap(x)) : x);
-                v = l;
-            }
+            else if (v instanceof List) continue; // los ítems van por convenioLoteItems (un Map no admite listas anidadas)
             out.put(e.getKey(), v);
         }
         return out;
     }
 
     @SuppressWarnings("unchecked")
-    private static Map<String, Object> castMap(Object o) {
-        return (Map<String, Object>) o;
+    public List<Map<String, Object>> convenioLoteItems(String uuid) {
+        exigir(ROLES_RRHH);
+        List<Map<String, Object>> out = new ArrayList<>();
+        try {
+            for (Object x : (List<Object>) cierres.buscar(uuid).get("items")) out.add(grafo((Map<String, Object>) x));
+        } catch (RuntimeException e) {
+            throw new GraphQLException(e.getMessage());
+        }
+        return out;
     }
 
     private Map<String, Object> ejecutar(java.util.function.Supplier<Map<String, Object>> f) {

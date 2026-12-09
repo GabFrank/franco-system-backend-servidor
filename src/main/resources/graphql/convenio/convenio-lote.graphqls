@@ -34,12 +34,12 @@ type ConvenioLote {
     forzado_motivo: String
     error_aplicacion: String
     actualizado_en: String
-    items: [ConvenioLoteItem]
 }
 
 extend type Query {
     convenioLotes(empresaParId: ID, estado: String): [ConvenioLote]
     convenioLote(uuid: String!): ConvenioLote
+    convenioLoteItems(uuid: String!): [ConvenioLoteItem]
 }
 
 extend type Mutation {

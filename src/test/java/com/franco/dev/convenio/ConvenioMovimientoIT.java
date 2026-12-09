@@ -128,12 +128,17 @@ class ConvenioMovimientoIT {
         System.setProperty("CONVENIO_PAR_" + PAR_EN_FARMACIA + "_TOKEN", claveParaBodega);  // Farmacia → Bodega
     }
 
+    private final Map<String, BigDecimal> saldoOriginal = new HashMap<>();
+
     @AfterEach
     void limpiar() {
         for (JdbcTemplate j : Arrays.asList(bJdbc, fJdbc)) {
             j.update("delete from convenio.deuda_movimiento where deuda_id in (select id from convenio.deuda_empresa where empresa_par_id in (?,?))",
                     PAR_EN_BODEGA, PAR_EN_FARMACIA);
-            j.update("update financiero.cuenta_bancaria set saldo = 900000000 where id = 1");
+            // Cada caso arranca con el saldo original del banco (otras ITs prueban «sin saldo» sobre la misma cuenta).
+            BigDecimal original = saldoOriginal.computeIfAbsent(j == bJdbc ? "b" : "f",
+                    k -> j.queryForObject("select saldo from financiero.cuenta_bancaria where id = 1", BigDecimal.class));
+            j.update("update financiero.cuenta_bancaria set saldo = ? where id = 1", original);
             j.update("delete from convenio.deuda_evento where deuda_id in (select id from convenio.deuda_empresa where empresa_par_id in (?,?))",
                     PAR_EN_BODEGA, PAR_EN_FARMACIA);
             j.update("update convenio.deuda_empresa set movimiento_cliente_id = null where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);

@@ -34,6 +34,12 @@ public class CreditoConvenioService {
     @Autowired private LiquidacionItemRepository mensualItemRepository;
     @Autowired private LiquidacionFinalItemRepository finalItemRepository;
     @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @Autowired(required = false) private com.franco.dev.convenio.ConvenioLoteDescuentos lotesRed;
+
+    /** Descuentos por lotes de la red de convenios (#746 F4); null en tests con mocks. */
+    public com.franco.dev.convenio.ConvenioLoteDescuentos lotesRed() {
+        return lotesRed;
+    }
 
     /** Una cuota a cobrar en la liquidacion, con el monto (posiblemente parcial). */
     public static class CobroCuota {

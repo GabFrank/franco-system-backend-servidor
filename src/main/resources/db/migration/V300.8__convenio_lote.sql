@@ -79,20 +79,6 @@ CREATE INDEX IF NOT EXISTS ix_lote_item_funcionario ON convenio.lote_item (funci
 CREATE UNIQUE INDEX IF NOT EXISTS ux_lote_item_cuota_vigente ON convenio.lote_item (cuota_id, cuota_sucursal_id)
     WHERE vigente AND tipo = 'CONSUMO' AND cuota_id IS NOT NULL;
 
--- EMPLEADORA: lo descontado de cada ítem en una liquidación (mensual o final). El remanente del ítem = monto − Σ de
--- liquidaciones no anuladas.
-CREATE TABLE IF NOT EXISTS convenio.lote_descuento (
-    id                  bigserial PRIMARY KEY,
-    lote_item_id        bigint NOT NULL REFERENCES convenio.lote_item (id),
-    liquidacion_tipo    varchar(7) NOT NULL CHECK (liquidacion_tipo IN ('MENSUAL', 'FINAL')),
-    liquidacion_id      bigint NOT NULL,
-    liquidacion_item_id bigint NULL,
-    monto               numeric(18,0) NOT NULL,
-    anulado             boolean NOT NULL DEFAULT false,
-    creado_en           timestamp NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS ix_lote_descuento_item ON convenio.lote_descuento (lote_item_id) WHERE NOT anulado;
-
 -- Historial de estados del lote.
 CREATE TABLE IF NOT EXISTS convenio.lote_evento (
     id            bigserial PRIMARY KEY,

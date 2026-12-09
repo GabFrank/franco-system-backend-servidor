@@ -80,9 +80,6 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
     private final VentaCreditoRepository ventaCreditoRepository;
     private final PenalizacionRepository penalizacionRepository;
     private final CreditoConvenioService creditoConvenioService;
-    /** Descuentos por lotes de la red de convenios (#746 F4); null en tests unitarios sin contexto. */
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.franco.dev.convenio.ConvenioLoteDescuentos loteDescuentos;
     private final com.franco.dev.repository.rrhh.AguinaldoRepository aguinaldoRepository;
     private final BaseRemunerativaService baseRemunerativaService;
     private final PrestamoCuotaDescuentoService prestamoCuotaDescuentoService;
@@ -481,6 +478,7 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
                 itemRepository.save(en(m, monedaService.guarani(), it));
             }
             // #746 F4: todo lo pendiente de lotes de la red (también el lote EGRESO), después de las cuotas propias.
+            com.franco.dev.convenio.ConvenioLoteDescuentos loteDescuentos = creditoConvenioService == null ? null : creditoConvenioService.lotesRed();
             if (loteDescuentos != null) {
                 BigDecimal disp = disponibleFiniquito(lf);
                 for (com.franco.dev.convenio.ConvenioLoteDescuentos.Linea l :
@@ -496,6 +494,7 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
 
     /** #746 F4 (B1): no se aprueba ni paga descontando un lote de la red que está en anulación. */
     private void exigirLotesConvenio(Long lfId) {
+        com.franco.dev.convenio.ConvenioLoteDescuentos loteDescuentos = creditoConvenioService == null ? null : creditoConvenioService.lotesRed();
         if (loteDescuentos == null) return;
         try {
             loteDescuentos.exigirLotesAplicados("liquidacion_final_item", "liquidacion_final_id", lfId);

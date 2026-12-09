@@ -77,9 +77,6 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
     private final com.franco.dev.repository.financiero.PagoSolicitudDetalleRepository pagoSolicitudDetalleRepository;
     private final com.franco.dev.service.administrativo.JornadaService jornadaService;
     private final CreditoConvenioService creditoConvenioService;
-    /** Descuentos por lotes de la red de convenios (#746 F4); null en tests unitarios sin contexto. */
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.franco.dev.convenio.ConvenioLoteDescuentos loteDescuentos;
     private final LiquidacionConceptoService liquidacionConceptoService;
     private final PlatformTransactionManager transactionManager;
     private final PrestamoCuotaDescuentoService prestamoCuotaDescuentoService;
@@ -413,7 +410,8 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
             disponible = disponible.subtract(cc.monto);
         }
         // #746 F4: consumos en otras empresas de la red (lotes APLICADO), después de las cuotas propias.
-        if (loteDescuentos != null) {
+        com.franco.dev.convenio.ConvenioLoteDescuentos loteDescuentos = creditoConvenioService == null ? null : creditoConvenioService.lotesRed();
+            if (loteDescuentos != null) {
             for (com.franco.dev.convenio.ConvenioLoteDescuentos.Linea l :
                     loteDescuentos.planificar(f.getId(), liq.getPeriodo(), disponible, liq.getId(), null)) {
                 LiquidacionItem it = item(m, monedaService.guarani(), liq,
@@ -447,6 +445,7 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
     /** Neto disponible para cobrar convenio = Σ HABER − Σ DESCUENTO de los items ya armados. */
     /** #746 F4 (B1): no se aprueba ni paga descontando un lote de la red que está en anulación. */
     private void exigirLotesConvenio(Long liqId) {
+        com.franco.dev.convenio.ConvenioLoteDescuentos loteDescuentos = creditoConvenioService == null ? null : creditoConvenioService.lotesRed();
         if (loteDescuentos == null) return;
         try {
             loteDescuentos.exigirLotesAplicados("liquidacion_item", "liquidacion_id", liqId);

@@ -500,6 +500,88 @@ class ConvenioFuncionarioIT {
         assertTrue(enGrupo(cid, grupoAjenoF));
     }
 
+    // ---- 12c: el receptor toma el lock de fila del cliente (par → cliente): con el cliente trabado por otra
+    // transacción, la baja de la par A espera y se aplica recién al liberarlo ----
+    @Test
+    void elLockDeFilaDelClienteSerializaEventosDeParesDistintas() throws Exception {
+        fJdbc.update("update convenio.empresa_par set grupo_convenio_id = ? where id = ?", grupoAjenoF, PAR_OTRA_EN_FARMACIA);
+        Map<String, Object> a = new LinkedHashMap<>();
+        a.put("idRemoto", "95101"); a.put("tipoDoc", "CI"); a.put("documento", "778899085"); a.put("nombre", "IT LOCK CLIENTE"); a.put("version", 1);
+        recibirEnFarmacia(PAR_EN_FARMACIA, "FUNC_ALTA", a);
+        Long cid = ((Number) vinculo("95101").get("cliente_id")).longValue();
+        ExecutorService ex = Executors.newFixedThreadPool(1);
+        try (java.sql.Connection cn = fJdbc.getDataSource().getConnection()) {
+            cn.setAutoCommit(false);
+            try (java.sql.PreparedStatement ps = cn.prepareStatement("select id from personas.cliente where id = ? for update")) {
+                ps.setLong(1, cid);
+                ps.executeQuery();
+            }
+            Map<String, Object> bajaA = new LinkedHashMap<>();
+            bajaA.put("idRemoto", "95101"); bajaA.put("version", 2); bajaA.put("fechaEgreso", "2026-12-09");
+            Future<String> f1 = ex.submit(() -> recibirEnFarmacia(PAR_EN_FARMACIA, "FUNC_BAJA", bajaA));
+            assertThrows(java.util.concurrent.TimeoutException.class, () -> f1.get(3, TimeUnit.SECONDS),
+                    "la baja tiene que esperar el lock de fila del cliente");
+            assertEquals("ACTIVO", vinculo("95101").get("estado"));
+            // mientras espera, la otra transacción le da un alta de la par B al mismo cliente
+            try (java.sql.PreparedStatement ps = cn.prepareStatement("update personas.cliente set credito = 123 where id = ?")) {
+                ps.setLong(1, cid);
+                ps.executeUpdate();
+            }
+            cn.commit();
+            f1.get(60, TimeUnit.SECONDS);
+        } finally {
+            ex.shutdown();
+        }
+        assertEquals("BAJA", vinculo("95101").get("estado"));
+        credito(0, cliente(cid)); // recalculado después del commit ajeno: no queda el valor intermedio
+    }
+
+    // ---- 4: también es funcionario propio de la acreedora → a revisar, sin tocar su tipo ni su crédito ----
+    @Test
+    void funcionarioPropioQuedaARevisarSinTocarSuCliente() throws Exception {
+        Long cid = clienteFarmacia("778899130", "IT PROPIO", "NORMAL", 250000);
+        Long pid = fJdbc.queryForObject("select persona_id from personas.cliente where id = ?", Long.class, cid);
+        fJdbc.update("insert into personas.funcionario (persona_id, activo, fecha_ingreso) values (?, true, now())", pid);
+        Map<String, Object> a = new LinkedHashMap<>();
+        a.put("idRemoto", "98001"); a.put("tipoDoc", "CI"); a.put("documento", "778899130"); a.put("nombre", "IT PROPIO"); a.put("version", 1);
+        recibirEnFarmacia(PAR_EN_FARMACIA, "FUNC_ALTA", a);
+        Map<String, Object> v = vinculo("98001");
+        assertEquals(true, v.get("requiere_revision"));
+        assertEquals("También es funcionario propio de esta empresa", v.get("motivo_revision"));
+        assertNull(v.get("cliente_id"));
+        Map<String, Object> c = cliente(cid);
+        assertEquals("NORMAL", c.get("tipo"));
+        credito(250000, c);
+        assertFalse(enGrupo(cid, grupoF));
+    }
+
+    // ---- 3: documento de relleno y par sin grupo → a revisar, sin crear clientes ----
+    @Test
+    void rellenoYParSinGrupoQuedanARevisar() throws Exception {
+        Map<String, Object> a = new LinkedHashMap<>();
+        a.put("idRemoto", "98101"); a.put("tipoDoc", "CI"); a.put("documento", "0"); a.put("nombre", "IT RELLENO"); a.put("version", 1);
+        recibirEnFarmacia(PAR_EN_FARMACIA, "FUNC_ALTA", a);
+        assertEquals(true, vinculo("98101").get("requiere_revision"));
+        assertNull(vinculo("98101").get("cliente_id"));
+        fJdbc.update("update convenio.empresa_par set grupo_convenio_id = null where id = ?", PAR_EN_FARMACIA);
+        Map<String, Object> b = new LinkedHashMap<>(a);
+        b.put("idRemoto", "98102"); b.put("documento", "778899131"); b.put("nombre", "IT SIN GRUPO");
+        recibirEnFarmacia(PAR_EN_FARMACIA, "FUNC_ALTA", b);
+        assertEquals("La empresa par no tiene grupo de convenio configurado", vinculo("98102").get("motivo_revision"));
+        assertEquals(0, fJdbc.queryForObject("select count(*) from personas.persona where documento = '778899131'", Integer.class));
+    }
+
+    // ---- 10: adhesión SOLO_BAJA: el alta no viaja, la baja sí ----
+    @Test
+    void soloBajaMandaSoloBajas() {
+        Long f = funcionarioBodega("778899140", "IT SOLO BAJA");
+        adherir(f, "SOLO_BAJA");
+        assertEquals(0, enBodega(() -> bEmisor.emitirAltas(f, null)));
+        assertEquals(0, bJdbc.queryForObject("select count(*) from convenio.bandeja_salida where empresa_par_id = ? and tipo = 'FUNC_ALTA'", Integer.class, PAR_EN_BODEGA));
+        cambiarActivo(f, false);
+        assertEquals(1, bJdbc.queryForObject("select count(*) from convenio.bandeja_salida where empresa_par_id = ? and tipo = 'FUNC_BAJA'", Integer.class, PAR_EN_BODEGA));
+    }
+
     // ---- 14: restaurar uno y todos (cliente que estaba en un grupo manual) ----
     @Test
     void restaurarDevuelveElClienteASuEstadoPrevio() throws Exception {

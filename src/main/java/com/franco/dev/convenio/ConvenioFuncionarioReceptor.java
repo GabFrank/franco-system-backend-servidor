@@ -76,8 +76,9 @@ public class ConvenioFuncionarioReceptor {
         if (canonico != null) lockDocumento(canonico);
 
         Map<String, Object> v = vinculoPorRemoto(par, idRemoto);
-        if (v == null && canonico != null) v = vinculoVigentePorDocumento(par, tipoDoc, canonico);
+        // la versión es por funcionario de la empleadora: solo se compara contra el vínculo del mismo id
         if (v != null && version <= num(v.get("version"))) return; // viejo o duplicado lógico
+        if (v == null && canonico != null) v = vinculoVigentePorDocumento(par, tipoDoc, canonico); // reingreso con id nuevo
         if (v != null && esManual(v)) {
             // resuelto a mano: solo se actualiza la versión (las altas no pisan la decisión manual)
             jdbc.update("update convenio.vinculo set version = ?, nombre_remoto = coalesce(?, nombre_remoto), actualizado_en = now() where id = ?",
@@ -333,7 +334,7 @@ public class ConvenioFuncionarioReceptor {
     @Transactional
     public int restaurar(Long par, Long vinculoId) {
         List<Map<String, Object>> vs = jdbc.queryForList("select id, cliente_id from convenio.vinculo where"
-                + " (? is null or empresa_par_id = ?) and (? is null or id = ?) and motivo_revision is distinct from 'RESTAURADO'",
+                + " (cast(? as bigint) is null or empresa_par_id = ?) and (cast(? as bigint) is null or id = ?) and motivo_revision is distinct from 'RESTAURADO'",
                 par, par, vinculoId, vinculoId);
         int n = 0;
         for (Map<String, Object> v : vs) {
@@ -380,7 +381,8 @@ public class ConvenioFuncionarioReceptor {
 
     public List<Map<String, Object>> vinculos(Long par, String estado, Boolean soloRevision) {
         return jdbc.queryForList("select v.*, c.credito as credito_cliente from convenio.vinculo v left join personas.cliente c on c.id = v.cliente_id"
-                + " where (? is null or v.empresa_par_id = ?) and (? is null or v.estado = ?) and (? is null or v.requiere_revision = ?)"
+                + " where (cast(? as bigint) is null or v.empresa_par_id = ?) and (cast(? as text) is null or v.estado = ?)"
+                + " and (cast(? as boolean) is null or v.requiere_revision = ?)"
                 + " order by v.id", par, par, estado, estado, soloRevision, soloRevision);
     }
 

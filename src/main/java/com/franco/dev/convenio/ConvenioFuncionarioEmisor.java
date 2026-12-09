@@ -215,8 +215,8 @@ public class ConvenioFuncionarioEmisor {
     }
 
     public List<Map<String, Object>> adhesionesDe(Long funcionarioId, Long empresaParId) {
-        return jdbc.queryForList("select * from convenio.adhesion where (? is null or funcionario_id = ?)"
-                + " and (? is null or empresa_par_id = ?) order by id", funcionarioId, funcionarioId, empresaParId, empresaParId);
+        return jdbc.queryForList("select * from convenio.adhesion where (cast(? as bigint) is null or funcionario_id = ?)"
+                + " and (cast(? as bigint) is null or empresa_par_id = ?) order by id", funcionarioId, funcionarioId, empresaParId, empresaParId);
     }
 
     /**

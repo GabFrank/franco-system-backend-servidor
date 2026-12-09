@@ -118,12 +118,12 @@ class ConvenioFuncionarioIT {
             j.update("delete from convenio.cliente_previo where cliente_id in (select c.id from personas.cliente c join personas.persona p on p.id = c.persona_id where (p.documento like '778899%' or p.documento like '778.899.%'))");
             j.update("delete from personas.cliente_grupo_convenio where grupo_convenio_id in (select id from personas.grupo_convenio where nombre like 'IT %')");
             j.update("delete from personas.cliente_grupo_convenio where cliente_id in (select c.id from personas.cliente c join personas.persona p on p.id = c.persona_id where (p.documento like '778899%' or p.documento like '778.899.%'))");
-            j.update("delete from personas.grupo_convenio where nombre like 'IT %'");
             j.update("delete from convenio.recibido where empresa_par_id in (?,?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA, PAR_OTRA_EN_FARMACIA);
             j.update("delete from convenio.bandeja_salida where empresa_par_id in (?,?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA, PAR_OTRA_EN_FARMACIA);
             j.update("delete from convenio.auditoria_llamada where empresa_par_id in (?,?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA, PAR_OTRA_EN_FARMACIA);
             j.update("delete from convenio.token_tecnico where empresa_par_id in (?,?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA, PAR_OTRA_EN_FARMACIA);
             j.update("delete from convenio.empresa_par where id in (?,?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA, PAR_OTRA_EN_FARMACIA);
+            j.update("delete from personas.grupo_convenio where nombre like 'IT %'");
             j.update("delete from convenio.funcionario_version where funcionario_id in (select f.id from personas.funcionario f join personas.persona p on p.id = f.persona_id where (p.documento like '778899%' or p.documento like '778.899.%'))");
             j.update("delete from personas.funcionario where persona_id in (select id from personas.persona where (documento like '778899%' or documento like '778.899.%'))");
             j.update("delete from personas.cliente where persona_id in (select id from personas.persona where (documento like '778899%' or documento like '778.899.%'))");

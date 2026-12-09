@@ -260,7 +260,9 @@ public class DeudaMovimientoService {
         }
         // Lo informado entra completo y la diferencia sale (o entra) aparte, con su motivo.
         Plata entrada = copia(plata);
-        entrada.monto = convertir(informado, plata);
+        // Sin diferencia entra exactamente lo que se indicó (sin ida y vuelta por la cotización); con diferencia,
+        // lo informado convertido y la diferencia aparte.
+        entrada.monto = hayDiferencia ? convertir(informado, plata) : plata.monto;
         asentarEntrada(largo(m.get("id")), entrada, "Convenio " + m.get("tipo") + " · deuda " + d.get("uuid"), usuarioId);
         if (hayDiferencia) {
             Plata dif = copia(plata);
@@ -557,7 +559,7 @@ public class DeudaMovimientoService {
     /** De la moneda de la deuda a la de la caja/cuenta (inversa de enMonedaDeuda). */
     private static BigDecimal convertir(BigDecimal enDeuda, Plata p) {
         if (p.cotizacion == null || p.cotizacion.signum() <= 0 || p.cotizacion.compareTo(BigDecimal.ONE) == 0) return enDeuda;
-        return enDeuda.divide(p.cotizacion, 2, RoundingMode.HALF_UP);
+        return enDeuda.divide(p.cotizacion, "PYG".equalsIgnoreCase(p.monedaIso) ? 0 : 2, RoundingMode.HALF_UP);
     }
 
     /** Tope de diferencia en la moneda de la deuda: 1 % del monto y como mucho ₲ 50.000 equivalentes. */

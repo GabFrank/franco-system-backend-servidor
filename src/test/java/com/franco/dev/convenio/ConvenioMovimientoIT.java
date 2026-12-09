@@ -438,10 +438,6 @@ class ConvenioMovimientoIT {
         }
     }
 
-    private static boolean casiIgual(BigDecimal a, BigDecimal b) {
-        return a.subtract(b).abs().compareTo(BigDecimal.ONE) <= 0;
-    }
-
     // 9) Préstamo en USD pagado en guaraníes con cotización: la deuda baja en USD y la CxC en PYG por el CARGO.
     @Test
     void prestamoEnDolaresPagadoEnGuaranies() {
@@ -474,8 +470,8 @@ class ConvenioMovimientoIT {
         assertThrows(IllegalArgumentException.class, () -> bMov.conciliar(p, entra, null, null), "sin cotización no se adivina");
         entra.cotizacion = new BigDecimal("0.00014285714"); // PYG → USD
         bMov.conciliar(p, entra, null, null);
-        assertTrue(casiIgual(bAntes.add(new BigDecimal("7000000")), banco(bJdbc)), String.valueOf(banco(bJdbc)));
-        assertTrue(casiIgual(cxcAntes.subtract(new BigDecimal("7000000")), saldoCliente(bJdbc, PAR_EN_BODEGA)),
+        assertEquals(0, bAntes.add(new BigDecimal("7000000")).compareTo(banco(bJdbc)), "entra exacto: " + banco(bJdbc));
+        assertEquals(0, cxcAntes.subtract(new BigDecimal("7000000")).compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)),
                 "la CxC baja lo del CARGO: " + saldoCliente(bJdbc, PAR_EN_BODEGA));
         assertEquals(1, bodegaEnvia());
         assertEquals("CONCILIADO", estadoMov(fJdbc, p));

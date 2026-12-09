@@ -10,6 +10,7 @@ import com.roshka.sifen.core.types.TiTipDocRec;
 import com.franco.dev.domain.financiero.DocumentoElectronico;
 import com.franco.dev.domain.financiero.FacturaLegal;
 import com.franco.dev.domain.financiero.FacturaLegalItem;
+import com.franco.dev.domain.financiero.Moneda;
 import com.franco.dev.domain.financiero.PdvCaja;
 import graphql.GraphQLException;
 import com.franco.dev.domain.financiero.TimbradoDetalle;
@@ -17,6 +18,7 @@ import com.franco.dev.domain.financiero.dto.ResumenFacturasDto;
 import com.franco.dev.domain.operaciones.enums.VentaEstado;
 import com.franco.dev.domain.operaciones.Delivery;
 import com.franco.dev.domain.operaciones.Venta;
+import com.franco.dev.domain.operaciones.CobroDetalle;
 import com.franco.dev.domain.personas.Cliente;
 import com.franco.dev.domain.personas.Persona;
 import com.franco.dev.graphql.financiero.input.FacturaLegalInput;
@@ -24,6 +26,7 @@ import com.franco.dev.graphql.financiero.input.FacturaLegalItemInput;
 import com.franco.dev.security.Unsecured;
 import com.franco.dev.service.empresarial.SucursalService;
 import com.franco.dev.service.financiero.CambioService;
+import com.franco.dev.service.financiero.MonedaService;
 import com.franco.dev.service.financiero.DocumentoElectronicoService;
 import com.franco.dev.service.financiero.FacturaLegalItemService;
 import com.franco.dev.service.financiero.FacturaLegalService;
@@ -35,6 +38,8 @@ import com.franco.dev.service.financiero.dto.FacturaLegalFilialResponse;
 import com.franco.dev.service.sifen.SifenEventoService;
 import com.franco.dev.service.sifen.util.SifenTimbradoHelper;
 import com.franco.dev.service.impresion.ImpresionService;
+import com.franco.dev.service.impresion.AbreviaturaTicket;
+import com.franco.dev.service.impresion.PagosTicketAgrupador;
 import com.franco.dev.service.operaciones.CobroDetalleService;
 import com.franco.dev.service.operaciones.DeliveryService;
 import com.franco.dev.service.operaciones.VentaService;
@@ -138,6 +143,9 @@ public class FacturaLegalGraphQL implements GraphQLQueryResolver, GraphQLMutatio
 
     @Autowired
     private CambioService cambioService;
+
+    @Autowired
+    private MonedaService monedaService;
 
     @Autowired
     private ImpresionService impresionService;
@@ -916,6 +924,8 @@ public class FacturaLegalGraphQL implements GraphQLQueryResolver, GraphQLMutatio
                             Math.max(totalIva5ExtS.length(),
                                     Math.max(totalIva0ExtS.length(), totalFinalIvaExtS.length())))));
 
+            // Los Totales ya no usan este ancho (#758: van en filas de 32 columnas); queda para no cambiar
+            // la diagramacion de los items y del IVA, que siguen dependiendo de usarLayoutAlternativo.
             // Calcular ancho total de la línea de totales en layout normal
             // Formato: "USD. " (5 chars) + parcial (9 espacios reservados) + desc (9
             // espacios) + final (10 espacios) = 33 caracteres
@@ -1026,42 +1036,54 @@ public class FacturaLegalGraphQL implements GraphQLQueryResolver, GraphQLMutatio
                 }
             }
 
-            // Sección de totales en moneda extranjera
-            escpos.writeLF("------------Totales-------------");
-
-            // Usar layout alternativo si hay overflow
-            if (usarLayoutAlternativo) {
-                escpos.writeLF(monedaExtranjera.toUpperCase() + ".");
-                escpos.writeLF("Parcial: " + parcialExtStr);
-                escpos.writeLF("Desc.: " + descExtStr);
-                escpos.writeLF("Final: " + finalExtStr);
-            } else {
-                escpos.write("   "); // 4 espacios para moneda
-                escpos.write("   Parcial"); // 7 chars
-                escpos.write("    "); // 2 espacios = 9 total
-                escpos.write("Desc."); // 5 chars
-                escpos.write("     "); // 4 espacios = 9 total
-                escpos.writeLF("Final"); // 5 chars
-
-                // Línea de moneda extranjera
-                escpos.write(monedaExtranjera.toUpperCase() + ". ");
-                int espaciosParcialExt = 9 - parcialExtStr.length();
-                for (int i = 0; i < espaciosParcialExt; i++) {
-                    escpos.write(" ");
+            // Totales: la moneda de la factura a su cotizacion, despues Gs. y la otra moneda (#758).
+            escribirCabeceraTotales(escpos, descuento);
+            String isoFactura = AbreviaturaTicket.iso(monedaExtranjera);
+            Moneda monedaFactura = null;
+            List<Moneda> otras = new ArrayList<>();
+            try {
+                // shortcut: ids fijos 2 (REAL) y 3 (DOLAR) como el ticket en Gs.; pasar a codigo_iso cuando este cargado en todas las bases.
+                for (long idMoneda = 2; idMoneda <= 3; idMoneda++) {
+                    Moneda m = monedaService.findById(idMoneda).orElse(null);
+                    if (m == null) continue;
+                    if (monedaFactura == null && isoFactura != null && isoFactura.equals(AbreviaturaTicket.iso(m))) {
+                        monedaFactura = m;
+                    } else {
+                        otras.add(m);
+                    }
                 }
-                escpos.write(parcialExtStr);
-
-                int espaciosDescExt = 9 - descExtStr.length();
-                for (int i = 0; i < espaciosDescExt; i++) {
-                    escpos.write(" ");
+            } catch (Exception e) {
+                // Sin las otras monedas antes que sin ticket.
+                log.warn("Ticket de factura sin las otras monedas: {}", e.getMessage());
+                otras.clear();
+            }
+            escribirFilaTotales(escpos, monedaFactura != null ? AbreviaturaTicket.de(monedaFactura) + ". "
+                            : (isoFactura != null ? isoFactura : monedaExtranjera.toUpperCase()) + ".",
+                    formatearMonedaExtranjera(totalParcialExtranjera),
+                    formatearMonedaExtranjera(Math.abs(descuentoExtranjera)),
+                    formatearMonedaExtranjera(totalFinalExtranjera), descuento < 0);
+            NumberFormat gs = NumberFormat.getNumberInstance(Locale.GERMAN);
+            escribirFilaTotales(escpos, "Gs. ", gs.format(Math.round(totalParcialGs)),
+                    gs.format(Math.round(Math.abs(descuento))), gs.format(Math.round(totalFinal)), descuento < 0);
+            List<CobroDetalle> cobroDetalles = cobroDetallesDe(venta);
+            for (Moneda m : otras) {
+                Double delDia;
+                try {
+                    delDia = cambioService.findLastValorEnGsByMonedaIdOrDefault(m.getId(), null);
+                } catch (Exception e) {
+                    log.warn("Ticket de factura sin la cotizacion del dia de la moneda {}: {}", m.getId(), e.getMessage());
+                    delDia = null;
                 }
-                escpos.write(descExtStr);
+                Double cambio = cotizacionParaTicket(m, cobroDetalles, venta, delDia);
+                if (cambio == null) continue; // sin cotizacion la fila mostraria Gs. como si fueran de esa moneda
+                escribirFilaTotales(escpos, AbreviaturaTicket.de(m) + ". ",
+                        String.format(Locale.GERMAN, "%.2f", totalParcialGs / cambio),
+                        String.format(Locale.GERMAN, "%.2f", Math.abs(descuento) / cambio),
+                        String.format(Locale.GERMAN, "%.2f", totalFinal / cambio), descuento < 0);
+            }
 
-                int espaciosFinalExt = 10 - finalExtStr.length();
-                for (int i = 0; i < espaciosFinalExt; i++) {
-                    escpos.write(" ");
-                }
-                escpos.writeLF(finalExtStr);
+            for (String linea : lineasDetallesDePago(cobroDetalles)) {
+                escpos.writeLF(linea);
             }
 
             // Sección de liquidación IVA en moneda extranjera
@@ -1153,6 +1175,116 @@ public class FacturaLegalGraphQL implements GraphQLQueryResolver, GraphQLMutatio
             // Cierra la salida de este request y avisa si el envio fallo.
             escpos.close();
         }
+    }
+
+    /** Titulos de la tabla de totales; la columna del medio es Desc. o Aum. segun el signo del ajuste. */
+    private void escribirCabeceraTotales(EscPos escpos, Double descuento) throws IOException {
+        escpos.writeLF("------------Totales-------------");
+        // 4 (moneda) + 9 (Parcial) + 9 (Desc.) + 10 (Final) = 32
+        // La factura guarda el aumento como descuento negativo: aca va con su nombre y sin signo.
+        escpos.writeLF(String.format("%-4s%9s%9s%10s", "", "Parcial", descuento < 0 ? "Aum." : "Desc.", "Final"));
+    }
+
+    /**
+     * Una fila de totales en 32 columnas: 4 (moneda) + 9 (parcial) + 9 (desc./aum.) + 10 (final). Si un monto no
+     * entra con un espacio de separacion, esa moneda sale en varias lineas: nunca se corta un monto.
+     */
+    static String filaTotales(String moneda, String parcial, String ajuste, String fin, boolean aumento) {
+        String col = moneda.length() > 4 ? moneda.substring(0, 4) : moneda;
+        int maxParcial = col.length() == 4 && !col.endsWith(" ") ? 8 : 9;
+        if (moneda.length() <= 4 && parcial.length() <= maxParcial && ajuste.length() <= 8 && fin.length() <= 9) {
+            return String.format("%-4s%9s%9s%10s", col, parcial, ajuste, fin);
+        }
+        return moneda.trim() + "\n" + "Parcial: " + parcial + "\n" + (aumento ? "Aum.: " : "Desc.: ") + ajuste
+                + "\n" + "Final: " + fin;
+    }
+
+    private void escribirFilaTotales(EscPos escpos, String moneda, String parcial, String ajuste, String fin,
+            boolean aumento) throws IOException {
+        for (String linea : filaTotales(moneda, parcial, ajuste, fin, aumento).split("\n")) {
+            escpos.writeLF(linea);
+        }
+    }
+
+    /** Los detalles del cobro de la venta; vacio sin venta o sin cobro, o si no se pudieron leer. */
+    private List<CobroDetalle> cobroDetallesDe(Venta venta) {
+        try {
+            if (venta == null || venta.getCobro() == null || venta.getCobro().getId() == null) return new ArrayList<>();
+            List<CobroDetalle> l = cobroDetalleService.findByCobroId(venta.getCobro().getId(), venta.getSucursalId());
+            return l != null ? l : new ArrayList<>();
+        } catch (Exception e) {
+            // Sin Detalles antes que sin ticket: la reimpresion devolveria false.
+            log.warn("Ticket de factura sin detalle de pagos: {}", e.getMessage());
+            return new ArrayList<>();
+        }
+    }
+
+    /**
+     * Gs. por unidad de {@code moneda} para la fila de Totales: la del pago en esa moneda (asi cuadra con Detalles),
+     * si no la de la venta cuando se vendio en esa moneda, si no {@code delDia}. null si no hay ninguna.
+     */
+    static Double cotizacionParaTicket(Moneda moneda, List<CobroDetalle> cobroDetalles, Venta venta, Double delDia) {
+        for (CobroDetalle cd : cobroDetalles) {
+            if (!Boolean.TRUE.equals(cd.getPago()) || !MonedaService.misma(cd.getMoneda(), moneda)) continue;
+            if (cd.getCotizacion() != null && cd.getCotizacion().signum() > 0) return cd.getCotizacion().doubleValue();
+            if (cd.getCambio() != null && cd.getCambio() > 0) return cd.getCambio();
+        }
+        if (venta != null && MonedaService.misma(venta.getMoneda(), moneda) && venta.getCotizacion() != null
+                && venta.getCotizacion().signum() > 0) {
+            return venta.getCotizacion().doubleValue();
+        }
+        return delDia != null && delDia > 0 ? delDia : null;
+    }
+
+    /** Las lineas del bloque Detalles, de 32 columnas: 4 (moneda) + 18 (pago) + 10 (vuelto). Vacio sin pagos. */
+    static List<String> lineasDetallesDePago(List<CobroDetalle> cobroDetalleList) {
+        List<String> lineas = new ArrayList<>();
+        if (cobroDetalleList == null) return lineas;
+        // Una linea de aumento marcada tambien como vuelto (deliverys 2022-2024) no es vuelto: el aumento ya va
+        // en los totales y contarla aca lo mostraria dos veces.
+        Map<Long, List<CobroDetalle>> porMoneda = new java.util.LinkedHashMap<>();
+        for (CobroDetalle cd : cobroDetalleList) {
+            if (cd == null || cd.getMoneda() == null) continue;
+            if (Boolean.TRUE.equals(cd.getPago()) || esVuelto(cd)) {
+                porMoneda.computeIfAbsent(cd.getMoneda().getId(), k -> new ArrayList<>()).add(cd);
+            }
+        }
+        if (porMoneda.isEmpty()) return lineas;
+        lineas.add("------------Detalles------------");
+        lineas.add("              Pago        Vuelto"); // los titulos de siempre, sobre el valor y no al borde
+        for (List<CobroDetalle> detalles : porMoneda.values()) {
+            Moneda moneda = detalles.get(0).getMoneda();
+            String simbolo = AbreviaturaTicket.de(moneda) + ".";
+            double vuelto = 0.0;
+            for (CobroDetalle cd : detalles) {
+                if (esVuelto(cd) && cd.getValor() != null) vuelto += cd.getValor();
+            }
+            // El vuelto puede venir negativo de la base.
+            String vueltoStr = vuelto != 0 ? montoDetalle(moneda, Math.abs(vuelto)) : "0";
+            List<PagosTicketAgrupador.PagoAgrupado> pagos = PagosTicketAgrupador.agrupar(detalles);
+            if (pagos.isEmpty()) {
+                lineas.add(String.format("%-4s%18s%10s", simbolo, "", vueltoStr));
+                continue;
+            }
+            for (int i = 0; i < pagos.size(); i++) {
+                PagosTicketAgrupador.PagoAgrupado pago = pagos.get(i);
+                String pagoStr = montoDetalle(moneda, pago.getValor()) + " ("
+                        + AbreviaturaTicket.de(pago.getFormaPago()) + ")";
+                lineas.add(String.format("%-4s%18s%10s", simbolo, pagoStr, i == 0 ? vueltoStr : "").replaceAll("\\s+$", ""));
+            }
+        }
+        return lineas;
+    }
+
+    private static boolean esVuelto(CobroDetalle cd) {
+        return Boolean.TRUE.equals(cd.getVuelto()) && !Boolean.TRUE.equals(cd.getAumento());
+    }
+
+    private static String montoDetalle(Moneda moneda, Double valor) {
+        if (MonedaService.esGuarani(moneda)) {
+            return NumberFormat.getNumberInstance(Locale.GERMAN).format(Math.round(valor));
+        }
+        return String.format(Locale.GERMAN, "%.2f", valor);
     }
 
     /**

@@ -36,10 +36,19 @@ type ConvenioLote {
     actualizado_en: String
 }
 
+type ConvenioLoteEstado {
+    uuid: String
+    estado: String
+    version: Int
+    total: String
+    hash: String
+}
+
 extend type Query {
     convenioLotes(empresaParId: ID, estado: String): [ConvenioLote]
     convenioLote(uuid: String!): ConvenioLote
     convenioLoteItems(uuid: String!): [ConvenioLoteItem]
+    convenioLoteEstado(uuids: [String]!): [ConvenioLoteEstado]
 }
 
 extend type Mutation {

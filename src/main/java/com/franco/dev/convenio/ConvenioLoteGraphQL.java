@@ -131,6 +131,16 @@ public class ConvenioLoteGraphQL implements GraphQLQueryResolver, GraphQLMutatio
         return ejecutar(() -> cierres.pedirAnulacion(uuid, motivo, usuarioId()));
     }
 
+    /** Para la empresa par (conciliación diaria): estado, versión, total y hash de los lotes pedidos que tiene con ella. */
+    @ConvenioPar
+    public List<Map<String, Object>> convenioLoteEstado(List<String> uuids) {
+        ConvenioParAuthentication par = ConvenioParAuthentication.actual();
+        if (uuids.size() > 500) throw new GraphQLException("Demasiados lotes (máximo 500)");
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map<String, Object> m : cierres.estadoParaPar(par.getEmpresaParId(), uuids)) out.add(grafo(m));
+        return out;
+    }
+
     public Integer convenioEmpresaParCierre(Long empresaParId, Integer diaCorte, Boolean liquidaEnSistema, String inicioRed, String motivo) {
         exigir(ConvenioGraphQL.ROL_ADMIN);
         try {

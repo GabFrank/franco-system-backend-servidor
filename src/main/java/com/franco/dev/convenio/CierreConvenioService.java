@@ -685,6 +685,16 @@ public class CierreConvenioService {
         return n;
     }
 
+    public List<Map<String, Object>> estadoParaPar(Long parId, List<String> uuids) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (String u : uuids) {
+            List<Map<String, Object>> l = jdbc.queryForList("select uuid::text as uuid, estado, version, total, trim(hash_sha256) as hash from convenio.lote"
+                    + " where empresa_par_id = ? and uuid = cast(? as uuid)", parId, u);
+            out.addAll(l);
+        }
+        return out;
+    }
+
     // ================================================================== consultas
 
     public Map<String, Object> buscar(String uuid) {

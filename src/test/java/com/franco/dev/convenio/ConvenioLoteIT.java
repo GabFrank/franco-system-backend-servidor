@@ -475,4 +475,44 @@ class ConvenioLoteIT {
         BigDecimal rem = enFarmacia(() -> cc.remanenteCuota(vcs.cuota(cuota, SUC), null, null));
         assertEquals(0, rem.signum(), "la cuota en un lote vigente no le queda a la planilla propia");
     }
+
+    // ---- conciliación diaria entre pares: sin diferencias no avisa; un descuadre se detecta y no se corrige ----
+    @Test
+    void conciliacionDiariaDetectaDescuadres() {
+        long[] a = conveniado("778899416", "IT LOTE JUAN");
+        venta(a[1], LocalDateTime.of(2026, 11, 10, 9, 0), 45000);
+        String uuid = enFarmacia(() -> fCierres.proponer(PAR_EN_FARMACIA, "2026-11", false, null, null));
+        farmaciaEnvia();
+        assertEquals("PROPUESTO", lote(bJdbc, uuid).get("estado"));
+        RestTemplate rt = new RestTemplate(new SimpleClientHttpRequestFactory());
+        rt.getInterceptors().add((req, body, exec) -> exec.execute(new HttpRequestWrapper(req) {
+            @Override
+            public URI getURI() {
+                return URI.create("http://localhost:" + puertoFarmacia + req.getURI().getPath());
+            }
+        }, body));
+        ConvenioLoteConciliador conc = new ConvenioLoteConciliador(bConfig, bEmpresas, new ConvenioParCliente(rt, objectMapper, bConfig), bJdbc);
+        // Recién tocado: se saltea (puede haber un mensaje en vuelo).
+        assertTrue(conc.conciliar(PAR_EN_BODEGA).isEmpty());
+        for (JdbcTemplate j : Arrays.asList(bJdbc, fJdbc))
+            j.update("update convenio.lote set actualizado_en = now() - interval '2 hours' where uuid = cast(? as uuid)", uuid);
+        assertTrue(conc.conciliar(PAR_EN_BODEGA).isEmpty(), "iguales en las dos puntas");
+        // Descuadre: en Farmacia el lote quedó en otra versión y con otro total.
+        fJdbc.update("update convenio.lote set version = version + 1, total = total + 1 where uuid = cast(? as uuid)", uuid);
+        List<Map<String, Object>> d = conc.conciliar(PAR_EN_BODEGA);
+        assertEquals(Arrays.asList("version", "total"), d.stream().map(x -> x.get("campo")).collect(java.util.stream.Collectors.toList()));
+        assertEquals("PROPUESTO", lote(bJdbc, uuid).get("estado"), "la conciliación no corrige nada");
+        // Lote que la par no tiene.
+        bJdbc.update("update convenio.lote set uuid = gen_random_uuid() where uuid = cast(? as uuid)", uuid);
+        assertEquals("existe", conc.conciliar(PAR_EN_BODEGA).get(0).get("campo"));
+    }
+
+    // ---- red apagada: el cierre, la conciliación y las alertas no hacen nada ----
+    @Test
+    void conRedApagadaNoCierraNiConcilia() {
+        ConvenioConfig apagada = new ConvenioConfig(false, new org.springframework.mock.env.MockEnvironment());
+        ConvenioLoteConciliador conc = new ConvenioLoteConciliador(apagada, bEmpresas, new ConvenioParCliente(new RestTemplate(), objectMapper, apagada), bJdbc);
+        assertEquals(0, conc.conciliarTodas());
+        assertTrue(conc.conciliar(PAR_EN_BODEGA).isEmpty());
+    }
 }

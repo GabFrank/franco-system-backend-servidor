@@ -18,10 +18,13 @@ public class ConvenioVencidosScheduler {
     private final CompensacionService compensaciones;
     private final ConvenioFuncionarioEmisor funcionarios;
     private final CierreConvenioService cierres;
+    private final ConvenioLoteConciliador conciliador;
 
     public ConvenioVencidosScheduler(DeudaMovimientoService movimientos, CompensacionService compensaciones,
-                                     ConvenioFuncionarioEmisor funcionarios, CierreConvenioService cierres) {
+                                     ConvenioFuncionarioEmisor funcionarios, CierreConvenioService cierres,
+                                     ConvenioLoteConciliador conciliador) {
         this.cierres = cierres;
+        this.conciliador = conciliador;
         this.movimientos = movimientos;
         this.compensaciones = compensaciones;
         this.funcionarios = funcionarios;
@@ -64,10 +67,16 @@ public class ConvenioVencidosScheduler {
     /**
      * Cierre automático (#746 F4), 06:00 de Asunción: propone el lote MENSUAL de cada par cuyo corte ya pasó y los
      * lotes EGRESO de las bajas. Cada uno en su transacción; si la réplica está atrasada queda para la próxima pasada
-     * (o un administrador lo fuerza con motivo). Con la red apagada no hace nada.
+     * (o un administrador lo fuerza con motivo). Antes, la conciliación diaria de lotes con cada par
+     * (CONVENIO_LOTE_DESCUADRE). Con la red apagada no hace nada.
      */
     @Scheduled(cron = "${convenio.lotes.cron:0 0 6 * * *}", zone = "America/Asuncion")
     public void cierres() {
+        try {
+            conciliador.conciliarTodas();
+        } catch (RuntimeException e) {
+            log.error("Convenio: falló la conciliación de lotes", e);
+        }
         for (Object[] c : cierres.cierresPendientes()) {
             try {
                 cierres.proponer((Long) c[0], (String) c[1], false, null, null);

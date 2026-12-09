@@ -51,7 +51,7 @@ class ConvenioLoteIT {
 
     static final long PAR_EN_BODEGA = 900002L;   // Farmacia vista desde Bodega
     static final long PAR_EN_FARMACIA = 900001L; // Bodega vista desde Farmacia
-    static final long SUC = 1L;
+    static final long SUC = 1L; // ids explícitos (max+1): la secuencia de la copia va atrás de los datos replicados
     // Documentos de prueba: 7788994xx.
 
     @LocalServerPort private int puertoBodega;
@@ -174,10 +174,12 @@ class ConvenioLoteIT {
 
     /** Venta a crédito en Farmacia con una cuota. Devuelve el id de la venta_credito. */
     private long venta(long clienteId, LocalDateTime creadoEn, long valor) {
-        Long vc = fJdbc.queryForObject("insert into financiero.venta_credito (sucursal_id, cliente_id, cantidad_cuotas, valor_total, saldo_total, estado, creado_en)"
-                + " values (?,?,1,?,?,cast('ABIERTO' as financiero.estado_venta_credito),?) returning id", Long.class, SUC, clienteId, valor, valor, Timestamp.valueOf(creadoEn));
-        fJdbc.update("insert into financiero.venta_credito_cuota (venta_credito_id, sucursal_id, valor, activo, vencimiento, creado_en) values (?,?,?,true,?,?)",
-                vc, SUC, valor, Timestamp.valueOf(creadoEn.plusDays(30)), Timestamp.valueOf(creadoEn));
+        Long vc = fJdbc.queryForObject("insert into financiero.venta_credito (id, sucursal_id, cliente_id, cantidad_cuotas, valor_total, saldo_total, estado, creado_en)"
+                + " values ((select coalesce(max(id), 0) + 1 from financiero.venta_credito where sucursal_id = ?),?,?,1,?,?,cast('ABIERTO' as financiero.estado_venta_credito),?) returning id",
+                Long.class, SUC, SUC, clienteId, valor, valor, Timestamp.valueOf(creadoEn));
+        fJdbc.update("insert into financiero.venta_credito_cuota (id, venta_credito_id, sucursal_id, valor, activo, vencimiento, creado_en)"
+                + " values ((select coalesce(max(id), 0) + 1 from financiero.venta_credito_cuota where sucursal_id = ?),?,?,?,true,?,?)",
+                SUC, vc, SUC, valor, Timestamp.valueOf(creadoEn.plusDays(30)), Timestamp.valueOf(creadoEn));
         return vc;
     }
 

@@ -1,5 +1,6 @@
 package com.franco.dev.convenio;
 
+import com.franco.dev.domain.personas.Cliente;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.franco.dev.FrancoSystemsApplication;
 import org.junit.jupiter.api.*;
@@ -223,6 +224,39 @@ class ConvenioDeudaIT {
         assertThrows(IllegalStateException.class, () -> sps.eliminarSolicitud(spId));
         assertThrows(IllegalStateException.class, () -> sps.actualizarEstado(spId,
                 com.franco.dev.domain.operaciones.enums.SolicitudPagoEstado.SOLICITADO));
+    }
+
+    // F2 pendiente (auditoría): el CARGO de convenio en la cuenta del cliente-empresa no le baja el crédito
+    // disponible. El desktop y la PWA deciden la venta a crédito con Cliente.saldo y limiteCreditoEfectivo.
+    @Test
+    void elCargoDeConvenioNoFrenaVentasPorLimiteDeCredito() {
+        Long cli = fJdbc.queryForObject("select cliente_id from convenio.empresa_par where id = ?", Long.class, PAR_EN_FARMACIA);
+        Float creditoPrevio = fJdbc.queryForObject("select credito from personas.cliente where id = ?", Float.class, cli);
+        fJdbc.update("update personas.cliente set credito = 1000000 where id = ?", cli);
+        try {
+            com.franco.dev.graphql.personas.resolver.ClienteResolver resolver =
+                    farmacia.getBean(com.franco.dev.graphql.personas.resolver.ClienteResolver.class);
+            com.franco.dev.repository.personas.ClienteRepository clientes =
+                    farmacia.getBean(com.franco.dev.repository.personas.ClienteRepository.class);
+            Double saldoAntes = resolver.saldo(clientes.findById(cli).get());
+            Double limiteAntes = resolver.limiteCreditoEfectivo(clientes.findById(cli).get());
+            assertEquals(1000000d, limiteAntes, 0.001);
+
+            // Más que el límite entero: si el cargo contara, dejaría el crédito en negativo.
+            String uuid = proponerEnFarmacia("ACREEDORA", "SALDO_INICIAL", "PYG", "5000000");
+            assertEquals(1, farmaciaEnvia());
+            bDeudas.confirmar(uuid, null);
+            assertEquals(1, bodegaEnvia());
+            Map<String, Object> f = deuda(fJdbc, uuid);
+            assertEquals("APLICADO", f.get("estado"));
+            assertNotNull(f.get("movimiento_cliente_id"));
+
+            Cliente despues = clientes.findById(cli).get();
+            assertEquals(saldoAntes, resolver.saldo(despues), 0.001);
+            assertEquals(limiteAntes, resolver.limiteCreditoEfectivo(despues), 0.001);
+        } finally {
+            fJdbc.update("update personas.cliente set credito = ? where id = ?", creditoPrevio, cli);
+        }
     }
 
     @Autowired private com.franco.dev.service.operaciones.SolicitudPagoService solicitudPagoService;

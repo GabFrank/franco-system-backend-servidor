@@ -1041,4 +1041,99 @@ class ConvenioCompensacionIT {
         assertThrows(IllegalStateException.class, () -> bRecibe(CompensacionService.COMP_ANULACION_PEDIDA, json(uuid)));
         assertEquals("RETIRO_PENDIENTE", estadoComp(bJdbc, uuid));
     }
+
+    private int aplicados(JdbcTemplate j, String uuid) {
+        return j.queryForObject("select count(*) from convenio.compensacion_item i join convenio.compensacion c on c.id = i.compensacion_id"
+                + " where c.uuid = cast(? as uuid) and i.aplicado_en is not null", Integer.class, uuid);
+    }
+
+    private void cayoAntesDeAplicar(String uuid) {
+        fJdbc.update("update convenio.compensacion set estado = 'CONFIRMADO', error_aplicacion = null, actualizado_en = now() - interval '10 minutes'"
+                + " where uuid = cast(? as uuid)", uuid);
+    }
+
+    // Desvío 1 — las tres vías que aplican una CONFIRMADO (reintento manual, scheduler y confirmación recibida de nuevo)
+    // corren a la vez sobre la misma compensación: se aplica una sola vez y el saldo se mueve una sola vez.
+    @Test
+    void tresViasAplicanALaVezUnaSolaVez() throws Exception {
+        String[] e = escenario();
+        BigDecimal fCxc = saldoCliente(fJdbc, PAR_EN_FARMACIA);
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000000", e[1], "1000000"), null).get("uuid"));
+        entregarTodo();
+        cayoAntesDeAplicar(uuid);
+        com.fasterxml.jackson.databind.JsonNode conf = json(uuid);
+        ExecutorService ex = Executors.newFixedThreadPool(9);
+        List<Future<?>> fs = new ArrayList<>();
+        for (int i = 0; i < 9; i++) {
+            final int k = i % 3;
+            fs.add(ex.submit(() -> {
+                try {
+                    if (k == 0) fComp().aplicar(uuid, null);
+                    else if (k == 1) fComp().avisarVencidos();
+                    else fRecibe(CompensacionService.COMP_CONFIRMADA, conf);
+                } catch (RuntimeException ignorada) {
+                    // aplicar sobre una APLICADO rechaza: es lo esperado para los que llegan tarde
+                }
+                return null;
+            }));
+        }
+        for (Future<?> f : fs) f.get(60, TimeUnit.SECONDS);
+        ex.shutdown();
+        assertEquals("APLICADO", estadoComp(fJdbc, uuid));
+        assertEquals(2, aplicados(fJdbc, uuid), "una sola aplicación por ítem");
+        assertEquals(0, fCxc.subtract(new BigDecimal("1000000")).compareTo(saldoCliente(fJdbc, PAR_EN_FARMACIA)), "el saldo se mueve una sola vez");
+        assertEquals(1, (int) fJdbc.queryForObject("select count(*) from financiero.movimiento_cliente where descripcion like ?",
+                Integer.class, "%comp " + uuid + "%"), "un solo movimiento de cuenta corriente");
+    }
+
+    // Desvío 1 — una anulación pedida mientras la compensación está CONFIRMADO sin aplicar (Bodega no pudo aplicar),
+    // a la vez que el reintento y el scheduler la aplican: o se aplica y después se revierte, o no se aplica nunca.
+    // Al final las dos bases quedan ANULADO, sin cambios en el saldo y sin reservas.
+    @Test
+    void anulacionContraAplicarEnConfirmado() throws Exception {
+        Long cliente = bJdbc.queryForObject("select cliente_id from convenio.empresa_par where id = ?", Long.class, PAR_EN_BODEGA);
+        for (int vuelta = 0; vuelta < 3; vuelta++) {
+            if (vuelta > 0) {
+                limpiar();
+                pares();
+                cliente = bJdbc.queryForObject("select cliente_id from convenio.empresa_par where id = ?", Long.class, PAR_EN_BODEGA);
+            }
+            String[] e = escenario();
+            BigDecimal bCxc = saldoCliente(bJdbc, PAR_EN_BODEGA), fCxc = saldoCliente(fJdbc, PAR_EN_FARMACIA);
+            bJdbc.update("update convenio.empresa_par set cliente_id = null where id = ?", PAR_EN_BODEGA);
+            String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000000", e[1], "1000000"), null).get("uuid"));
+            assertEquals(1, bodegaEnvia());
+            fComp().confirmar(uuid, null);
+            assertEquals(1, farmaciaEnvia());
+            assertEquals("CONFIRMADO", estadoComp(bJdbc, uuid));
+            bJdbc.update("update convenio.empresa_par set cliente_id = ? where id = ?", cliente, PAR_EN_BODEGA);
+            bJdbc.update("update convenio.compensacion set actualizado_en = now() - interval '10 minutes' where uuid = cast(? as uuid)", uuid);
+            ExecutorService ex = Executors.newFixedThreadPool(3);
+            List<Future<?>> fs = new ArrayList<>();
+            fs.add(ex.submit(() -> { try { bComp.pedirAnulacion(uuid, "mal tomada", null); } catch (RuntimeException ignorada) { } return null; }));
+            fs.add(ex.submit(() -> { try { bComp.aplicar(uuid, null); } catch (RuntimeException ignorada) { } return null; }));
+            fs.add(ex.submit(() -> { try { bComp.avisarVencidos(); } catch (RuntimeException ignorada) { } return null; }));
+            for (Future<?> f : fs) f.get(60, TimeUnit.SECONDS);
+            ex.shutdown();
+            String est = estadoComp(bJdbc, uuid);
+            int n = aplicados(bJdbc, uuid);
+            assertTrue(n == 0 || n == 2, "todo o nada: " + n);
+            if ("ANULACION_PENDIENTE".equals(est)) {
+                String previo = bJdbc.queryForObject("select estado_previo from convenio.compensacion where uuid = cast(? as uuid)", String.class, uuid);
+                assertEquals(n == 2 ? "APLICADO" : "CONFIRMADO", previo, "el estado previo coincide con lo aplicado");
+            } else {
+                assertEquals("APLICADO", est);
+                assertEquals(2, n);
+                bComp.pedirAnulacion(uuid, "mal tomada", null);
+            }
+            entregarTodo();
+            assertEquals("ANULADO", estadoComp(bJdbc, uuid));
+            assertEquals("ANULADO", estadoComp(fJdbc, uuid));
+            assertEquals(0, bCxc.compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)), "Bodega sin cambios en el saldo");
+            assertEquals(0, fCxc.compareTo(saldoCliente(fJdbc, PAR_EN_FARMACIA)), "Farmacia sin cambios en el saldo");
+            assertEquals(0, bJdbc.queryForObject("select count(*) from convenio.compensacion_item i join convenio.compensacion c on c.id = i.compensacion_id"
+                    + " where c.uuid = cast(? as uuid) and i.reserva_activa", Integer.class, uuid), "sin reservas colgadas");
+            System.out.println("CONCURRENCIA vuelta " + vuelta + ": " + est + ", aplicados " + n);
+        }
+    }
 }

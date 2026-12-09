@@ -422,4 +422,180 @@ class ConvenioMovimientoIT {
         assertThrows(IllegalArgumentException.class,
                 () -> fMov().pagar(deuda, UUID.randomUUID().toString(), lineaBanco("1000"), fUsuario()));
     }
+
+    // ------------------------------------------------------------------ casos de la auditoría (plan F2b)
+
+    private int muerto() throws Exception {
+        try (java.net.ServerSocket s = new java.net.ServerSocket(0)) {
+            return s.getLocalPort();
+        }
+    }
+
+    private static boolean casiIgual(BigDecimal a, BigDecimal b) {
+        return a.subtract(b).abs().compareTo(BigDecimal.ONE) <= 0;
+    }
+
+    // 9) Préstamo en USD pagado en guaraníes con cotización: la deuda baja en USD y la CxC en PYG por el CARGO.
+    @Test
+    void prestamoEnDolaresPagadoEnGuaranies() {
+        Long usd = bJdbc.queryForObject("select id from financiero.moneda where coalesce(codigo_iso,'') = 'USD' or denominacion = 'DOLAR' order by id limit 1", Long.class);
+        bJdbc.update("insert into financiero.cambio (moneda_id, valor_en_gs, activo, creado_en) values (?, 7000, true, now())", usd);
+        Long usdF = fJdbc.queryForObject("select id from financiero.moneda where coalesce(codigo_iso,'') = 'USD' or denominacion = 'DOLAR' order by id limit 1", Long.class);
+        fJdbc.update("insert into financiero.cambio (moneda_id, valor_en_gs, activo, creado_en) values (?, 7000, true, now())", usdF);
+        String deuda = new TransactionTemplate(bTx).execute(s -> bDeudas.proponer(PAR_EN_BODEGA, "ACREEDORA", "PRESTAMO", "USD",
+                new BigDecimal("1000.00"), LocalDate.of(2026, 12, 8), LocalDate.of(2027, 3, 31), 3, null, "Préstamo USD IT", true, null));
+        assertEquals(1, bodegaEnvia());
+        fDeudas.confirmar(deuda, null);
+        assertEquals(1, farmaciaEnvia());
+        assertEquals("APLICADO", deuda(bJdbc, deuda).get("estado"), String.valueOf(deuda(bJdbc, deuda).get("error_aplicacion")));
+        BigDecimal cxcAntes = saldoCliente(bJdbc, PAR_EN_BODEGA);
+        BigDecimal bAntes = banco(bJdbc), fAntes = banco(fJdbc);
+
+        com.franco.dev.service.financiero.PagoProveedorService.LineaPago l = lineaBanco("7000000").get(0);
+        l.setCotizacion(new BigDecimal("0.00014285714")); // PYG → USD, como en el motor (montoSolicitud = monto × cotización)
+        l.setMontoSolicitud(new BigDecimal("1000.00"));
+        String p = UUID.randomUUID().toString();
+        fMov().pagar(deuda, p, Collections.singletonList(l), fUsuario());
+        assertEquals(0, new BigDecimal("1000.00").compareTo(
+                fJdbc.queryForObject("select monto from convenio.deuda_movimiento where uuid = cast(? as uuid)", BigDecimal.class, p)));
+        assertEquals(0, fAntes.subtract(new BigDecimal("7000000")).compareTo(banco(fJdbc)), "sale en guaraníes");
+        assertEquals("CONCLUIDO", fJdbc.queryForObject("select estado from operaciones.solicitud_pago where id = ?", String.class,
+                deuda(fJdbc, deuda).get("solicitud_pago_id")));
+        assertEquals(1, farmaciaEnvia());
+        DeudaMovimientoService.Plata entra = porBanco("7000000");
+        entra.cotizacion = null;
+        assertThrows(IllegalArgumentException.class, () -> bMov.conciliar(p, entra, null, null), "sin cotización no se adivina");
+        entra.cotizacion = new BigDecimal("0.00014285714"); // PYG → USD
+        bMov.conciliar(p, entra, null, null);
+        assertTrue(casiIgual(bAntes.add(new BigDecimal("7000000")), banco(bJdbc)), String.valueOf(banco(bJdbc)));
+        assertTrue(casiIgual(cxcAntes.subtract(new BigDecimal("7000000")), saldoCliente(bJdbc, PAR_EN_BODEGA)),
+                "la CxC baja lo del CARGO: " + saldoCliente(bJdbc, PAR_EN_BODEGA));
+        assertEquals(1, bodegaEnvia());
+        assertEquals("CONCILIADO", estadoMov(fJdbc, p));
+    }
+
+    // 10) El mismo pago dos veces con la misma clave: una sola salida de banco, un solo pago y un solo aviso.
+    @Test
+    void pagoRepetidoConLaMismaClaveNoDuplica() {
+        String deuda = prestamo("3000000");
+        BigDecimal fAntes = banco(fJdbc);
+        String p = UUID.randomUUID().toString();
+        fMov().pagar(deuda, p, lineaBanco("1000000"), fUsuario());
+        fMov().pagar(deuda, p, lineaBanco("1000000"), fUsuario());
+        assertEquals(0, fAntes.subtract(new BigDecimal("1000000")).compareTo(banco(fJdbc)));
+        assertEquals(0, new BigDecimal("1000000").compareTo(fJdbc.queryForObject(
+                "select monto_pagado from operaciones.solicitud_pago where id = ?", BigDecimal.class, deuda(fJdbc, deuda).get("solicitud_pago_id"))));
+        assertEquals(1, farmaciaEnvia());
+        assertEquals(1, bJdbc.queryForObject("select count(*) from convenio.deuda_movimiento where uuid = cast(? as uuid)", Integer.class, p));
+    }
+
+    // 11) Anulación de un desembolso no conciliado: la acreedora recupera su banco (contrasiento) y la deudora no registra nada.
+    @Test
+    void anulacionDeUnDesembolso() {
+        String deuda = prestamo("4000000");
+        BigDecimal bAntes = banco(bJdbc), fAntes = banco(fJdbc);
+        String mov = UUID.randomUUID().toString();
+        bMov.registrarDesembolso(deuda, mov, porBanco("4000000"), null);
+        assertEquals(1, bodegaEnvia());
+        bMov.pedirAnulacion(mov, "se cargó a la cuenta equivocada", null);
+        assertEquals(0, bAntes.subtract(new BigDecimal("4000000")).compareTo(banco(bJdbc)), "no revierte antes de que la otra confirme");
+        assertEquals(1, bodegaEnvia());
+        assertEquals("ANULADO", estadoMov(fJdbc, mov));
+        assertEquals(1, farmaciaEnvia());
+        assertEquals("ANULADO", estadoMov(bJdbc, mov));
+        assertEquals(0, bAntes.compareTo(banco(bJdbc)));
+        assertEquals(0, fAntes.compareTo(banco(fJdbc)));
+        // Se puede volver a desembolsar el préstamo completo.
+        bMov.registrarDesembolso(deuda, UUID.randomUUID().toString(), porBanco("4000000"), null);
+    }
+
+    // 12) Devolución de un desembolso conciliado: la deudora devuelve, la acreedora concilia y el préstamo se puede volver a desembolsar.
+    @Test
+    void devolucionDeUnDesembolso() {
+        String deuda = prestamo("2500000");
+        BigDecimal total = banco(bJdbc).add(banco(fJdbc));
+        BigDecimal bAntes = banco(bJdbc);
+        String mov = UUID.randomUUID().toString();
+        bMov.registrarDesembolso(deuda, mov, porBanco("2500000"), null);
+        assertEquals(1, bodegaEnvia());
+        fMov().conciliar(mov, porBanco("2500000"), null, null);
+        assertEquals(1, farmaciaEnvia());
+        String dev = UUID.randomUUID().toString();
+        fMov().registrarDevolucion(mov, dev, porBanco("2500000"), "no se usó", null);
+        assertEquals(1, farmaciaEnvia());
+        bMov.conciliar(dev, porBanco("2500000"), null, null);
+        assertEquals(1, bodegaEnvia());
+        assertEquals("CONCILIADO", estadoMov(fJdbc, dev));
+        assertEquals(0, bAntes.compareTo(banco(bJdbc)));
+        assertEquals(0, total.compareTo(banco(bJdbc).add(banco(fJdbc))));
+        bMov.registrarDesembolso(deuda, UUID.randomUUID().toString(), porBanco("2500000"), null);
+    }
+
+    // 13) Pago con cheque al día por el motor de pagos.
+    @Test
+    void pagoConCheque() {
+        String deuda = prestamo("1200000");
+        Long chequera = fJdbc.queryForObject("select min(id) from financiero.chequera where cuenta_bancaria_id = 1 and estado = 'ACTIVA'", Long.class);
+        assertNotNull(chequera, "la base de prueba necesita una chequera activa de la cuenta 1");
+        com.franco.dev.service.financiero.PagoProveedorService.LineaPago l = lineaBanco("1200000").get(0);
+        l.setFuente(com.franco.dev.domain.financiero.enums.FuentePago.CHEQUE);
+        l.setChequeraId(chequera);
+        l.setDiferido(false);
+        l.setFechaEmision(java.time.LocalDateTime.now());
+        String p = UUID.randomUUID().toString();
+        fMov().pagar(deuda, p, Collections.singletonList(l), fUsuario());
+        Long pagoId = fJdbc.queryForObject("select pago_id from convenio.deuda_movimiento where uuid = cast(? as uuid)", Long.class, p);
+        assertEquals(1, fJdbc.queryForObject("select count(*) from financiero.pago_solicitud_detalle where pago_id = ? and cheque_id is not null",
+                Integer.class, pagoId));
+        assertEquals("CONCLUIDO", fJdbc.queryForObject("select estado from operaciones.solicitud_pago where id = ?", String.class,
+                deuda(fJdbc, deuda).get("solicitud_pago_id")));
+        assertEquals("CHEQUE", fJdbc.queryForObject("select fuente from convenio.deuda_movimiento where uuid = cast(? as uuid)", String.class, p));
+        assertEquals(1, farmaciaEnvia());
+        bMov.conciliar(p, porBanco("1200000"), null, null);
+        assertEquals("CONCILIADO", estadoMov(bJdbc, p));
+    }
+
+    // 14) Corte de red entre el pago y el aviso: queda en la bandeja, se reintenta y llega una sola vez.
+    @Test
+    void corteDeRedEntrePasos() throws Exception {
+        String deuda = prestamo("900000");
+        String p = UUID.randomUUID().toString();
+        fMov().pagar(deuda, p, lineaBanco("900000"), fUsuario());
+        assertEquals(0, scheduler(farmacia, muerto()).procesar(50));
+        assertEquals(0, bJdbc.queryForObject("select count(*) from convenio.deuda_movimiento where uuid = cast(? as uuid)", Integer.class, p));
+        assertEquals("INFORMADO", estadoMov(fJdbc, p));
+        fJdbc.update("update convenio.bandeja_salida set proximo_intento = now() where empresa_par_id = ?", PAR_EN_FARMACIA);
+        assertEquals(1, farmaciaEnvia());
+        bMov.conciliar(p, porBanco("900000"), null, null);
+        // La confirmación también se corta: la deudora sigue INFORMADO hasta el reintento.
+        assertEquals(0, scheduler(null, muerto()).procesar(50));
+        assertEquals("INFORMADO", estadoMov(fJdbc, p));
+        bJdbc.update("update convenio.bandeja_salida set proximo_intento = now() where empresa_par_id = ?", PAR_EN_BODEGA);
+        assertEquals(1, bodegaEnvia());
+        assertEquals("CONCILIADO", estadoMov(fJdbc, p));
+        // Reenvío del aviso ya entregado: no duplica.
+        fJdbc.update("update convenio.bandeja_salida set estado = 'PENDIENTE', proximo_intento = now() where empresa_par_id = ?", PAR_EN_FARMACIA);
+        farmaciaEnvia();
+        assertEquals(1, bJdbc.queryForObject("select count(*) from convenio.deuda_movimiento where uuid = cast(? as uuid)", Integer.class, p));
+        assertEquals("CONCILIADO", estadoMov(bJdbc, p));
+    }
+
+    // 15) SALDO_INICIAL no mueve plata: no tiene desembolso y confirmarlo no toca cajas ni bancos.
+    @Test
+    void saldoInicialSinMovimientoDeCaja() {
+        BigDecimal bAntes = banco(bJdbc), fAntes = banco(fJdbc);
+        Integer cajasB = bJdbc.queryForObject("select count(*) from financiero.movimiento_caja_virtual", Integer.class);
+        String deuda = new TransactionTemplate(bTx).execute(s -> bDeudas.proponer(PAR_EN_BODEGA, "ACREEDORA", "SALDO_INICIAL", "PYG",
+                new BigDecimal("800000"), LocalDate.of(2026, 12, 8), LocalDate.of(2027, 1, 31), null, null, "Saldo IT", true, null));
+        assertEquals(1, bodegaEnvia());
+        fDeudas.confirmar(deuda, null);
+        assertEquals(1, farmaciaEnvia());
+        assertThrows(IllegalArgumentException.class,
+                () -> bMov.registrarDesembolso(deuda, UUID.randomUUID().toString(), porBanco("800000"), null));
+        assertEquals(0, bAntes.compareTo(banco(bJdbc)));
+        assertEquals(0, fAntes.compareTo(banco(fJdbc)));
+        assertEquals(cajasB, bJdbc.queryForObject("select count(*) from financiero.movimiento_caja_virtual", Integer.class));
+        // Sí se paga, como cualquier deuda.
+        fMov().pagar(deuda, UUID.randomUUID().toString(), lineaBanco("800000"), fUsuario());
+    }
 }

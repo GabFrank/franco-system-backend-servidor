@@ -140,7 +140,9 @@ public class ReporteSolicitudesPagoService {
             boolean cancelada = s.getEstado() == SolicitudPagoEstado.CANCELADO;
             filas.add(new Fila(
                     s.getNumeroSolicitud() != null ? s.getNumeroSolicitud() : "-",
-                    nombre(s.getProveedor()),
+                    // Deuda entre empresas de la red de convenios (#746): rotulada, para no confundirla con una compra.
+                    s.getTipo() == com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.CONVENIO
+                            ? nombre(s.getProveedor()) + " (CONVENIO ENTRE EMPRESAS)" : nombre(s.getProveedor()),
                     s.getFechaSolicitud() != null ? FMT_FILA.format(s.getFechaSolicitud()) : "",
                     conSimbolo(monto, mon),
                     s.getEstado() != null ? ESTADO_LABELS.getOrDefault(s.getEstado(), s.getEstado().name()) : "",

@@ -46,6 +46,7 @@ public class ConvenioLoteConciliador {
             Long parId = ((Number) p.get("id")).longValue();
             try {
                 n += conciliar(parId).size();
+                n += ventasTardias(parId).size();
             } catch (RuntimeException e) {
                 log.warn("CONVENIO_LOTE conciliación con la par {} no hecha: {}", parId, e.getMessage());
             }
@@ -88,6 +89,40 @@ public class ConvenioLoteConciliador {
                 descuadre(descuadres, empresaParId, uuid, "hash", l.get("hash"), r.path("hash").asText(null));
         }
         return descuadres;
+    }
+
+    /**
+     * A7: recuenta las ventas a crédito del período de cada lote de la acreedora (no anulado, últimos 120 días) y deja
+     * CONVENIO_LOTE_VENTAS_TARDIAS por cada sucursal cuyo recuento subió (llegaron ventas por réplica después de proponer).
+     * Esas cuotas no están en ningún lote, así que entran solas en el lote siguiente. Devuelve (uuid, sucursal, antes, ahora).
+     */
+    public List<Map<String, Object>> ventasTardias(Long empresaParId) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (!config.habilitada()) return out;
+        for (Map<String, Object> l : jdbc.queryForList("select id, uuid::text as uuid, id_remoto_funcionario, inicio, corte from convenio.lote"
+                + " where empresa_par_id = ? and rol_propio = 'ACREEDORA' and estado <> 'ANULADO' and conteo_ventas_por_sucursal is not null"
+                + " and creado_en > now() - interval '120 days' order by id", empresaParId)) {
+            Map<String, Long> antes = new LinkedHashMap<>();
+            for (Map<String, Object> f : jdbc.queryForList("select key, value from jsonb_each_text((select conteo_ventas_por_sucursal from convenio.lote where id = ?))", l.get("id")))
+                antes.put(String.valueOf(f.get("key")), Long.parseLong(String.valueOf(f.get("value"))));
+            Map<String, Long> ahora = CierreConvenioService.conteo(jdbc, empresaParId, (String) l.get("id_remoto_funcionario"),
+                    ((java.sql.Timestamp) l.get("inicio")).toLocalDateTime(), ((java.sql.Timestamp) l.get("corte")).toLocalDateTime(),
+                    ((Number) l.get("id")).longValue());
+            for (Map.Entry<String, Long> e : ahora.entrySet()) {
+                long a = antes.getOrDefault(e.getKey(), 0L);
+                if (e.getValue() > a) {
+                    log.warn("CONVENIO_LOTE_VENTAS_TARDIAS lote {} par {} sucursal {}: {} ventas al proponer, {} ahora (entran en el lote siguiente)",
+                            l.get("uuid"), empresaParId, e.getKey(), a, e.getValue());
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("uuid", l.get("uuid"));
+                    m.put("sucursal", e.getKey());
+                    m.put("antes", a);
+                    m.put("ahora", e.getValue());
+                    out.add(m);
+                }
+            }
+        }
+        return out;
     }
 
     private static boolean mismoMonto(BigDecimal local, String remoto) {

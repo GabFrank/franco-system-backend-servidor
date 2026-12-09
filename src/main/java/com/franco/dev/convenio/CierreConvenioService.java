@@ -135,13 +135,37 @@ public class CierreConvenioService {
         BigDecimal total = total(items);
         String hash = LoteHash.calcular(uuid, 1, rucPropio(), String.valueOf(par.get("ruc")), tipo, periodo, inicio, corte, "PYG", total, items);
         Long id = jdbc.queryForObject("insert into convenio.lote (uuid, empresa_par_id, rol_propio, tipo, periodo, id_remoto_funcionario,"
-                        + " inicio, corte, version, estado, total, hash_sha256, forzado_motivo, usuario_id)"
-                        + " values (cast(? as uuid),?,'ACREEDORA',?,?,?,?,?,1,'PROPUESTO',?,?,?,?) returning id", Long.class,
-                uuid, parId, tipo, periodo, idRemoto, Timestamp.valueOf(inicio), Timestamp.valueOf(corte), total, hash, forzado, usuarioId);
+                        + " inicio, corte, version, estado, total, hash_sha256, forzado_motivo, usuario_id, conteo_ventas_por_sucursal)"
+                        + " values (cast(? as uuid),?,'ACREEDORA',?,?,?,?,?,1,'PROPUESTO',?,?,?,?,cast(? as jsonb)) returning id", Long.class,
+                uuid, parId, tipo, periodo, idRemoto, Timestamp.valueOf(inicio), Timestamp.valueOf(corte), total, hash, forzado, usuarioId,
+                conteoJson(parId, idRemoto, inicio, corte));
         for (LoteHash.Item i : items) insertarItem(id, i, false, null, null, null);
         evento(id, null, "PROPUESTO", 1, "LOCAL", forzado == null ? null : "réplica forzada: " + forzado, null, usuarioId);
         bandeja.encolar(parId, LOTE_PROPUESTO, payload(id));
         return uuid;
+    }
+
+    /** A7: ventas a crédito de los vinculados del par en [inicio, corte) por sucursal (cualquier estado), antes de la baja. */
+    static final String SQL_CONTEO = "select vc.sucursal_id as suc, count(distinct vc.id) as n from convenio.vinculo v"
+            + " join financiero.venta_credito vc on vc.cliente_id = v.cliente_id"
+            + " where v.empresa_par_id = ? and (cast(? as varchar) is null or v.id_remoto = cast(? as varchar))"
+            + "   and vc.creado_en >= ? and vc.creado_en < ? and (v.fecha_baja is null or vc.creado_en < date_trunc('day', v.fecha_baja) + interval '1 day')"
+            + "   and not exists (select 1 from convenio.lote_item i join convenio.lote l on l.id = i.lote_id where i.venta_credito_id = vc.id"
+            + "       and i.sucursal_id = vc.sucursal_id and i.vigente and i.tipo = 'CONSUMO' and l.estado <> 'ANULADO' and l.id <> coalesce(cast(? as bigint), -1))"
+            + " group by vc.sucursal_id order by vc.sucursal_id";
+
+    /** loteId: el lote que se recuenta (sus propias ventas cuentan); null al proponer. Las ventas de otros lotes vigentes no cuentan. */
+    static Map<String, Long> conteo(JdbcTemplate jdbc, Long parId, String idRemoto, LocalDateTime inicio, LocalDateTime corte, Long loteId) {
+        Map<String, Long> out = new java.util.TreeMap<>();
+        for (Map<String, Object> f : jdbc.queryForList(SQL_CONTEO, parId, idRemoto, idRemoto, Timestamp.valueOf(inicio), Timestamp.valueOf(corte), loteId))
+            out.put(String.valueOf(f.get("suc")), ((Number) f.get("n")).longValue());
+        return out;
+    }
+
+    private String conteoJson(Long parId, String idRemoto, LocalDateTime inicio, LocalDateTime corte) {
+        StringBuilder sb = new StringBuilder("{");
+        conteo(jdbc, parId, idRemoto, inicio, corte, null).forEach((k, v) -> sb.append(sb.length() > 1 ? "," : "").append('"').append(k).append("\":").append(v));
+        return sb.append('}').toString();
     }
 
     /** Remanente de las cuotas de los vinculados del par, con venta en [inicio, corte) y antes de la baja. */
@@ -206,7 +230,7 @@ public class CierreConvenioService {
      * Control de réplica (A7): cada suscripción activa tiene que haber recibido algo después del corte + 5 min. Sin
      * suscripciones visibles (instancia sin réplica) no bloquea. Forzar exige motivo y queda auditado.
      */
-    private String controlReplica(Long parId, LocalDateTime inicio, LocalDateTime corte, boolean forzar, String motivo, Long usuarioId) {
+    String controlReplica(Long parId, LocalDateTime inicio, LocalDateTime corte, boolean forzar, String motivo, Long usuarioId) {
         List<String> atrasadas = new ArrayList<>();
         try {
             for (Map<String, Object> s : jdbc.queryForList("select subname, latest_end_time from pg_stat_subscription where relid is null")) {

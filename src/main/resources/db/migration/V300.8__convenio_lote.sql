@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS convenio.lote (
     deuda_uuid             uuid NULL,
     arrastre               numeric(18,0) NOT NULL DEFAULT 0,
     forzado_motivo         varchar(300) NULL,
+    -- A7: venta_credito del período por sucursal al proponer; la conciliación recuenta (CONVENIO_LOTE_VENTAS_TARDIAS)
+    conteo_ventas_por_sucursal jsonb NULL,
     error_aplicacion       varchar(500) NULL,
     motivo                 varchar(300) NULL,
     usuario_id             bigint NULL,

@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS convenio.deuda_movimiento (
     tipo                  varchar(12) NOT NULL CHECK (tipo IN ('DESEMBOLSO', 'PAGO', 'DEVOLUCION')),
     -- Para una DEVOLUCION: qué movimiento conciliado devuelve.
     devuelve_id           bigint NULL REFERENCES convenio.deuda_movimiento (id),
-    lado                  varchar(6)  NOT NULL CHECK (lado IN ('EMISOR', 'ARBITRO')),
+    lado                  varchar(7)  NOT NULL CHECK (lado IN ('EMISOR', 'ARBITRO')),
     -- Monto en la moneda de la deuda: es lo que suma o resta del saldo de la deuda.
     monto                 numeric(18,2) NOT NULL CHECK (monto > 0),
     -- Lo que efectivamente salió (emisora) y entró (árbitra), en su moneda.

@@ -218,4 +218,23 @@ public class ConvenioFuncionarioEmisor {
         return jdbc.queryForList("select * from convenio.adhesion where (? is null or funcionario_id = ?)"
                 + " and (? is null or empresa_par_id = ?) order by id", funcionarioId, funcionarioId, empresaParId, empresaParId);
     }
+
+    /**
+     * Monitoreo (#746 F3): bajas o altas de funcionarios trabadas en la bandeja más de 4 horas (o en ERROR), y con
+     * la red apagada, bajas esperando que se prenda. Deja la alerta en el log, como las de F2b.
+     */
+    public int alertarTrabados() {
+        Integer n;
+        if (config.habilitada()) {
+            n = jdbc.queryForObject("select count(*) from convenio.bandeja_salida where tipo in ('FUNC_ALTA','FUNC_BAJA')"
+                    + " and (estado = 'ERROR' or (estado in ('PENDIENTE','ENVIANDO') and creado_en < now() - interval '4 hours'))", Integer.class);
+            if (n > 0) org.slf4j.LoggerFactory.getLogger(getClass()).warn("CONVENIO_FUNC_TRABADO {} avisos de alta/baja de funcionarios sin entregar hace más de 4 h o en ERROR", n);
+        } else {
+            n = jdbc.queryForObject("select count(*) from convenio.bandeja_salida where tipo = 'FUNC_BAJA' and estado = 'PENDIENTE'", Integer.class);
+            if (n > 0) org.slf4j.LoggerFactory.getLogger(getClass()).warn("CONVENIO_FUNC_BAJAS_EN_ESPERA {} bajas de funcionarios esperando que se prenda la red", n);
+        }
+        Integer rev = jdbc.queryForObject("select count(*) from convenio.vinculo where requiere_revision", Integer.class);
+        if (rev > 0) org.slf4j.LoggerFactory.getLogger(getClass()).warn("CONVENIO_VINCULOS_A_REVISAR {} vínculos de funcionarios a revisar", rev);
+        return n;
+    }
 }

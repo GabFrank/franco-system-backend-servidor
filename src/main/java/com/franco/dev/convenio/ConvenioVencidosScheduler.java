@@ -16,10 +16,13 @@ public class ConvenioVencidosScheduler {
 
     private final DeudaMovimientoService movimientos;
     private final CompensacionService compensaciones;
+    private final ConvenioFuncionarioEmisor funcionarios;
 
-    public ConvenioVencidosScheduler(DeudaMovimientoService movimientos, CompensacionService compensaciones) {
+    public ConvenioVencidosScheduler(DeudaMovimientoService movimientos, CompensacionService compensaciones,
+                                     ConvenioFuncionarioEmisor funcionarios) {
         this.movimientos = movimientos;
         this.compensaciones = compensaciones;
+        this.funcionarios = funcionarios;
     }
 
     /** Con la red apagada y compensaciones en vuelo, sus deudas quedan congeladas: se avisa al arrancar (#746 F2c). */
@@ -43,6 +46,11 @@ public class ConvenioVencidosScheduler {
             compensaciones.avisarVencidos();
         } catch (RuntimeException e) {
             log.error("Convenio: falló la revisión de compensaciones vencidas", e);
+        }
+        try {
+            funcionarios.alertarTrabados();
+        } catch (RuntimeException e) {
+            log.error("Convenio: falló la revisión de altas y bajas de funcionarios", e);
         }
     }
 }

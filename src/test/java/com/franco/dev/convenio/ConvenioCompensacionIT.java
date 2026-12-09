@@ -541,4 +541,33 @@ class ConvenioCompensacionIT {
                 bComp.recibir(PAR_EN_BODEGA, UUID.randomUUID(), CompensacionService.COMP_ANULACION_PEDIDA, p)));
         assertEquals("PROPUESTO", estadoComp(bJdbc, uuid));
     }
+
+    // 13) Transiciones fuera de orden: confirmación duplicada sobre APLICADO no reaplica; confirmación sobre RECHAZADO → DESCUADRE con reserva.
+    @Test
+    void confirmacionDuplicadaYSobreRechazada() throws Exception {
+        String[] e = escenario();
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000000", e[1], "1000000"), null).get("uuid"));
+        entregarTodo();
+        fComp().confirmar(uuid, null);
+        entregarTodo();
+        assertEquals("APLICADO", estadoComp(bJdbc, uuid));
+        BigDecimal cliente = saldoCliente(bJdbc, PAR_EN_BODEGA);
+        com.fasterxml.jackson.databind.JsonNode p = objectMapper.readTree("{\"uuid\":\"" + uuid + "\"}");
+        new TransactionTemplate(bTx).executeWithoutResult(st ->
+                bComp.recibir(PAR_EN_BODEGA, UUID.randomUUID(), CompensacionService.COMP_CONFIRMADA, p));
+        assertEquals("APLICADO", estadoComp(bJdbc, uuid));
+        assertEquals(0, cliente.compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)), "la confirmación duplicada no vuelve a aplicar");
+
+        String uuid2 = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "500000", e[1], "500000"), null).get("uuid"));
+        entregarTodo();
+        fComp().rechazar(uuid2, "no", null);
+        entregarTodo();
+        assertEquals("RECHAZADO", estadoComp(bJdbc, uuid2));
+        com.fasterxml.jackson.databind.JsonNode p2 = objectMapper.readTree("{\"uuid\":\"" + uuid2 + "\"}");
+        new TransactionTemplate(bTx).executeWithoutResult(st ->
+                bComp.recibir(PAR_EN_BODEGA, UUID.randomUUID(), CompensacionService.COMP_CONFIRMADA, p2));
+        assertEquals("DESCUADRE", estadoComp(bJdbc, uuid2));
+        assertThrows(RuntimeException.class, () -> bComp.proponer(PAR_EN_BODEGA, items(e[0], "100000", e[1], "100000"), null),
+                "con un DESCUADRE las deudas quedan reservadas");
+    }
 }

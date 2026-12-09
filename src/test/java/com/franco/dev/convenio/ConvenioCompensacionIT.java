@@ -589,4 +589,25 @@ class ConvenioCompensacionIT {
         assertEquals("APLICADO", estadoComp(fJdbc, uuid));
         assertEquals(0, cliente.compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)), "no se revirtió nada");
     }
+
+    // 15) DESCUADRE forzado sobre una APLICADO (llega una anulación que nadie pidió) y salida por anulación acordada: las dos revierten.
+    @Test
+    void descuadreForzadoSeResuelveAnulando() throws Exception {
+        String[] e = escenario();
+        BigDecimal clienteAntes = saldoCliente(bJdbc, PAR_EN_BODEGA);
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000000", e[1], "1000000"), null).get("uuid"));
+        entregarTodo();
+        fComp().confirmar(uuid, null);
+        entregarTodo();
+        assertEquals("APLICADO", estadoComp(bJdbc, uuid));
+        com.fasterxml.jackson.databind.JsonNode p = objectMapper.readTree("{\"uuid\":\"" + uuid + "\",\"motivo\":\"x\"}");
+        new TransactionTemplate(bTx).executeWithoutResult(st ->
+                bComp.recibir(PAR_EN_BODEGA, UUID.randomUUID(), CompensacionService.COMP_ANULADA, p));
+        assertEquals("DESCUADRE", estadoComp(bJdbc, uuid));
+        bComp.pedirAnulacion(uuid, "resolver descuadre", null);
+        entregarTodo();
+        assertEquals("ANULADO", estadoComp(fJdbc, uuid));
+        assertEquals("ANULADO", estadoComp(bJdbc, uuid));
+        assertEquals(0, clienteAntes.compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)), "la cuenta del cliente vuelve a como estaba");
+    }
 }

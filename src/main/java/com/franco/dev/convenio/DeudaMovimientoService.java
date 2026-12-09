@@ -82,13 +82,14 @@ public class DeudaMovimientoService {
     private final ClienteCuentaService cuentaCliente;
     private final PagoProveedorService pagos;
     private final ConvenioConfig config;
+    private final CompensacionReservas reservas;
     private final long horasRespuesta;
 
     public DeudaMovimientoService(JdbcTemplate jdbc, BandejaSalidaService bandeja, DeudaEmpresaService deudas,
                                   CambioRepository cambios, BancoLedgerService banco, MovimientoBancarioRepository movBanco,
                                   @Lazy TesoreriaService tesoreria, MovimientoCajaVirtualRepository movCaja,
                                   ClienteCuentaService cuentaCliente, @Lazy PagoProveedorService pagos,
-                                  ConvenioConfig config,
+                                  ConvenioConfig config, CompensacionReservas reservas,
                                   @Value("${convenio.movimiento.horas-respuesta:72}") long horasRespuesta) {
         this.jdbc = jdbc;
         this.bandeja = bandeja;
@@ -101,6 +102,7 @@ public class DeudaMovimientoService {
         this.cuentaCliente = cuentaCliente;
         this.pagos = pagos;
         this.config = config;
+        this.reservas = reservas;
         this.horasRespuesta = horasRespuesta;
     }
 
@@ -192,7 +194,7 @@ public class DeudaMovimientoService {
         Integer ya = jdbc.queryForObject("select count(*) from convenio.deuda_movimiento where devuelve_id = ? and estado in "
                 + VIGENTES, Integer.class, orig.get("id"));
         if (ya != null && ya > 0) throw new IllegalArgumentException("Ese movimiento ya tiene una devolución en curso");
-        Map<String, Object> d = deudaPorId(largo(orig.get("deuda_id")));
+        Map<String, Object> d = deudaLibre(largo(orig.get("deuda_id")));
         BigDecimal monto = (BigDecimal) orig.get("monto");
         String uuid = movUuid != null ? movUuid : UUID.randomUUID().toString();
         Long id = insertar(uuid, d, "DEVOLUCION", largo(orig.get("id")), "EMISOR", monto, plata, motivo, usuarioId);
@@ -220,7 +222,7 @@ public class DeudaMovimientoService {
             throw new IllegalArgumentException("Solo se pide anular un movimiento INFORMADO o con DIFERENCIA (está " + estado
                     + "); si ya se concilió, la otra empresa lo devuelve");
         cambiarEstado(m, "ANULACION_PENDIENTE", motivo);
-        Map<String, Object> d = deudaPorId(largo(m.get("deuda_id")));
+        Map<String, Object> d = deudaLibre(largo(m.get("deuda_id")));
         Map<String, Object> p = payload(m, d);
         if (motivo != null) p.put("motivo", motivo);
         bandeja.encolar(largo(d.get("empresa_par_id")), MOV_ANULACION_PEDIDA, p);
@@ -241,7 +243,7 @@ public class DeudaMovimientoService {
         if (!"ARBITRO".equals(m.get("lado"))) throw new IllegalArgumentException("Lo concilia la empresa que recibe la plata");
         if (!"INFORMADO".equals(m.get("estado")))
             throw new IllegalArgumentException("Solo se concilia un movimiento INFORMADO (está " + m.get("estado") + ")");
-        Map<String, Object> d = deudaPorId(largo(m.get("deuda_id")));
+        Map<String, Object> d = deudaLibre(largo(m.get("deuda_id")));
         BigDecimal informado = (BigDecimal) m.get("monto");
         BigDecimal recibido = enMonedaDeuda(plata, d);
         BigDecimal diferencia = informado.subtract(recibido);
@@ -296,7 +298,7 @@ public class DeudaMovimientoService {
             throw new IllegalArgumentException("Solo se rechaza un movimiento recibido e INFORMADO");
         if (motivo == null || motivo.trim().isEmpty()) throw new IllegalArgumentException("Indicá el motivo del rechazo");
         cambiarEstado(m, "DIFERENCIA", motivo);
-        Map<String, Object> d = deudaPorId(largo(m.get("deuda_id")));
+        Map<String, Object> d = deudaLibre(largo(m.get("deuda_id")));
         Map<String, Object> p = payload(m, d);
         p.put("motivo", motivo);
         bandeja.encolar(largo(d.get("empresa_par_id")), MOV_DIFERENCIA, p);
@@ -429,7 +431,8 @@ public class DeudaMovimientoService {
         BigDecimal devuelto = jdbc.queryForObject("select coalesce(sum(v.monto), 0) from convenio.deuda_movimiento v"
                 + " join convenio.deuda_movimiento o on o.id = v.devuelve_id where v.deuda_id = ? and o.tipo = 'PAGO'"
                 + " and v.estado = 'CONCILIADO'", BigDecimal.class, d.get("id"));
-        return ((BigDecimal) d.get("monto")).subtract(pagado).add(devuelto);
+        // Lo compensado con la otra empresa en esta base (#746 F2c) también baja el saldo.
+        return ((BigDecimal) d.get("monto")).subtract(pagado).add(devuelto).subtract(reservas.compensado(largo(d.get("id"))));
     }
 
     /** Hay algo sin resolver con la otra empresa (para pasar la deuda a manual). */
@@ -593,6 +596,14 @@ public class DeudaMovimientoService {
             throw new IllegalArgumentException("La deuda tiene que estar APLICADO para mover plata (está " + d.get("estado") + ")");
         if (d.get("manual_desde") != null)
             throw new IllegalArgumentException("La deuda se pasó al flujo manual: se gestiona por las pantallas comunes");
+        reservas.exigirLibre(largo(d.get("id")));
+        return d;
+    }
+
+    /** La deuda bloqueada, solo si no está en una compensación en curso (#746 F2c). */
+    private Map<String, Object> deudaLibre(Long id) {
+        Map<String, Object> d = jdbc.queryForMap("select * from convenio.deuda_empresa where id = ? for update", id);
+        reservas.exigirLibre(id);
         return d;
     }
 

@@ -61,12 +61,13 @@ public class DeudaEmpresaService {
     private final ProveedorRepository proveedores;
     private final ClienteCuentaService cuentaCliente;
     private final SolicitudPagoService solicitudes;
+    private final CompensacionReservas reservas;
     private final String rucPropio;
 
     public DeudaEmpresaService(JdbcTemplate jdbc, BandejaSalidaService bandeja, MonedaRepository monedas,
                                CambioRepository cambios, ProveedorRepository proveedores,
                                ClienteCuentaService cuentaCliente, SolicitudPagoService solicitudes,
-                               @Value("${convenio.propio.ruc:}") String rucPropio) {
+                               CompensacionReservas reservas, @Value("${convenio.propio.ruc:}") String rucPropio) {
         this.jdbc = jdbc;
         this.bandeja = bandeja;
         this.monedas = monedas;
@@ -74,6 +75,7 @@ public class DeudaEmpresaService {
         this.proveedores = proveedores;
         this.cuentaCliente = cuentaCliente;
         this.solicitudes = solicitudes;
+        this.reservas = reservas;
         this.rucPropio = rucPropio;
     }
 
@@ -177,6 +179,10 @@ public class DeudaEmpresaService {
      * pidió (primero hay que anular o devolver esos pagos).
      */
     private void revertirAplicada(Map<String, Object> d, UUID mensajeUuid, String motivo) {
+        Long deudaId = largo(d.get("id"));
+        if (reservas.reservada(deudaId) || reservas.conCompensacionAplicada(deudaId))
+            throw new ConvenioErrorPermanente("La deuda " + d.get("uuid") + " tiene una compensación con esta empresa:"
+                    + " primero hay que anularla");
         Long movId = largo(d.get("movimiento_cliente_id"));
         Long spId = largo(d.get("solicitud_pago_id"));
         if (spId != null) {
@@ -213,6 +219,11 @@ public class DeudaEmpresaService {
         if (motivo == null || motivo.trim().isEmpty()) throw new IllegalArgumentException("Indicá el motivo");
         Map<String, Object> d = bloquear(uuid);
         if (d.get("manual_desde") != null) return buscar(uuid);
+        Long deudaId = largo(d.get("id"));
+        if (reservas.reservada(deudaId))
+            throw new IllegalArgumentException("La deuda está en una compensación en curso: resolvela con la red encendida antes de pasarla a manual");
+        if (reservas.conCompensacionAplicada(deudaId))
+            throw new IllegalArgumentException("La deuda tiene una compensación aplicada: anulala antes de pasarla a manual");
         if (movimientosAbiertos)
             throw new IllegalArgumentException("La deuda tiene movimientos de plata sin resolver con la otra empresa:"
                     + " conciliarlos, rechazarlos o anularlos antes de pasarla a manual");

@@ -15,9 +15,21 @@ public class ConvenioVencidosScheduler {
     private static final Logger log = LoggerFactory.getLogger(ConvenioVencidosScheduler.class);
 
     private final DeudaMovimientoService movimientos;
+    private final CompensacionService compensaciones;
 
-    public ConvenioVencidosScheduler(DeudaMovimientoService movimientos) {
+    public ConvenioVencidosScheduler(DeudaMovimientoService movimientos, CompensacionService compensaciones) {
         this.movimientos = movimientos;
+        this.compensaciones = compensaciones;
+    }
+
+    /** Con la red apagada y compensaciones en vuelo, sus deudas quedan congeladas: se avisa al arrancar (#746 F2c). */
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void alArrancar() {
+        try {
+            compensaciones.alertarSiRedApagada();
+        } catch (RuntimeException e) {
+            log.error("Convenio: falló la revisión de compensaciones pendientes", e);
+        }
     }
 
     @Scheduled(fixedDelayString = "${convenio.vencidos.intervalo-ms:900000}", initialDelayString = "${convenio.vencidos.demora-inicial-ms:120000}")
@@ -26,6 +38,11 @@ public class ConvenioVencidosScheduler {
             movimientos.avisarVencidos();
         } catch (RuntimeException e) {
             log.error("Convenio: falló la revisión de movimientos vencidos", e);
+        }
+        try {
+            compensaciones.avisarVencidos();
+        } catch (RuntimeException e) {
+            log.error("Convenio: falló la revisión de compensaciones vencidas", e);
         }
     }
 }

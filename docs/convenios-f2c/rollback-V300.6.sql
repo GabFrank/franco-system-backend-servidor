@@ -9,6 +9,10 @@
 --    where i.aplicado_en is not null order by c.id;
 
 DO $$
+DECLARE
+    sufijo text;
+    tabla text;
+    r record;
 BEGIN
     IF to_regclass('convenio.compensacion_item') IS NOT NULL THEN
         IF EXISTS (SELECT 1 FROM convenio.compensacion_item WHERE aplicado_en IS NOT NULL AND revertido_en IS NULL) THEN
@@ -18,13 +22,25 @@ BEGIN
                    ('PROPUESTO','RETIRO_PENDIENTE','CONFIRMADO','DESCUADRE','ANULACION_PENDIENTE')) THEN
             RAISE EXCEPTION 'Hay compensaciones sin estado final: resolverlas antes del rollback';
         END IF;
-        EXECUTE format('ALTER TABLE convenio.compensacion_evento RENAME TO compensacion_evento_rollback_%s', to_char(now(), 'YYYYMMDD'));
-        EXECUTE format('ALTER TABLE convenio.compensacion_item RENAME TO compensacion_item_rollback_%s', to_char(now(), 'YYYYMMDD'));
-        EXECUTE format('ALTER TABLE convenio.compensacion RENAME TO compensacion_rollback_%s', to_char(now(), 'YYYYMMDD'));
-        ALTER INDEX IF EXISTS convenio.ux_compensacion_item_reserva RENAME TO ux_compensacion_item_reserva_rb;
-        ALTER INDEX IF EXISTS convenio.ix_compensacion_item_deuda RENAME TO ix_compensacion_item_deuda_rb;
-        ALTER INDEX IF EXISTS convenio.ix_compensacion_estado RENAME TO ix_compensacion_estado_rb;
-        ALTER INDEX IF EXISTS convenio.ix_compensacion_evento RENAME TO ix_compensacion_evento_rb;
+        -- Se renombra todo lo que ocupa nombre en el esquema (tablas, índices —incluidos los de PK/UNIQUE— y secuencias)
+        -- para que V300.6 se pueda volver a aplicar sin choques, y se quitan las FK de las tablas guardadas
+        -- (no deben trabar borrados en deuda_empresa ni empresa_par). Los datos quedan intactos.
+        sufijo := '_rb_' || to_char(now(), 'YYYYMMDDHH24MI');
+        FOREACH tabla IN ARRAY ARRAY['compensacion_evento', 'compensacion_item', 'compensacion'] LOOP
+            FOR r IN SELECT conname FROM pg_constraint
+                      WHERE conrelid = format('convenio.%I', tabla)::regclass AND contype = 'f' LOOP
+                EXECUTE format('ALTER TABLE convenio.%I DROP CONSTRAINT %I', tabla, r.conname);
+            END LOOP;
+            FOR r IN SELECT i.relname FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid
+                      WHERE x.indrelid = format('convenio.%I', tabla)::regclass LOOP
+                EXECUTE format('ALTER INDEX convenio.%I RENAME TO %I', r.relname, left(r.relname, 63 - length(sufijo)) || sufijo);
+            END LOOP;
+            FOR r IN SELECT s.relname FROM pg_depend d JOIN pg_class s ON s.oid = d.objid AND s.relkind = 'S'
+                      WHERE d.refobjid = format('convenio.%I', tabla)::regclass AND d.deptype = 'a' LOOP
+                EXECUTE format('ALTER SEQUENCE convenio.%I RENAME TO %I', r.relname, left(r.relname, 63 - length(sufijo)) || sufijo);
+            END LOOP;
+            EXECUTE format('ALTER TABLE convenio.%I RENAME TO %I', tabla, tabla || sufijo);
+        END LOOP;
     END IF;
     DELETE FROM flyway_schema_history WHERE version = '300.6';
 END $$;

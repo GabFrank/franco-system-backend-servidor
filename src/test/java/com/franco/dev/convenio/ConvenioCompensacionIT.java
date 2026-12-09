@@ -570,4 +570,23 @@ class ConvenioCompensacionIT {
         assertThrows(RuntimeException.class, () -> bComp.proponer(PAR_EN_BODEGA, items(e[0], "100000", e[1], "100000"), null),
                 "con un DESCUADRE las deudas quedan reservadas");
     }
+
+    // 14) La otra empresa ya pasó una deuda a manual: rechaza la anulación y la compensación vuelve a APLICADO en las dos (no se revierte nada).
+    @Test
+    void anulacionRechazadaPorDeudaManual() {
+        String[] e = escenario();
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000000", e[1], "1000000"), null).get("uuid"));
+        entregarTodo();
+        fComp().confirmar(uuid, null);
+        entregarTodo();
+        assertEquals("APLICADO", estadoComp(bJdbc, uuid));
+        BigDecimal cliente = saldoCliente(bJdbc, PAR_EN_BODEGA);
+        fJdbc.update("update convenio.deuda_empresa set manual_desde = now() where uuid = cast(? as uuid)", e[1]);
+        bComp.pedirAnulacion(uuid, "cargada de más", null);
+        assertEquals("ANULACION_PENDIENTE", estadoComp(bJdbc, uuid));
+        entregarTodo();
+        assertEquals("APLICADO", estadoComp(bJdbc, uuid));
+        assertEquals("APLICADO", estadoComp(fJdbc, uuid));
+        assertEquals(0, cliente.compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)), "no se revirtió nada");
+    }
 }

@@ -123,7 +123,6 @@ type ConvenioCompensacion {
     motivo: String
     creado_en: String
     actualizado_en: String
-    items: [ConvenioCompensacionItem]
 }
 
 type ConvenioCompensacionSugerida {
@@ -147,6 +146,7 @@ extend type Query {
     convenioSugerirCompensacion(empresaParId: ID!, monedaIso: String!): [ConvenioCompensacionSugerida]
     convenioCompensaciones(empresaParId: ID, estado: String): [ConvenioCompensacion]
     convenioCompensacion(uuid: String!): ConvenioCompensacion
+    convenioCompensacionItems(uuid: String!): [ConvenioCompensacionItem]
     convenioCompensacionesPendientes: [ConvenioCompensacion]
 }
 

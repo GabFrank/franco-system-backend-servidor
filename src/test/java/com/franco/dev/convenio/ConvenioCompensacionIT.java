@@ -1,0 +1,520 @@
+package com.franco.dev.convenio;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.franco.dev.FrancoSystemsApplication;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.web.context.WebServerApplicationContext;
+import org.springframework.boot.web.server.LocalServerPort;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.support.HttpRequestWrapper;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.client.RestTemplate;
+
+import java.math.BigDecimal;
+import java.net.URI;
+import java.time.LocalDate;
+import java.util.*;
+import java.util.concurrent.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * F2c (compensación de saldos cruzados) punta a punta entre DOS instancias del central (#746): «Bodega» es el contexto del test (base alpha_it) y
+ * «Farmacia» un segundo contexto en el mismo proceso (base alpha_farmacia_it, copia de alpha_it), cada una con la
+ * otra como empresa par y clave cruzada. HTTP real entre las dos (la URL https de la par se redirige al puerto local).
+ *
+ * NO corre en CI: -Dit.financiero=true y -Dit.convenio.db2=jdbc:postgresql://.../alpha_farmacia_it.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "convenio.red.enabled=true", "convenio.propio.nombre=Bodega IT", "convenio.propio.ruc=80011111-1",
+        "convenio.bandeja.demora-inicial-ms=3600000"})
+@ActiveProfiles({"dev", "user-dev"})
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "it.convenio.db2", matches = "jdbc:.*")
+class ConvenioCompensacionIT {
+
+    static {
+        graphql.parser.ParserOptions.setDefaultSdlParserOptions(graphql.parser.ParserOptions.getDefaultSdlParserOptions()
+                .transform(b -> b.maxTokens(500_000)));
+        graphql.parser.ParserOptions.setDefaultParserOptions(graphql.parser.ParserOptions.getDefaultParserOptions()
+                .transform(b -> b.maxTokens(500_000)));
+        graphql.parser.ParserOptions.setDefaultOperationParserOptions(graphql.parser.ParserOptions.getDefaultOperationParserOptions()
+                .transform(b -> b.maxTokens(500_000)));
+    }
+
+    static final long PAR_EN_BODEGA = 900002L;   // Farmacia vista desde Bodega
+    static final long PAR_EN_FARMACIA = 900001L; // Bodega vista desde Farmacia
+    static final String RUC_BODEGA = "80011111-1";
+    static final String RUC_FARMACIA = "80022222-2";
+
+    @LocalServerPort private int puertoBodega;
+    @Autowired private JdbcTemplate bJdbc;
+    @Autowired private DeudaEmpresaService bDeudas;
+    @Autowired private BandejaSalidaService bBandeja;
+    @Autowired private EmpresaParService bEmpresas;
+    @Autowired private ConvenioConfig bConfig;
+    @Autowired private ObjectMapper objectMapper;
+    @Autowired private PlatformTransactionManager bTx;
+    @Autowired private ConvenioTokenService bTokens;
+
+    private ConfigurableApplicationContext farmacia;
+    private int puertoFarmacia;
+    private JdbcTemplate fJdbc;
+    private DeudaEmpresaService fDeudas;
+
+    @BeforeAll
+    void levantarFarmacia() {
+        String url = System.getProperty("it.convenio.db2");
+        // Como argumentos de línea de comando: ganan sobre las variables de entorno del datasource de Bodega.
+        farmacia = new SpringApplicationBuilder(FrancoSystemsApplication.class)
+                .profiles("dev", "user-dev")
+                // Como @SpringBootTest: que el escaneo no levante clases de los tests (controladores de prueba).
+                .initializers(ctx -> ctx.getBeanFactory().registerSingleton("sinClasesDeTest", new SinClasesDeTest()))
+                .run("--server.port=0", "--spring.jpa.properties.hibernate.search.backend.directory.root=/estacion/tmp/lucene-farmacia-it", "--spring.datasource.url=" + url, "--spring.flyway.url=" + url,
+                        "--convenio.red.enabled=true", "--convenio.propio.nombre=Farmacia IT", "--convenio.propio.ruc=" + RUC_FARMACIA,
+                        "--convenio.bandeja.demora-inicial-ms=3600000", "--spring.jmx.enabled=false",
+                        "--spring.application.admin.enabled=false");
+        puertoFarmacia = ((WebServerApplicationContext) farmacia).getWebServer().getPort();
+        fJdbc = farmacia.getBean(JdbcTemplate.class);
+        fDeudas = farmacia.getBean(DeudaEmpresaService.class);
+    }
+
+    static class SinClasesDeTest extends org.springframework.boot.context.TypeExcludeFilter {
+        @Override
+        public boolean match(org.springframework.core.type.classreading.MetadataReader r,
+                             org.springframework.core.type.classreading.MetadataReaderFactory f) {
+            String n = r.getClassMetadata().getClassName();
+            return n.matches(".*(Test|IT)(\\$.*)?$");
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o != null && o.getClass() == getClass();
+        }
+
+        @Override
+        public int hashCode() {
+            return getClass().hashCode();
+        }
+    }
+
+    @AfterAll
+    void bajarFarmacia() {
+        if (farmacia != null) farmacia.close();
+    }
+
+    @BeforeEach
+    void pares() {
+        limpiar();
+        Long cliB = bJdbc.queryForObject("select min(id) from personas.cliente where id > 0", Long.class);
+        Long proB = bJdbc.queryForObject("select min(id) from personas.proveedor", Long.class);
+        Long cliF = fJdbc.queryForObject("select min(id) from personas.cliente where id > 0", Long.class);
+        Long proF = fJdbc.queryForObject("select min(id) from personas.proveedor", Long.class);
+        bJdbc.update("insert into convenio.empresa_par (id, nombre, ruc, url_api, rol, cliente_id, proveedor_id, activo)"
+                + " values (?, 'Farmacia IT', ?, 'https://farmacia.invalid', 'AMBAS', ?, ?, true)", PAR_EN_BODEGA, RUC_FARMACIA, cliB, proB);
+        fJdbc.update("insert into convenio.empresa_par (id, nombre, ruc, url_api, rol, cliente_id, proveedor_id, activo)"
+                + " values (?, 'Bodega IT', ?, 'https://bodega.invalid', 'AMBAS', ?, ?, true)", PAR_EN_FARMACIA, RUC_BODEGA, cliF, proF);
+        // Cada una emite la clave con la que la otra la llama; la saliente va por propiedad (ids distintos en cada base).
+        String claveParaFarmacia = farmacia.getBean(ConvenioTokenService.class).emitir(PAR_EN_FARMACIA, "it");
+        String claveParaBodega = bTokens.emitir(PAR_EN_BODEGA, "it");
+        System.setProperty("CONVENIO_PAR_" + PAR_EN_BODEGA + "_TOKEN", claveParaFarmacia);   // Bodega → Farmacia
+        System.setProperty("CONVENIO_PAR_" + PAR_EN_FARMACIA + "_TOKEN", claveParaBodega);  // Farmacia → Bodega
+    }
+
+    private final Map<String, BigDecimal> saldoOriginal = new HashMap<>();
+
+    @AfterEach
+    void limpiar() {
+        for (JdbcTemplate j : Arrays.asList(bJdbc, fJdbc)) {
+            j.update("delete from convenio.compensacion_evento where compensacion_id in (select id from convenio.compensacion where empresa_par_id in (?,?))",
+                    PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from convenio.compensacion_item where compensacion_id in (select id from convenio.compensacion where empresa_par_id in (?,?))",
+                    PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from convenio.compensacion where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from convenio.deuda_movimiento where deuda_id in (select id from convenio.deuda_empresa where empresa_par_id in (?,?))",
+                    PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            // Cada caso arranca con el saldo original del banco (otras ITs prueban «sin saldo» sobre la misma cuenta).
+            BigDecimal original = saldoOriginal.computeIfAbsent(j == bJdbc ? "b" : "f",
+                    k -> j.queryForObject("select saldo from financiero.cuenta_bancaria where id = 1", BigDecimal.class));
+            j.update("update financiero.cuenta_bancaria set saldo = ? where id = 1", original);
+            j.update("delete from convenio.deuda_evento where deuda_id in (select id from convenio.deuda_empresa where empresa_par_id in (?,?))",
+                    PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("update convenio.deuda_empresa set movimiento_cliente_id = null where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from convenio.deuda_empresa where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from convenio.recibido where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from convenio.bandeja_salida where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from convenio.auditoria_llamada where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from convenio.token_tecnico where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from convenio.empresa_par where id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+        }
+    }
+
+
+    /** Scheduler de una instancia, apuntando al puerto de la otra. */
+    private ConvenioBandejaScheduler scheduler(ConfigurableApplicationContext ctx, int puertoDestino) {
+        RestTemplate rt = new RestTemplate(new SimpleClientHttpRequestFactory());
+        rt.getInterceptors().add((req, body, exec) -> exec.execute(new HttpRequestWrapper(req) {
+            @Override
+            public URI getURI() {
+                return URI.create("http://localhost:" + puertoDestino + req.getURI().getPath());
+            }
+        }, body));
+        ConvenioConfig cfg = ctx == null ? bConfig : ctx.getBean(ConvenioConfig.class);
+        BandejaSalidaService bandeja = ctx == null ? bBandeja : ctx.getBean(BandejaSalidaService.class);
+        EmpresaParService empresas = ctx == null ? bEmpresas : ctx.getBean(EmpresaParService.class);
+        return new ConvenioBandejaScheduler(cfg, bandeja, empresas, new ConvenioParCliente(rt, objectMapper, cfg));
+    }
+
+    private int bodegaEnvia() {
+        return scheduler(null, puertoFarmacia).procesar(50);
+    }
+
+    private int farmaciaEnvia() {
+        return scheduler(farmacia, puertoBodega).procesar(50);
+    }
+
+    private Map<String, Object> deuda(JdbcTemplate j, String uuid) {
+        return j.queryForMap("select * from convenio.deuda_empresa where uuid = cast(? as uuid)", uuid);
+    }
+
+    private String proponerEnFarmacia(String rol, String tipo, String iso, String monto) {
+        return new TransactionTemplate(farmacia.getBean(PlatformTransactionManager.class)).execute(s ->
+                fDeudas.proponer(PAR_EN_FARMACIA, rol, tipo, iso, new BigDecimal(monto), LocalDate.of(2026, 12, 8),
+                        LocalDate.of(2027, 1, 31), null, null, "Saldo cliente Don Franco Restaurant", true, null));
+    }
+
+    private BigDecimal saldoCliente(JdbcTemplate j, long parId) {
+        return j.queryForObject("select coalesce(saldo_actual, 0) from personas.cliente where id = "
+                + "(select cliente_id from convenio.empresa_par where id = ?)", BigDecimal.class, parId);
+    }
+
+    // ------------------------------------------------------------------ F2b: movimientos de plata
+
+    @Autowired private DeudaMovimientoService bMov;
+    @Autowired private com.franco.dev.service.financiero.PagoProveedorService bPagos;
+    @Autowired private com.franco.dev.repository.personas.UsuarioRepository bUsuarios;
+
+    private DeudaMovimientoService fMov() {
+        return farmacia.getBean(DeudaMovimientoService.class);
+    }
+
+    private com.franco.dev.domain.personas.Usuario fUsuario() {
+        return farmacia.getBean(com.franco.dev.repository.personas.UsuarioRepository.class).findById(1L).orElse(null);
+    }
+
+    private BigDecimal banco(JdbcTemplate j) {
+        return j.queryForObject("select saldo from financiero.cuenta_bancaria where id = 1", BigDecimal.class);
+    }
+
+    private static DeudaMovimientoService.Plata porBanco(String monto) {
+        DeudaMovimientoService.Plata p = new DeudaMovimientoService.Plata();
+        p.fuente = com.franco.dev.domain.financiero.enums.FuentePago.CUENTA_BANCARIA;
+        p.cuentaBancariaId = 1L;
+        p.monedaIso = "PYG";
+        p.monto = new BigDecimal(monto);
+        p.cotizacion = BigDecimal.ONE;
+        return p;
+    }
+
+    private static List<com.franco.dev.service.financiero.PagoProveedorService.LineaPago> lineaBanco(String monto) {
+        com.franco.dev.service.financiero.PagoProveedorService.LineaPago l = new com.franco.dev.service.financiero.PagoProveedorService.LineaPago();
+        l.setFuente(com.franco.dev.domain.financiero.enums.FuentePago.CUENTA_BANCARIA);
+        l.setCuentaBancariaId(1L);
+        l.setMonedaId(1L);
+        l.setMonto(new BigDecimal(monto));
+        l.setCotizacion(BigDecimal.ONE);
+        l.setMontoSolicitud(new BigDecimal(monto));
+        return Collections.singletonList(l);
+    }
+
+    // ------------------------------------------------------------------ F2c
+
+    @Autowired private CompensacionService bComp;
+
+    private CompensacionService fComp() {
+        return farmacia.getBean(CompensacionService.class);
+    }
+
+    /** Préstamo en Gs: Bodega presta (acreedora), Farmacia debe; aplicado en las dos. */
+    private String bodegaLePresta(String monto) {
+        String uuid = new TransactionTemplate(bTx).execute(s -> bDeudas.proponer(PAR_EN_BODEGA, "ACREEDORA", "PRESTAMO", "PYG",
+                new BigDecimal(monto), LocalDate.of(2026, 10, 1), LocalDate.of(2027, 3, 31), null, null, "Préstamo F2c IT", true, null));
+        assertEquals(1, bodegaEnvia());
+        fDeudas.confirmar(uuid, null);
+        assertEquals(1, farmaciaEnvia());
+        aplicadaEnLasDos(uuid);
+        return uuid;
+    }
+
+    /** Saldo inicial en Gs: Bodega le debe a Farmacia; aplicado en las dos. */
+    private String bodegaLeDebe(String monto) {
+        String uuid = proponerEnFarmacia("ACREEDORA", "SALDO_INICIAL", "PYG", monto);
+        assertEquals(1, farmaciaEnvia());
+        bDeudas.confirmar(uuid, null);
+        assertEquals(1, bodegaEnvia());
+        aplicadaEnLasDos(uuid);
+        return uuid;
+    }
+
+    private void aplicadaEnLasDos(String uuid) {
+        assertEquals("APLICADO", deuda(bJdbc, uuid).get("estado"), String.valueOf(deuda(bJdbc, uuid).get("error_aplicacion")));
+        assertEquals("APLICADO", deuda(fJdbc, uuid).get("estado"), String.valueOf(deuda(fJdbc, uuid).get("error_aplicacion")));
+    }
+
+    /** Entrega todo lo pendiente en las dos direcciones. */
+    private void entregarTodo() {
+        for (int i = 0; i < 10; i++) if (bodegaEnvia() + farmaciaEnvia() == 0) return;
+    }
+
+    private String estadoComp(JdbcTemplate j, String uuid) {
+        List<String> l = j.queryForList("select estado from convenio.compensacion where uuid = cast(? as uuid)", String.class, uuid);
+        return l.isEmpty() ? null : l.get(0);
+    }
+
+    private Map<String, Object> sp(JdbcTemplate j, String deudaUuid) {
+        return j.queryForMap("select estado::text as estado, coalesce(monto_pagado, 0) as pagado from operaciones.solicitud_pago where id = ?",
+                deuda(j, deudaUuid).get("solicitud_pago_id"));
+    }
+
+    private static void igual(String esperado, Object real) {
+        assertEquals(0, new BigDecimal(esperado).compareTo((BigDecimal) real), "esperado " + esperado + " y es " + real);
+    }
+
+    private static List<CompensacionService.Item> items(String... pares) {
+        List<CompensacionService.Item> r = new ArrayList<>();
+        for (int i = 0; i < pares.length; i += 2) r.add(new CompensacionService.Item(pares[i], new BigDecimal(pares[i + 1])));
+        return r;
+    }
+
+    /** Bodega propone compensar 4M: el préstamo que le dio a Farmacia (6M) contra lo que le debe (4M). */
+    private String[] escenario() {
+        String prestamo = bodegaLePresta("6000000");
+        String saldo = bodegaLeDebe("4000000");
+        return new String[]{prestamo, saldo};
+    }
+
+    // 1) sugerir: el menor de los dos totales, de cada lado.
+    @Test
+    void sugerirElMaximo() {
+        String[] e = escenario();
+        List<CompensacionService.Item> s = bComp.sugerir(PAR_EN_BODEGA, "PYG");
+        assertEquals(2, s.size());
+        for (CompensacionService.Item it : s) igual("4000000", it.monto);
+        assertTrue(s.stream().anyMatch(x -> x.deuda.equals(e[0])) && s.stream().anyMatch(x -> x.deuda.equals(e[1])));
+    }
+
+    // 2) Camino feliz en Gs: las dos APLICADO, cuentas y solicitudes iguales en las dos, sin caja ni banco.
+    @Test
+    void caminoFeliz() {
+        String[] e = escenario();
+        BigDecimal bCxc = saldoCliente(bJdbc, PAR_EN_BODEGA), fCxc = saldoCliente(fJdbc, PAR_EN_FARMACIA);
+        BigDecimal bBanco = banco(bJdbc), fBanco = banco(fJdbc);
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "4000000", e[1], "4000000"), null).get("uuid"));
+        assertEquals(1, bodegaEnvia());
+        assertEquals("PROPUESTO", estadoComp(fJdbc, uuid));
+        fComp().confirmar(uuid, null);
+        assertEquals("APLICADO", estadoComp(fJdbc, uuid));
+        assertEquals(1, farmaciaEnvia());
+        assertEquals("APLICADO", estadoComp(bJdbc, uuid), String.valueOf(bComp.buscar(uuid).get("error_aplicacion")));
+        // Bodega: su CxC con Farmacia baja 4M (el préstamo queda en 2M) y su deuda con Farmacia queda pagada.
+        assertEquals(0, bCxc.subtract(new BigDecimal("4000000")).compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)));
+        assertEquals("CONCLUIDO", sp(bJdbc, e[1]).get("estado"));
+        // Farmacia: su CxC con Bodega queda en cero por ese saldo y el préstamo, parcial con 4M pagados.
+        assertEquals(0, fCxc.subtract(new BigDecimal("4000000")).compareTo(saldoCliente(fJdbc, PAR_EN_FARMACIA)));
+        assertEquals("PARCIAL", sp(fJdbc, e[0]).get("estado"));
+        igual("4000000", sp(fJdbc, e[0]).get("pagado"));
+        // Sin caja ni banco.
+        assertEquals(0, bBanco.compareTo(banco(bJdbc)));
+        assertEquals(0, fBanco.compareTo(banco(fJdbc)));
+        // Saldo abierto igual en las dos y reservas liberadas.
+        igual("2000000", bMov.saldoAbierto(deuda(bJdbc, e[0])));
+        igual("2000000", fMov().saldoAbierto(deuda(fJdbc, e[0])));
+        igual("0", bMov.saldoAbierto(deuda(bJdbc, e[1])));
+        assertEquals(0, (int) bJdbc.queryForObject("select count(*) from convenio.compensacion_item where reserva_activa", Integer.class));
+    }
+
+    // 3) Con la compensación en curso no se paga, ni se concilia, ni se pasa a manual; al rechazar, se libera.
+    @Test
+    void reservaYRechazo() {
+        String[] e = escenario();
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "4000000", e[1], "4000000"), null).get("uuid"));
+        assertThrows(IllegalArgumentException.class, () -> bMov.pagar(e[1], UUID.randomUUID().toString(), lineaBanco("1000"), null));
+        assertEquals(1, bodegaEnvia());
+        assertThrows(IllegalArgumentException.class, () -> fMov().pagar(e[0], UUID.randomUUID().toString(), lineaBanco("1000"), fUsuario()));
+        // Otra compensación sobre las mismas deudas no entra.
+        assertThrows(IllegalArgumentException.class,
+                () -> bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000", e[1], "1000"), null));
+        fComp().rechazar(uuid, "no coincide con nuestro cierre", null);
+        assertEquals(1, farmaciaEnvia());
+        assertEquals("RECHAZADO", estadoComp(bJdbc, uuid));
+        assertEquals("RECHAZADO", estadoComp(fJdbc, uuid));
+        String pago = UUID.randomUUID().toString();
+        fMov().pagar(e[0], pago, lineaBanco("1000"), fUsuario()); // ya libre
+    }
+
+    // 4) La árbitra con un pago propio sin conciliar: la propuesta se rechaza sola.
+    @Test
+    void movimientoAbiertoEnLaArbitra() {
+        String[] e = escenario();
+        fMov().pagar(e[0], UUID.randomUUID().toString(), lineaBanco("1000"), fUsuario()); // INFORMADO en Farmacia, no enviado
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "4000000", e[1], "4000000"), null).get("uuid"));
+        assertEquals(1, bodegaEnvia());
+        assertEquals("RECHAZADO", estadoComp(fJdbc, uuid));
+        entregarTodo();
+        assertEquals("RECHAZADO", estadoComp(bJdbc, uuid));
+    }
+
+    // 5) Retiro: antes de confirmar queda RETIRADO en las dos; si la árbitra ya confirmó, las dos quedan APLICADO.
+    @Test
+    void retiro() {
+        String[] e = escenario();
+        String a = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000000", e[1], "1000000"), null).get("uuid"));
+        assertEquals(1, bodegaEnvia());
+        bComp.retirar(a, "me equivoqué", null);
+        entregarTodo();
+        assertEquals("RETIRADO", estadoComp(bJdbc, a));
+        assertEquals("RETIRADO", estadoComp(fJdbc, a));
+
+        String b = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000000", e[1], "1000000"), null).get("uuid"));
+        assertEquals(1, bodegaEnvia());
+        fComp().confirmar(b, null);           // la confirmación queda en la bandeja de Farmacia
+        bComp.retirar(b, "tarde", null);      // y el retiro cruza en vuelo
+        entregarTodo();
+        assertEquals("APLICADO", estadoComp(fJdbc, b));
+        assertEquals("APLICADO", estadoComp(bJdbc, b));
+    }
+
+    // 6) Anular una compensación aplicada: cada una revierte lo suyo y todo vuelve al guaraní.
+    @Test
+    void anulacionDeAplicada() {
+        String[] e = escenario();
+        BigDecimal bCxc = saldoCliente(bJdbc, PAR_EN_BODEGA), fCxc = saldoCliente(fJdbc, PAR_EN_FARMACIA);
+        Map<String, Object> bSp = sp(bJdbc, e[1]), fSp = sp(fJdbc, e[0]);
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "4000000", e[1], "4000000"), null).get("uuid"));
+        assertEquals(1, bodegaEnvia());
+        fComp().confirmar(uuid, null);
+        entregarTodo();
+        bComp.pedirAnulacion(uuid, "cierre mal tomado", null);
+        entregarTodo();
+        assertEquals("ANULADO", estadoComp(bJdbc, uuid));
+        assertEquals("ANULADO", estadoComp(fJdbc, uuid));
+        assertEquals(0, bCxc.compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)));
+        assertEquals(0, fCxc.compareTo(saldoCliente(fJdbc, PAR_EN_FARMACIA)));
+        assertEquals(bSp.get("estado"), sp(bJdbc, e[1]).get("estado"));
+        igual(String.valueOf(bSp.get("pagado")), sp(bJdbc, e[1]).get("pagado"));
+        assertEquals(fSp.get("estado"), sp(fJdbc, e[0]).get("estado"));
+        igual(String.valueOf(fSp.get("pagado")), sp(fJdbc, e[0]).get("pagado"));
+        igual("6000000", fMov().saldoAbierto(deuda(fJdbc, e[0])));
+        // Signo: la reversión en la acreedora es AJUSTE_POSITIVO (sube la deuda del cliente).
+        assertEquals(1, (int) bJdbc.queryForObject("select count(*) from financiero.movimiento_cliente where tipo = 'AJUSTE_POSITIVO'"
+                + " and descripcion like ?", Integer.class, "Reversión compensación convenio · comp " + uuid + "%"));
+    }
+
+    // 7) Anulación cruzada: decide la árbitra; las dos ANULADO y una sola reversión por base.
+    @Test
+    void anulacionCruzada() {
+        String[] e = escenario();
+        BigDecimal bCxc = saldoCliente(bJdbc, PAR_EN_BODEGA), fCxc = saldoCliente(fJdbc, PAR_EN_FARMACIA);
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "4000000", e[1], "4000000"), null).get("uuid"));
+        assertEquals(1, bodegaEnvia());
+        fComp().confirmar(uuid, null);
+        entregarTodo();
+        bComp.pedirAnulacion(uuid, "desde Bodega", null);
+        fComp().pedirAnulacion(uuid, "desde Farmacia", null);
+        entregarTodo();
+        assertEquals("ANULADO", estadoComp(bJdbc, uuid));
+        assertEquals("ANULADO", estadoComp(fJdbc, uuid));
+        assertEquals(0, bCxc.compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)));
+        assertEquals(0, fCxc.compareTo(saldoCliente(fJdbc, PAR_EN_FARMACIA)));
+        for (JdbcTemplate j : Arrays.asList(bJdbc, fJdbc))
+            assertEquals(1, (int) j.queryForObject("select count(*) from financiero.movimiento_cliente where tipo = 'AJUSTE_POSITIVO'"
+                    + " and descripcion like ?", Integer.class, "Reversión compensación convenio · comp " + uuid + "%"));
+    }
+
+    // 8) Una base no puede aplicar (falta el cliente de la par): queda CONFIRMADO con el error y el acuerdo no se pierde;
+    //    a) se carga el dato y se reintenta; b) se anula desde la que no aplicó y esa no asienta nada.
+    @Test
+    void aplicacionFallidaEnUnaBase() {
+        String[] e = escenario();
+        Long cliente = bJdbc.queryForObject("select cliente_id from convenio.empresa_par where id = ?", Long.class, PAR_EN_BODEGA);
+        bJdbc.update("update convenio.empresa_par set cliente_id = null where id = ?", PAR_EN_BODEGA);
+        String a = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000000", e[1], "1000000"), null).get("uuid"));
+        assertEquals(1, bodegaEnvia());
+        fComp().confirmar(a, null);
+        assertEquals(1, farmaciaEnvia());
+        assertEquals("APLICADO", estadoComp(fJdbc, a));
+        assertEquals("CONFIRMADO", estadoComp(bJdbc, a));
+        assertNotNull(bComp.buscar(a).get("error_aplicacion"));
+        bJdbc.update("update convenio.empresa_par set cliente_id = ? where id = ?", cliente, PAR_EN_BODEGA);
+        bComp.aplicar(a, null);
+        assertEquals("APLICADO", estadoComp(bJdbc, a));
+
+        BigDecimal bCxc = saldoCliente(bJdbc, PAR_EN_BODEGA);
+        Map<String, Object> bSp = sp(bJdbc, e[1]);
+        bJdbc.update("update convenio.empresa_par set cliente_id = null where id = ?", PAR_EN_BODEGA);
+        String b = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000000", e[1], "1000000"), null).get("uuid"));
+        assertEquals(1, bodegaEnvia());
+        fComp().confirmar(b, null);
+        assertEquals(1, farmaciaEnvia());
+        assertEquals("CONFIRMADO", estadoComp(bJdbc, b));
+        bComp.pedirAnulacion(b, "no se pudo aplicar", null);
+        entregarTodo();
+        assertEquals("ANULADO", estadoComp(bJdbc, b));
+        assertEquals("ANULADO", estadoComp(fJdbc, b));
+        bJdbc.update("update convenio.empresa_par set cliente_id = ? where id = ?", cliente, PAR_EN_BODEGA);
+        assertEquals(0, bCxc.compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)));
+        igual(String.valueOf(bSp.get("pagado")), sp(bJdbc, e[1]).get("pagado"));
+        assertEquals(0, (int) bJdbc.queryForObject("select count(*) from financiero.movimiento_cliente where descripcion like ?",
+                Integer.class, "%comp " + b + "%"));
+    }
+
+    // 9) Retiro de una propuesta que la árbitra nunca guardó (hash inválido): lápida y las dos liberan.
+    @Test
+    void retiroDeDesconocida() {
+        String[] e = escenario();
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000000", e[1], "1000000"), null).get("uuid"));
+        bJdbc.update("update convenio.bandeja_salida set payload = jsonb_set(payload, '{hash}', to_jsonb(repeat('0', 64)))"
+                + " where tipo = 'COMP_PROPUESTA'");
+        bodegaEnvia(); // error permanente en Farmacia: no se guarda nada
+        assertNull(estadoComp(fJdbc, uuid));
+        bComp.retirar(uuid, "no la recibieron", null);
+        entregarTodo();
+        assertEquals("RETIRADO", estadoComp(bJdbc, uuid));
+        assertEquals("RETIRADO", estadoComp(fJdbc, uuid));
+        assertEquals(0, (int) bJdbc.queryForObject("select count(*) from convenio.compensacion_item where reserva_activa", Integer.class));
+    }
+
+    // 10) Concurrencia: proponer y pagar la misma deuda a la vez; nunca quedan las dos.
+    @Test
+    void proponerContraPagar() throws Exception {
+        String[] e = escenario();
+        ExecutorService ex = Executors.newFixedThreadPool(8);
+        List<Future<Boolean>> fs = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            final int k = i;
+            fs.add(ex.submit(() -> {
+                try {
+                    if (k % 2 == 0) bComp.proponer(PAR_EN_BODEGA, items(e[0], "100000", e[1], "100000"), null);
+                    else bMov.pagar(e[1], UUID.randomUUID().toString(), lineaBanco("100000"), bUsuarios.findById(1L).orElse(null));
+                    return true;
+                } catch (RuntimeException err) {
+                    return false;
+                }
+            }));
+        }
+        for (Future<Boolean> f : fs) f.get(60, TimeUnit.SECONDS);
+        ex.shutdown();
+        int comps = bJdbc.queryForObject("select count(*) from convenio.compensacion where estado = 'PROPUESTO'", Integer.class);
+        int pagos = bJdbc.queryForObject("select count(*) from convenio.deuda_movimiento m join convenio.deuda_empresa d on d.id = m.deuda_id"
+                + " where d.uuid = cast(? as uuid) and m.estado = 'INFORMADO'", Integer.class, e[1]);
+        assertTrue(comps <= 1, "a lo sumo una compensación en curso");
+        assertFalse(comps == 1 && pagos > 0, "no puede haber una compensación en curso y un pago abierto sobre la misma deuda");
+    }
+}

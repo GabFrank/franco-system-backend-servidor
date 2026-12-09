@@ -399,6 +399,13 @@ public class ConvenioGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
         return compensaciones.buscar(uuid);
     }
 
+    @SuppressWarnings("unchecked")
+    public List<Map<String, Object>> convenioCompensacionItems(String uuid) {
+        exigirAdmin();
+        Map<String, Object> c = compensaciones.buscar(uuid);
+        return c == null ? java.util.Collections.emptyList() : (List<Map<String, Object>>) c.get("items");
+    }
+
     /** Con la red apagada también: para saber qué deudas quedaron congeladas. */
     public List<Map<String, Object>> convenioCompensacionesPendientes() {
         if (!seguridad.hasAnyRole(ROL_ADMIN)) throw new GraphQLException("No autorizado: hace falta el rol ADMIN o CONVENIO ADMIN.");

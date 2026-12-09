@@ -233,7 +233,9 @@ public class CierreConvenioService {
     String controlReplica(Long parId, LocalDateTime inicio, LocalDateTime corte, boolean forzar, String motivo, Long usuarioId) {
         List<String> atrasadas = new ArrayList<>();
         try {
-            for (Map<String, Object> s : jdbc.queryForList("select subname, latest_end_time from pg_stat_subscription where relid is null")) {
+            List<Map<String, Object>> subs = jdbc.queryForList("select subname, latest_end_time from pg_stat_subscription where relid is null");
+            if (subs.isEmpty()) log.warn("CONVENIO_LOTE par {}: sin suscripciones de réplica visibles; el control de réplica no aplica (revisar si debería haberlas)", parId);
+            for (Map<String, Object> s : subs) {
                 Object t = s.get("latest_end_time");
                 LocalDateTime fin = t == null ? null : ((Timestamp) t).toLocalDateTime();
                 if (fin == null || fin.isBefore(corte.plusMinutes(5))) atrasadas.add(String.valueOf(s.get("subname")));

@@ -770,4 +770,92 @@ class ConvenioLoteIT {
         monto(22000, lote(fJdbc, l2).get("total"));
         assertTrue(conc.ventasTardias(PAR_EN_FARMACIA).isEmpty(), "ya entró en el lote 2: no se vuelve a avisar");
     }
+
+    // ---- 6: descuento parcial en una liquidación pagada → remanente reducido; anular esa liquidación → remanente restaurado ----
+    @Test
+    void descuentoParcialYLiquidacionAnuladaRestauraRemanente() {
+        long[] a = conveniado("778899425", "IT LOTE SARA");
+        venta(a[1], LocalDateTime.of(2026, 11, 12, 10, 0), 100000);
+        String uuid = cicloCompleto("2026-11");
+        Long item = bJdbc.queryForObject("select i.id from convenio.lote_item i join convenio.lote l on l.id = i.lote_id where l.uuid = cast(? as uuid)", Long.class, uuid);
+        List<ConvenioLoteDescuentos.Linea> parcial = bDescuentos.planificar(a[0], "2026-11", new BigDecimal("30000"), null, null);
+        assertEquals(1, parcial.size());
+        monto(30000, parcial.get(0).monto);
+        assertTrue(parcial.get(0).parcial, "neto insuficiente → parcial");
+        Long liq = bJdbc.queryForObject("select id from rrhh.liquidacion_sueldo where estado <> 'ANULADA' order by id limit 1", Long.class);
+        String previo = bJdbc.queryForObject("select estado::text from rrhh.liquidacion_sueldo where id = ?", String.class, liq);
+        try {
+            bJdbc.update("update rrhh.liquidacion_sueldo set estado = 'PAGADA' where id = ?", liq);
+            bJdbc.update("insert into rrhh.liquidacion_item (liquidacion_id, codigo, descripcion, monto, tipo, referencia_id, referencia_tipo, manual, editado)"
+                    + " values (?, 'CONVENIO_RED', 'IT', 30000, 'DESCUENTO', ?, 'CONVENIO_RED_ITEM', false, false)", liq, item);
+            // Mes siguiente: solo queda el resto (70.000), aunque haya neto de sobra.
+            monto(70000, bDescuentos.planificar(a[0], "2026-12", new BigDecimal("1000000"), null, null).stream()
+                    .map(x -> x.monto).reduce(BigDecimal.ZERO, BigDecimal::add));
+            // Anular la liquidación pagada → vuelve el remanente completo (nunca negativo ni duplicado).
+            bJdbc.update("update rrhh.liquidacion_sueldo set estado = 'ANULADA' where id = ?", liq);
+            monto(100000, bDescuentos.planificar(a[0], "2026-12", new BigDecimal("1000000"), null, null).stream()
+                    .map(x -> x.monto).reduce(BigDecimal.ZERO, BigDecimal::add));
+            // Con todo descontado, el remanente queda en 0 (no negativo).
+            bJdbc.update("update rrhh.liquidacion_sueldo set estado = 'PAGADA' where id = ?", liq);
+            bJdbc.update("update rrhh.liquidacion_item set monto = 100000 where referencia_tipo = 'CONVENIO_RED_ITEM' and referencia_id = ?", item);
+            assertTrue(bDescuentos.planificar(a[0], "2026-12", new BigDecimal("1000000"), null, null).isEmpty());
+        } finally {
+            bJdbc.update("delete from rrhh.liquidacion_item where referencia_tipo = 'CONVENIO_RED_ITEM' and referencia_id = ?", item);
+            bJdbc.update("update rrhh.liquidacion_sueldo set estado = ? where id = ?", previo, liq);
+        }
+    }
+
+    // ---- 7: egreso → lote EGRESO aplicado → la liquidación final lo descuenta; lo que ya está en la final no se repite en la mensual ----
+    @Test
+    void egresoSeDescuentaEnLiquidacionFinal() {
+        long[] a = conveniado("778899426", "IT LOTE TOMAS");
+        venta(a[1], LocalDateTime.of(2026, 11, 8, 9, 0), 45000);
+        fJdbc.update("update convenio.vinculo set estado = 'BAJA', fecha_baja = ? where empresa_par_id = ? and id_remoto = ?",
+                Timestamp.valueOf(LocalDateTime.of(2026, 11, 9, 10, 0)), PAR_EN_FARMACIA, String.valueOf(a[0]));
+        String uuid = enFarmacia(() -> fCierres.proponerEgreso(PAR_EN_FARMACIA, String.valueOf(a[0]), null));
+        farmaciaEnvia();
+        enBodega(() -> bCierres.confirmar(uuid, null));
+        bodegaEnvia();
+        farmaciaEnvia();
+        bodegaEnvia();
+        assertEquals("APLICADO", lote(bJdbc, uuid).get("estado"));
+        assertEquals("APLICADO", lote(fJdbc, uuid).get("estado"));
+        List<ConvenioLoteDescuentos.Linea> fin = bDescuentos.planificar(a[0], null, new BigDecimal("1000000"), null, null);
+        monto(45000, fin.stream().map(x -> x.monto).reduce(BigDecimal.ZERO, BigDecimal::add));
+        List<Long> finales = bJdbc.queryForList("select id from rrhh.liquidacion_final where estado <> 'ANULADA' order by id limit 1", Long.class);
+        org.junit.jupiter.api.Assumptions.assumeFalse(finales.isEmpty(), "la copia no tiene liquidaciones finales");
+        try {
+            bJdbc.update("insert into rrhh.liquidacion_final_item (liquidacion_final_id, concepto, descripcion, monto, tipo, referencia_id, referencia_tipo, manual, editado)"
+                    + " values (?, 'MANUAL', 'IT', 45000, 'DESCUENTO', ?, 'CONVENIO_RED_ITEM', false, false)", finales.get(0), fin.get(0).loteItemId);
+            assertTrue(bDescuentos.planificar(a[0], "2026-11", new BigDecimal("1000000"), null, null).isEmpty(), "ya en la final: la mensual no lo repite");
+            // Rearmar la misma final (excluyéndola) vuelve a ofrecer el ítem: no se pierde.
+            monto(45000, bDescuentos.planificar(a[0], null, new BigDecimal("1000000"), null, finales.get(0)).stream()
+                    .map(x -> x.monto).reduce(BigDecimal.ZERO, BigDecimal::add));
+        } finally {
+            bJdbc.update("delete from rrhh.liquidacion_final_item where referencia_tipo = 'CONVENIO_RED_ITEM' and referencia_id = ?", fin.get(0).loteItemId);
+        }
+    }
+
+    // ---- 16 (plan): venta CANCELADA con el lote CONFIRMADO → no aplica, v2 sin el ítem y reconfirmación ----
+    @Test
+    void ventaCanceladaConLoteConfirmadoReproponeSinElItem() {
+        long[] a = conveniado("778899427", "IT LOTE ULISES");
+        long cancelada = venta(a[1], LocalDateTime.of(2026, 11, 7, 9, 0), 33000);
+        venta(a[1], LocalDateTime.of(2026, 11, 8, 9, 0), 17000);
+        String uuid = enFarmacia(() -> fCierres.proponer(PAR_EN_FARMACIA, "2026-11", false, null, null));
+        farmaciaEnvia();
+        fJdbc.update("update financiero.venta_credito set estado = cast('CANCELADO' as financiero.estado_venta_credito) where id = ? and sucursal_id = ?", cancelada, SUC);
+        enBodega(() -> bCierres.confirmar(uuid, null));
+        bodegaEnvia();
+        Map<String, Object> l = lote(fJdbc, uuid);
+        assertEquals("PROPUESTO", l.get("estado"));
+        assertEquals(2, ((Number) l.get("version")).intValue());
+        monto(17000, l.get("total"));
+        assertNull(l.get("deuda_uuid"));
+        farmaciaEnvia();
+        enBodega(() -> bCierres.confirmar(uuid, null));
+        bodegaEnvia();
+        assertEquals("APLICADO", lote(fJdbc, uuid).get("estado"));
+        assertEquals("CANCELADO", estadoVenta(cancelada));
+    }
 }

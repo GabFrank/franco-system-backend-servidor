@@ -71,6 +71,11 @@ class ConvenioCompensacionIT {
 
     @BeforeAll
     void levantarFarmacia() {
+        levantarFarmacia(true);
+    }
+
+    /** Levanta (o relevanta) la instancia «Farmacia» con la red encendida o apagada. */
+    private void levantarFarmacia(boolean red) {
         String url = System.getProperty("it.convenio.db2");
         // Como argumentos de línea de comando: ganan sobre las variables de entorno del datasource de Bodega.
         farmacia = new SpringApplicationBuilder(FrancoSystemsApplication.class)
@@ -78,7 +83,7 @@ class ConvenioCompensacionIT {
                 // Como @SpringBootTest: que el escaneo no levante clases de los tests (controladores de prueba).
                 .initializers(ctx -> ctx.getBeanFactory().registerSingleton("sinClasesDeTest", new SinClasesDeTest()))
                 .run("--server.port=0", "--spring.jpa.properties.hibernate.search.backend.directory.root=/estacion/tmp/lucene-farmacia-it", "--spring.datasource.url=" + url, "--spring.flyway.url=" + url,
-                        "--convenio.red.enabled=true", "--convenio.propio.nombre=Farmacia IT", "--convenio.propio.ruc=" + RUC_FARMACIA,
+                        "--convenio.red.enabled=" + red, "--convenio.propio.nombre=Farmacia IT", "--convenio.propio.ruc=" + RUC_FARMACIA,
                         "--convenio.bandeja.demora-inicial-ms=3600000", "--spring.jmx.enabled=false",
                         "--spring.application.admin.enabled=false");
         puertoFarmacia = ((WebServerApplicationContext) farmacia).getWebServer().getPort();
@@ -636,6 +641,267 @@ class ConvenioCompensacionIT {
         }
         bComp.aplicar(uuid, null);
         assertEquals("APLICADO", estadoComp(bJdbc, uuid));
+        igual("1000000", sp(bJdbc, e[1]).get("pagado"));
+    }
+
+    // ------------------------------------------------------------------ pruebas del plan 3/13, 15, 17-20, 22 (auditoría de etapa 3)
+
+    private com.fasterxml.jackson.databind.JsonNode json(String uuid) throws Exception {
+        return objectMapper.readTree("{\"uuid\":\"" + uuid + "\",\"motivo\":\"it\"}");
+    }
+
+    private void bRecibe(String tipo, com.fasterxml.jackson.databind.JsonNode p) {
+        new TransactionTemplate(bTx).executeWithoutResult(st -> bComp.recibir(PAR_EN_BODEGA, UUID.randomUUID(), tipo, p));
+    }
+
+    private void fRecibe(String tipo, com.fasterxml.jackson.databind.JsonNode p) {
+        new TransactionTemplate(farmacia.getBean(PlatformTransactionManager.class)).executeWithoutResult(st ->
+                fComp().recibir(PAR_EN_FARMACIA, UUID.randomUUID(), tipo, p));
+    }
+
+    private int pendientesEn(JdbcTemplate j, long par, String tipo) {
+        return j.queryForObject("select count(*) from convenio.bandeja_salida where empresa_par_id = ? and tipo = ? and estado = 'PENDIENTE'",
+                Integer.class, par, tipo);
+    }
+
+    private String aplicadaEnLasDosComp(String[] e, String m0, String m1) {
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], m0, e[1], m1), null).get("uuid"));
+        entregarTodo();
+        fComp().confirmar(uuid, null);
+        entregarTodo();
+        assertEquals("APLICADO", estadoComp(bJdbc, uuid));
+        assertEquals("APLICADO", estadoComp(fJdbc, uuid));
+        return uuid;
+    }
+
+    // Plan 3 y 13 (USD): cuenta del cliente en Gs, cotización con decimales. Dos compensaciones parciales cancelan el préstamo:
+    // la 2.ª usa el «resto exacto» y la CxC de esa deuda queda en cero justo; la anulación de la 2.ª la sube por el mismo importe.
+    @Test
+    void dolaresConRestoExacto() {
+        for (JdbcTemplate j : Arrays.asList(bJdbc, fJdbc)) {
+            Long usd = j.queryForObject("select id from financiero.moneda where coalesce(codigo_iso,'') = 'USD' or denominacion = 'DOLAR' order by id limit 1", Long.class);
+            j.update("insert into financiero.cambio (moneda_id, valor_en_gs, activo, creado_en) values (?, 7333.37, true, now())", usd);
+        }
+        BigDecimal cxc0 = saldoCliente(bJdbc, PAR_EN_BODEGA);
+        String prestamo = new TransactionTemplate(bTx).execute(s -> bDeudas.proponer(PAR_EN_BODEGA, "ACREEDORA", "PRESTAMO", "USD",
+                new BigDecimal("600.01"), LocalDate.of(2026, 10, 1), LocalDate.of(2027, 3, 31), null, null, "Préstamo USD F2c IT", true, null));
+        assertEquals(1, bodegaEnvia());
+        fDeudas.confirmar(prestamo, null);
+        assertEquals(1, farmaciaEnvia());
+        aplicadaEnLasDos(prestamo);
+        BigDecimal cargo = saldoCliente(bJdbc, PAR_EN_BODEGA).subtract(cxc0);
+        assertTrue(cargo.signum() > 0, "el préstamo asentó un CARGO en Gs: " + cargo);
+        String saldo = proponerEnFarmacia("ACREEDORA", "SALDO_INICIAL", "USD", "1000.00");
+        assertEquals(1, farmaciaEnvia());
+        bDeudas.confirmar(saldo, null);
+        assertEquals(1, bodegaEnvia());
+        aplicadaEnLasDos(saldo);
+        String[] e = {prestamo, saldo};
+
+        aplicadaEnLasDosComp(e, "300.01", "300.01");
+        BigDecimal cxcMedio = saldoCliente(bJdbc, PAR_EN_BODEGA);
+        String u2 = aplicadaEnLasDosComp(e, "300.00", "300.00");
+        assertEquals(0, cxc0.compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)),
+                "CxC del préstamo en cero exacto: antes " + cxc0 + ", ahora " + saldoCliente(bJdbc, PAR_EN_BODEGA) + ", cargo " + cargo);
+        BigDecimal asentado2 = bJdbc.queryForObject("select sum(i.monto_gs_asentado) from convenio.compensacion_item i join convenio.compensacion c"
+                + " on c.id = i.compensacion_id where c.uuid = cast(? as uuid)", BigDecimal.class, u2);
+        assertEquals(0, cxcMedio.subtract(cxc0).compareTo(asentado2), "el 2.º ítem asentó el resto exacto");
+        // Lado deudor (Bodega debe 1000 USD): la SP quedó con 600.01 pagado.
+        igual("600.01", sp(bJdbc, saldo).get("pagado"));
+
+        bComp.pedirAnulacion(u2, "prueba USD", null);
+        entregarTodo();
+        assertEquals("ANULADO", estadoComp(bJdbc, u2));
+        assertEquals("ANULADO", estadoComp(fJdbc, u2));
+        assertEquals(0, cxcMedio.compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)), "la reversión sube la CxC por el mismo importe asentado");
+        igual("300.01", sp(bJdbc, saldo).get("pagado"));
+        assertEquals("PARCIAL", sp(bJdbc, saldo).get("estado"));
+    }
+
+    // Plan 20: DEUDA_REVERSION_PEDIDA sobre una deuda reservada o con compensación aplicada → error permanente, no se revierte nada.
+    @Test
+    void reversionDeDeudaConCompensacionSeRechaza() throws Exception {
+        String[] e = escenario();
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000000", e[1], "1000000"), null).get("uuid"));
+        com.fasterxml.jackson.databind.JsonNode p = json(e[0]);
+        assertThrows(ConvenioErrorPermanente.class, () -> new TransactionTemplate(bTx).executeWithoutResult(st ->
+                bDeudas.recibir(PAR_EN_BODEGA, UUID.randomUUID(), DeudaEmpresaService.DEUDA_REVERSION_PEDIDA, p)), "con reserva");
+        entregarTodo();
+        fComp().confirmar(uuid, null);
+        entregarTodo();
+        assertEquals("APLICADO", estadoComp(bJdbc, uuid));
+        BigDecimal cxc = saldoCliente(bJdbc, PAR_EN_BODEGA);
+        assertThrows(ConvenioErrorPermanente.class, () -> new TransactionTemplate(bTx).executeWithoutResult(st ->
+                bDeudas.recibir(PAR_EN_BODEGA, UUID.randomUUID(), DeudaEmpresaService.DEUDA_REVERSION_PEDIDA, p)), "con compensación aplicada");
+        assertEquals("APLICADO", deuda(bJdbc, e[0]).get("estado"));
+        assertEquals(0, cxc.compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)));
+    }
+
+    // Plan 15: anulación vs pago sobre la misma deuda, 8 hilos: o se anula o se paga; nunca saldo negativo ni doble reversión.
+    @Test
+    void concurrenciaAnulacionVsPago() throws Exception {
+        String[] e = escenario();
+        String uuid = aplicadaEnLasDosComp(e, "1000000", "1000000");
+        BigDecimal cxcAntesComp = saldoCliente(bJdbc, PAR_EN_BODEGA).add(new BigDecimal("1000000"));
+        com.franco.dev.domain.personas.Usuario u = bUsuarios.findById(1L).orElse(null);
+        ExecutorService ex = Executors.newFixedThreadPool(8);
+        CountDownLatch largada = new CountDownLatch(1);
+        List<Future<Boolean>> fs = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            final boolean anula = i % 2 == 0;
+            fs.add(ex.submit(() -> {
+                largada.await();
+                try {
+                    if (anula) bComp.pedirAnulacion(uuid, "concurrencia", null);
+                    else bMov.pagar(e[1], UUID.randomUUID().toString(), lineaBanco("3000000"), u);
+                    return true;
+                } catch (RuntimeException err) {
+                    return false;
+                }
+            }));
+        }
+        largada.countDown();
+        int ok = 0;
+        for (Future<Boolean> f : fs) if (f.get(60, TimeUnit.SECONDS)) ok++;
+        ex.shutdown();
+        int pagos = bJdbc.queryForObject("select count(*) from convenio.deuda_movimiento where deuda_id = ?", Integer.class, deuda(bJdbc, e[1]).get("id"));
+        String est = estadoComp(bJdbc, uuid);
+        assertTrue(ok >= 1, "algo tiene que pasar");
+        assertFalse("ANULACION_PENDIENTE".equals(est) && pagos > 0, "no puede haber anulación pendiente y un pago a la vez");
+        assertTrue(pagos <= 1, "un solo pago (el resto ve la deuda sin saldo o reservada): " + pagos);
+        entregarTodo();
+        int revertidos = bJdbc.queryForObject("select count(*) from convenio.compensacion_item i join convenio.compensacion c on c.id = i.compensacion_id"
+                + " where c.uuid = cast(? as uuid) and i.revertido_en is not null", Integer.class, uuid);
+        BigDecimal pagado = (BigDecimal) sp(bJdbc, e[1]).get("pagado");
+        assertTrue(pagado.signum() >= 0 && pagado.compareTo(new BigDecimal("4000000")) <= 0, "SP en rango: " + pagado);
+        if (pagos == 0) {
+            assertEquals("ANULADO", estadoComp(bJdbc, uuid));
+            assertEquals("ANULADO", estadoComp(fJdbc, uuid));
+            assertEquals(2, revertidos, "una sola reversión por ítem");
+            assertEquals(0, cxcAntesComp.compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)));
+            igual("0", pagado);
+        } else {
+            assertEquals("APLICADO", estadoComp(bJdbc, uuid));
+            assertEquals(0, revertidos);
+        }
+    }
+
+    // Plan 17, 18 y 22: cada mensaje en cada estado de la tabla 4.7, duplicados y reordenados.
+    @Test
+    void tablaDeTransiciones() throws Exception {
+        String[] e = escenario();
+        // Propuesta repetida con el mismo hash → reenvía la respuesta actual; con otro hash → error permanente.
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "500000", e[1], "500000"), null).get("uuid"));
+        com.fasterxml.jackson.databind.JsonNode prop = objectMapper.readTree(bJdbc.queryForObject("select payload::text from convenio.bandeja_salida"
+                + " where empresa_par_id = ? and tipo = ? order by id desc limit 1", String.class, PAR_EN_BODEGA, CompensacionService.COMP_PROPUESTA));
+        entregarTodo();
+        assertEquals("PROPUESTO", estadoComp(fJdbc, uuid));
+        fRecibe(CompensacionService.COMP_PROPUESTA, prop);
+        assertEquals("PROPUESTO", estadoComp(fJdbc, uuid));
+        com.fasterxml.jackson.databind.node.ObjectNode otro = ((com.fasterxml.jackson.databind.node.ObjectNode) prop.deepCopy()).put("hash", "0".repeat(64));
+        assertThrows(ConvenioErrorPermanente.class, () -> fRecibe(CompensacionService.COMP_PROPUESTA, otro));
+        // Mensaje de un uuid desconocido (no propuesta ni retiro) → reintentar.
+        assertThrows(IllegalStateException.class, () -> bRecibe(CompensacionService.COMP_CONFIRMADA, json(UUID.randomUUID().toString())));
+        // Rechazo/retiro/rechazo de anulación/anulada duplicados en PROPUESTO de la proponente.
+        bRecibe(CompensacionService.COMP_ANULACION_RECHAZADA, json(uuid));
+        assertEquals("PROPUESTO", estadoComp(bJdbc, uuid));
+        // Confirmación (y su duplicado) → APLICADO una sola vez.
+        fComp().confirmar(uuid, null);
+        entregarTodo();
+        BigDecimal cxc = saldoCliente(bJdbc, PAR_EN_BODEGA);
+        for (String t : Arrays.asList(CompensacionService.COMP_CONFIRMADA, CompensacionService.COMP_RECHAZADA,
+                CompensacionService.COMP_RETIRADA, CompensacionService.COMP_ANULACION_RECHAZADA)) {
+            bRecibe(t, json(uuid));
+            assertEquals("APLICADO", estadoComp(bJdbc, uuid), t + " en APLICADO no cambia nada");
+        }
+        assertEquals(0, cxc.compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)));
+        // Propuesta repetida en la árbitra ya APLICADO → reenvía la confirmación, sin reaplicar.
+        int antes = pendientesEn(fJdbc, PAR_EN_FARMACIA, CompensacionService.COMP_CONFIRMADA);
+        fRecibe(CompensacionService.COMP_PROPUESTA, prop);
+        assertEquals("APLICADO", estadoComp(fJdbc, uuid));
+        assertEquals(antes + 1, pendientesEn(fJdbc, PAR_EN_FARMACIA, CompensacionService.COMP_CONFIRMADA), "reenvía la respuesta actual");
+        entregarTodo();
+        // Anulación; después: pedido de anulación repetido en ANULADO → reenvía COMP_ANULADA; COMP_ANULADA repetida → se ignora.
+        bComp.pedirAnulacion(uuid, "it", null);
+        entregarTodo();
+        assertEquals("ANULADO", estadoComp(bJdbc, uuid));
+        assertEquals("ANULADO", estadoComp(fJdbc, uuid));
+        BigDecimal cxcAnulado = saldoCliente(bJdbc, PAR_EN_BODEGA);
+        fRecibe(CompensacionService.COMP_ANULACION_PEDIDA, json(uuid));
+        assertEquals(1, pendientesEn(fJdbc, PAR_EN_FARMACIA, CompensacionService.COMP_ANULADA));
+        entregarTodo();
+        bRecibe(CompensacionService.COMP_ANULADA, json(uuid));
+        bRecibe(CompensacionService.COMP_CONFIRMADA, json(uuid));
+        assertEquals("ANULADO", estadoComp(bJdbc, uuid));
+        assertEquals(0, cxcAnulado.compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)), "sin doble reversión");
+        // Pedido de anulación sobre RECHAZADO/RETIRADO → imposible: error permanente.
+        String rech = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "100000", e[1], "100000"), null).get("uuid"));
+        entregarTodo();
+        fComp().rechazar(rech, "no", null);
+        entregarTodo();
+        assertEquals("RECHAZADO", estadoComp(bJdbc, rech));
+        assertThrows(ConvenioErrorPermanente.class, () -> bRecibe(CompensacionService.COMP_ANULACION_PEDIDA, json(rech)));
+        // COMP_CONFIRMADA en RETIRADO → DESCUADRE (forzado; la árbitra decide el retiro).
+        String ret = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "100000", e[1], "100000"), null).get("uuid"));
+        entregarTodo();
+        bComp.retirar(ret, "me equivoqué", null);
+        entregarTodo();
+        assertEquals("RETIRADO", estadoComp(bJdbc, ret));
+        bRecibe(CompensacionService.COMP_CONFIRMADA, json(ret));
+        assertEquals("DESCUADRE", estadoComp(bJdbc, ret));
+    }
+
+    // Plan 19: red apagada en Farmacia con una compensación en vuelo (CONFIRMADO con error allá, retiro pedido acá).
+    @Test
+    void redApagadaConCompensacionEnVuelo() throws Exception {
+        String[] e = escenario();
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000000", e[1], "1000000"), null).get("uuid"));
+        entregarTodo();
+        Long clienteF = fJdbc.queryForObject("select cliente_id from convenio.empresa_par where id = ?", Long.class, PAR_EN_FARMACIA);
+        fJdbc.update("update convenio.empresa_par set cliente_id = null where id = ?", PAR_EN_FARMACIA);
+        fComp().confirmar(uuid, null);
+        assertEquals("CONFIRMADO", estadoComp(fJdbc, uuid));
+        // Se apaga la red en Farmacia con el COMP_CONFIRMADA todavía en su bandeja.
+        ch.qos.logback.classic.Logger lg = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(CompensacionService.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> ap = new ch.qos.logback.core.read.ListAppender<>();
+        ap.start();
+        farmacia.close();
+        levantarFarmacia(false);
+        try {
+            // Spring reinicia logback al levantar el contexto: se engancha después y se corre el mismo gancho de arranque.
+            lg.addAppender(ap);
+            farmacia.getBean(ConvenioVencidosScheduler.class).alArrancar();
+            assertTrue(ap.list.stream().anyMatch(ev -> ev.getFormattedMessage().contains("CONVENIO_COMP_PENDIENTES_RED_APAGADA")),
+                    "alerta de pendientes al arrancar con la red apagada");
+            assertThrows(IllegalStateException.class, () -> fComp().confirmar(uuid, null), "mutaciones de red rechazadas");
+            scheduler(farmacia, puertoBodega).ejecutar(); // la pasada programada: con la red apagada no envía nada
+            assertEquals("PROPUESTO", estadoComp(bJdbc, uuid), "a Bodega no le llegó la confirmación");
+            assertEquals(1, pendientesEn(fJdbc, PAR_EN_FARMACIA, CompensacionService.COMP_CONFIRMADA), "el mensaje se conserva");
+            // Bodega pide retirar: Farmacia rechaza el envío entrante y Bodega lo conserva para reintentar.
+            bComp.retirar(uuid, "apuro", null);
+            bodegaEnvia();
+            assertEquals(1, pendientesEn(bJdbc, PAR_EN_BODEGA, CompensacionService.COMP_RETIRO_PEDIDO), "conservado en la bandeja de Bodega");
+            assertEquals("CONFIRMADO", estadoComp(fJdbc, uuid), "no entró nada");
+            // Deudas reservadas congeladas: no se pasan a manual ni se pagan.
+            assertThrows(RuntimeException.class, () -> fDeudas.desvincular(e[0], "manual", false, false, null));
+            assertThrows(RuntimeException.class, () -> fMov().pagar(e[0], UUID.randomUUID().toString(), lineaBanco("1000000"), fUsuario()));
+            // Lo único local: aplicar la CONFIRMADO con error, una vez corregida la configuración.
+            fJdbc.update("update convenio.empresa_par set cliente_id = ? where id = ?", clienteF, PAR_EN_FARMACIA);
+            fComp().aplicar(uuid, null);
+            assertEquals("APLICADO", estadoComp(fJdbc, uuid));
+        } finally {
+            lg.detachAppender(ap);
+            fJdbc.update("update convenio.empresa_par set cliente_id = ? where id = ?", clienteF, PAR_EN_FARMACIA);
+            farmacia.close();
+            levantarFarmacia(true);
+        }
+        // Al reencender se entregan los guardados (el reintento con espera se adelanta) y las dos terminan iguales.
+        for (JdbcTemplate j : Arrays.asList(bJdbc, fJdbc))
+            j.update("update convenio.bandeja_salida set proximo_intento = now() where estado = 'PENDIENTE' and empresa_par_id in (?,?)",
+                    PAR_EN_BODEGA, PAR_EN_FARMACIA);
+        entregarTodo();
+        assertEquals("APLICADO", estadoComp(bJdbc, uuid), "retiro tardío: la otra ya había confirmado");
+        assertEquals("APLICADO", estadoComp(fJdbc, uuid));
         igual("1000000", sp(bJdbc, e[1]).get("pagado"));
     }
 }

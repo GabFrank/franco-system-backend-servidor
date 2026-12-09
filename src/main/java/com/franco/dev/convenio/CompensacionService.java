@@ -773,8 +773,10 @@ public class CompensacionService {
 
     /** Por qué no se puede anular en esta base (null si se puede). */
     private String problemaParaAnular(Long compId) {
-        for (Map<String, Object> d : jdbc.queryForList("select d.id, d.uuid::text as uuid, d.manual_desde from convenio.compensacion_item i"
-                + " join convenio.deuda_empresa d on d.id = i.deuda_id where i.compensacion_id = ?", compId)) {
+        // FOR UPDATE sobre las deudas (mismo orden que pagar/desembolsar): un pago concurrente espera y después ve la reserva,
+        // o la anulación espera y ve el movimiento abierto. Sin esto, los dos pasaban a la vez.
+        for (Map<String, Object> d : jdbc.queryForList("select d.id, d.uuid::text as uuid, d.manual_desde from convenio.deuda_empresa d"
+                + " where d.id in (select i.deuda_id from convenio.compensacion_item i where i.compensacion_id = ?) order by d.id for update", compId)) {
             if (d.get("manual_desde") != null) return "La deuda " + d.get("uuid") + " pasó a manual: se corrige a mano";
             if (movimientos.tieneMovimientosAbiertos(largo(d.get("id"))))
                 return "La deuda " + d.get("uuid") + " tiene un pago o desembolso sin resolver";

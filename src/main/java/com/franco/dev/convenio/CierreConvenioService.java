@@ -377,7 +377,7 @@ public class CierreConvenioService {
             return buscar(loteUuid);
         }
         if (!"APLICADO".equals(est)) throw new IllegalArgumentException("No se puede anular un lote " + est);
-        String problema = deudas.problemaParaAnularDeLote((String) l.get("deuda_uuid") == null ? null : String.valueOf(l.get("deuda_uuid")));
+        String problema = deudas.problemaParaAnularDeLote(l.get("deuda_uuid") == null ? null : String.valueOf(l.get("deuda_uuid")));
         if (problema != null) throw new IllegalArgumentException("No se puede anular: " + problema);
         cambiar(l, "ANULACION_PEDIDA", "LOCAL", motivo, null, usuarioId);
         Map<String, Object> m = new LinkedHashMap<>();

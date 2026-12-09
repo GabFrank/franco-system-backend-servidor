@@ -94,10 +94,14 @@ class ConvenioLoteIT {
     @BeforeEach
     void pares() {
         limpiar();
-        bJdbc.update("insert into convenio.empresa_par (id, nombre, ruc, url_api, rol, activo, inicio_red)"
-                + " values (?, 'Farmacia IT', '80022222-2', 'https://farmacia.invalid', 'AMBAS', true, date '2026-11-01')", PAR_EN_BODEGA);
-        fJdbc.update("insert into convenio.empresa_par (id, nombre, ruc, url_api, rol, activo, inicio_red, cliente_id)"
-                + " values (?, 'Bodega IT', '80011111-1', 'https://bodega.invalid', 'AMBAS', true, date '2026-11-01', null)", PAR_EN_FARMACIA);
+        Long cliB = bJdbc.queryForObject("select min(id) from personas.cliente where id > 0", Long.class);
+        Long proB = bJdbc.queryForObject("select min(id) from personas.proveedor", Long.class);
+        Long cliF = fJdbc.queryForObject("select min(id) from personas.cliente where id > 0", Long.class);
+        Long proF = fJdbc.queryForObject("select min(id) from personas.proveedor", Long.class);
+        bJdbc.update("insert into convenio.empresa_par (id, nombre, ruc, url_api, rol, activo, inicio_red, cliente_id, proveedor_id)"
+                + " values (?, 'Farmacia IT', '80022222-2', 'https://farmacia.invalid', 'AMBAS', true, date '2026-11-01', ?, ?)", PAR_EN_BODEGA, cliB, proB);
+        fJdbc.update("insert into convenio.empresa_par (id, nombre, ruc, url_api, rol, activo, inicio_red, cliente_id, proveedor_id)"
+                + " values (?, 'Bodega IT', '80011111-1', 'https://bodega.invalid', 'AMBAS', true, date '2026-11-01', ?, ?)", PAR_EN_FARMACIA, cliF, proF);
         String claveParaFarmacia = farmacia.getBean(ConvenioTokenService.class).emitir(PAR_EN_FARMACIA, "it");
         String claveParaBodega = bTokens.emitir(PAR_EN_BODEGA, "it");
         System.setProperty("CONVENIO_PAR_" + PAR_EN_BODEGA + "_TOKEN", claveParaFarmacia);
@@ -111,8 +115,8 @@ class ConvenioLoteIT {
             j.update("delete from convenio.lote_item where lote_id in (select id from convenio.lote where empresa_par_id in (?,?))", PAR_EN_BODEGA, PAR_EN_FARMACIA);
             j.update("delete from convenio.lote_evento where lote_id in (select id from convenio.lote where empresa_par_id in (?,?))", PAR_EN_BODEGA, PAR_EN_FARMACIA);
             j.update("delete from convenio.lote where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
-            j.update("delete from operaciones.solicitud_pago where id in (select solicitud_pago_id from convenio.deuda_empresa where empresa_par_id in (?,?))", PAR_EN_BODEGA, PAR_EN_FARMACIA);
             j.update("delete from convenio.deuda_evento where deuda_id in (select id from convenio.deuda_empresa where empresa_par_id in (?,?))", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("update convenio.deuda_empresa set movimiento_cliente_id = null where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
             j.update("delete from convenio.deuda_empresa where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
             j.update("delete from financiero.venta_credito_cuota where venta_credito_id in (select vc.id from financiero.venta_credito vc join personas.cliente c on c.id = vc.cliente_id join personas.persona p on p.id = c.persona_id where p.documento like '7788994%')");
             j.update("delete from financiero.venta_credito where cliente_id in (select c.id from personas.cliente c join personas.persona p on p.id = c.persona_id where p.documento like '7788994%')");
@@ -317,5 +321,158 @@ class ConvenioLoteIT {
         IllegalStateException e = assertThrows(IllegalStateException.class,
                 () -> enFarmacia(() -> fCierres.proponer(PAR_EN_FARMACIA, "2026-11", false, null, null)));
         assertTrue(e.getMessage().contains("inicio_red"), e.getMessage());
+    }
+
+    /** Propone, confirma y aplica en las dos (deuda incluida). Devuelve el uuid del lote. */
+    private String cicloCompleto(String periodo) {
+        String uuid = enFarmacia(() -> fCierres.proponer(PAR_EN_FARMACIA, periodo, false, null, null));
+        farmaciaEnvia();
+        enBodega(() -> bCierres.confirmar(uuid, null));
+        bodegaEnvia();
+        farmaciaEnvia();
+        bodegaEnvia();
+        return uuid;
+    }
+
+    private String deudaEstado(JdbcTemplate j, Object deudaUuid) {
+        return j.queryForObject("select estado from convenio.deuda_empresa where uuid = cast(? as uuid)", String.class, String.valueOf(deudaUuid));
+    }
+
+    // ---- 10 (a): anulación sin descuentos ni pagos → anulada en las dos, ventas al estado previo, deuda anulada, cuotas libres ----
+    @Test
+    void anulacionSinDescuentosRevierteTodo() {
+        long[] a = conveniado("778899410", "IT LOTE DIEGO");
+        long vc = venta(a[1], LocalDateTime.of(2026, 11, 12, 11, 0), 80000);
+        String uuid = cicloCompleto("2026-11");
+        Object deuda = lote(fJdbc, uuid).get("deuda_uuid");
+        assertEquals("FINALIZADO", estadoVenta(vc));
+        enFarmacia(() -> fCierres.pedirAnulacion(uuid, "lote cargado con el corte equivocado", null));
+        assertEquals("ANULACION_PEDIDA", lote(fJdbc, uuid).get("estado"));
+        assertEquals(1, farmaciaEnvia());
+        assertEquals("ANULADO", lote(bJdbc, uuid).get("estado"));
+        assertEquals("ANULADO", deudaEstado(bJdbc, deuda));
+        assertEquals("CANCELADO", bJdbc.queryForObject("select sp.estado::text from operaciones.solicitud_pago sp join convenio.deuda_empresa d"
+                + " on d.solicitud_pago_id = sp.id where d.uuid = cast(? as uuid)", String.class, String.valueOf(deuda)));
+        assertEquals(1, bodegaEnvia());
+        assertEquals("ANULADO", lote(fJdbc, uuid).get("estado"));
+        assertEquals("ANULADO", deudaEstado(fJdbc, deuda));
+        assertEquals("ABIERTO", estadoVenta(vc));
+        assertEquals(0, bDescuentos.planificar(a[0], "2026-11", new BigDecimal("1000000"), null, null).size(), "nada para descontar");
+        // La cuota vuelve a estar libre: un lote nuevo del mismo período la toma.
+        String otro = enFarmacia(() -> fCierres.proponer(PAR_EN_FARMACIA, "2026-11", false, null, null));
+        assertNotEquals(uuid, otro);
+        monto(80000, lote(fJdbc, otro).get("total"));
+    }
+
+    // ---- 10 (b/f): un ítem en una liquidación no anulada → la empleadora rechaza; nada se reabre ----
+    @Test
+    void anulacionConItemEnLiquidacionSeRechaza() {
+        long[] a = conveniado("778899411", "IT LOTE ELSA");
+        long vc = venta(a[1], LocalDateTime.of(2026, 11, 14, 11, 0), 60000);
+        String uuid = cicloCompleto("2026-11");
+        Long liq = bJdbc.queryForObject("select id from rrhh.liquidacion_sueldo where estado <> 'ANULADA' order by id limit 1", Long.class);
+        Long item = bJdbc.queryForObject("select i.id from convenio.lote_item i join convenio.lote l on l.id = i.lote_id where l.uuid = cast(? as uuid)", Long.class, uuid);
+        bJdbc.update("insert into rrhh.liquidacion_item (liquidacion_id, codigo, descripcion, monto, tipo, referencia_id, referencia_tipo, manual, editado)"
+                + " values (?, 'CONVENIO_RED', 'IT', 60000, 'DESCUENTO', ?, 'CONVENIO_RED_ITEM', false, false)", liq, item);
+        enFarmacia(() -> fCierres.pedirAnulacion(uuid, "prueba de rechazo", null));
+        farmaciaEnvia();
+        assertEquals("APLICADO", lote(bJdbc, uuid).get("estado"));
+        assertEquals(1, bodegaEnvia());
+        assertEquals("APLICADO", lote(fJdbc, uuid).get("estado"), "vuelve a APLICADO");
+        assertEquals("FINALIZADO", estadoVenta(vc));
+        assertTrue(fJdbc.queryForObject("select count(*) from convenio.lote_evento e join convenio.lote l on l.id = e.lote_id where l.uuid = cast(? as uuid)"
+                + " and e.detalle like 'anulación rechazada%'", Integer.class, uuid) > 0);
+        // Pagar o aprobar una liquidación con ítems de un lote en anulación falla (B1).
+        bJdbc.update("update convenio.lote set estado = 'ANULACION_PEDIDA' where uuid = cast(? as uuid)", uuid);
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> enBodega(() -> { bDescuentos.exigirLotesAplicados("liquidacion_item", "liquidacion_id", liq); return null; }));
+        assertTrue(e.getMessage().contains("rearmá"));
+        bJdbc.update("update convenio.lote set estado = 'APLICADO' where uuid = cast(? as uuid)", uuid);
+    }
+
+    // ---- 10 (e): la deuda ya tiene pagos en la empleadora → rechazada ----
+    @Test
+    void anulacionConDeudaPagadaSeRechaza() {
+        long[] a = conveniado("778899412", "IT LOTE FABIO");
+        venta(a[1], LocalDateTime.of(2026, 11, 15, 11, 0), 55000);
+        String uuid = cicloCompleto("2026-11");
+        bJdbc.update("update operaciones.solicitud_pago set monto_pagado = 1000 where id = (select solicitud_pago_id from convenio.deuda_empresa"
+                + " where uuid = cast(? as uuid))", String.valueOf(lote(bJdbc, uuid).get("deuda_uuid")));
+        enFarmacia(() -> fCierres.pedirAnulacion(uuid, "prueba con pago", null));
+        farmaciaEnvia();
+        bodegaEnvia();
+        assertEquals("APLICADO", lote(fJdbc, uuid).get("estado"));
+        assertEquals("APLICADO", lote(bJdbc, uuid).get("estado"));
+    }
+
+    // ---- 4 / 15: venta cancelada después de aplicar → AJUSTE negativo; total ≤ 0 → sin deuda, arrastre ----
+    @Test
+    void ventaCanceladaGeneraAjusteYArrastre() {
+        fJdbc.update("update convenio.empresa_par set dia_corte = 5 where id = ?", PAR_EN_FARMACIA);
+        long[] a = conveniado("778899413", "IT LOTE GINA");
+        long vc1 = venta(a[1], LocalDateTime.of(2026, 11, 3, 11, 0), 100000);
+        String l1 = cicloCompleto("2026-11");
+        monto(100000, lote(fJdbc, l1).get("total"));
+        fJdbc.update("update financiero.venta_credito set estado = 'CANCELADO' where id = ? and sucursal_id = ?", vc1, SUC);
+        venta(a[1], LocalDateTime.of(2026, 11, 20, 11, 0), 30000);
+        String l2 = cicloCompleto("2026-12");
+        Map<String, Object> f2 = lote(fJdbc, l2);
+        monto(-70000, f2.get("total"));
+        assertEquals("APLICADO", f2.get("estado"));
+        assertNull(f2.get("deuda_uuid"), "total negativo: sin deuda");
+        monto(-70000, f2.get("arrastre"));
+        assertEquals("APLICADO", lote(bJdbc, l2).get("estado"));
+        // Empleadora: el ajuste anula el pendiente del ítem cancelado; solo se descuenta la venta nueva.
+        List<ConvenioLoteDescuentos.Linea> plan = bDescuentos.planificar(a[0], "2026-12", new BigDecimal("1000000"), null, null);
+        assertEquals(1, plan.size());
+        monto(30000, plan.get(0).monto);
+        assertFalse(plan.get(0).reintegro);
+    }
+
+    // ---- 7 / 19: egreso a mitad de mes → lote EGRESO con corte al día siguiente; la venta posterior queda afuera ----
+    @Test
+    void egresoAMitadDeMesYVentasPosteriores() {
+        long[] a = conveniado("778899414", "IT LOTE HUGO");
+        venta(a[1], LocalDateTime.of(2026, 11, 19, 9, 0), 40000);
+        venta(a[1], LocalDateTime.of(2026, 11, 20, 15, 0), 20000);
+        long despues = venta(a[1], LocalDateTime.of(2026, 11, 21, 8, 0), 15000);
+        fJdbc.update("update convenio.vinculo set estado = 'BAJA', fecha_baja = ? where empresa_par_id = ? and id_remoto = ?",
+                Timestamp.valueOf(LocalDateTime.of(2026, 11, 20, 10, 0)), PAR_EN_FARMACIA, String.valueOf(a[0]));
+        assertEquals(1, enFarmacia(() -> fCierres.egresosPendientes()).size());
+        String uuid = enFarmacia(() -> fCierres.proponerEgreso(PAR_EN_FARMACIA, String.valueOf(a[0]), null));
+        Map<String, Object> l = lote(fJdbc, uuid);
+        assertEquals("EGRESO", l.get("tipo"));
+        assertEquals(Timestamp.valueOf(LocalDateTime.of(2026, 11, 21, 0, 0)), l.get("corte"));
+        monto(60000, l.get("total"));
+        assertEquals(0, enFarmacia(() -> fCierres.egresosPendientes()).size());
+        List<Map<String, Object>> post = fCierres.ventasPosterioresALaBaja(PAR_EN_FARMACIA);
+        assertEquals(1, post.size());
+        assertEquals(despues, ((Number) post.get(0).get("venta_credito_id")).longValue());
+        // El cierre mensual no repite lo del egreso ni toma la venta posterior.
+        assertNull(enFarmacia(() -> fCierres.proponer(PAR_EN_FARMACIA, "2026-11", false, null, null)));
+        farmaciaEnvia();
+        enBodega(() -> bCierres.confirmar(uuid, null));
+        bodegaEnvia();
+        assertEquals("APLICADO", lote(fJdbc, uuid).get("estado"));
+        farmaciaEnvia();
+        // Finiquito: toma todo el remanente (sin período).
+        monto(60000, bDescuentos.planificar(a[0], null, new BigDecimal("1000000"), null, null).stream()
+                .map(x -> x.monto).reduce(BigDecimal.ZERO, BigDecimal::add));
+    }
+
+    // ---- 8 / 17: cuota cobrada en POS antes del corte no entra; la planilla propia no toma una cuota que está en un lote ----
+    @Test
+    void cuotaCobradaEnPosNoEntraYPlanillaPropiaNoTomaCuotaEnLote() {
+        long[] a = conveniado("778899415", "IT LOTE IRMA");
+        long pos = venta(a[1], LocalDateTime.of(2026, 11, 8, 9, 0), 50000);
+        long lote = venta(a[1], LocalDateTime.of(2026, 11, 9, 9, 0), 35000);
+        fJdbc.update("update financiero.venta_credito_cuota set monto_cobrado = valor where venta_credito_id = ? and sucursal_id = ?", pos, SUC);
+        String uuid = enFarmacia(() -> fCierres.proponer(PAR_EN_FARMACIA, "2026-11", false, null, null));
+        monto(35000, lote(fJdbc, uuid).get("total"));
+        com.franco.dev.service.rrhh.CreditoConvenioService cc = farmacia.getBean(com.franco.dev.service.rrhh.CreditoConvenioService.class);
+        com.franco.dev.service.financiero.VentaCreditoService vcs = farmacia.getBean(com.franco.dev.service.financiero.VentaCreditoService.class);
+        Long cuota = fJdbc.queryForObject("select id from financiero.venta_credito_cuota where venta_credito_id = ? and sucursal_id = ?", Long.class, lote, SUC);
+        BigDecimal rem = enFarmacia(() -> cc.remanenteCuota(vcs.cuota(cuota, SUC), null, null));
+        assertEquals(0, rem.signum(), "la cuota en un lote vigente no le queda a la planilla propia");
     }
 }

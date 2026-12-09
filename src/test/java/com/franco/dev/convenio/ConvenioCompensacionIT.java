@@ -1203,4 +1203,90 @@ class ConvenioCompensacionIT {
         assertEquals(1, (int) fJdbc.queryForObject("select count(*) from financiero.movimiento_cliente where tipo = 'AJUSTE_POSITIVO'"
                 + " and descripcion like ?", Integer.class, "Reversión compensación convenio · comp " + uuid + "%"), "Farmacia revierte una vez");
     }
+
+    // Auditoría — aplicar gana la carrera: Bodega está aplicando (un trigger lento retiene la transacción con la fila bloqueada)
+    // cuando llega el pedido de anulación; la anulación espera, ve APLICADO, guarda ese estado previo y al final las dos revierten.
+    @Test
+    void aplicarGanaYDespuesSeAnula() throws Exception {
+        String[] e = escenario();
+        BigDecimal bCxc = saldoCliente(bJdbc, PAR_EN_BODEGA), fCxc = saldoCliente(fJdbc, PAR_EN_FARMACIA);
+        Long cliente = bJdbc.queryForObject("select cliente_id from convenio.empresa_par where id = ?", Long.class, PAR_EN_BODEGA);
+        Long spId = ((Number) deuda(bJdbc, e[1]).get("solicitud_pago_id")).longValue();
+        bJdbc.update("update convenio.empresa_par set cliente_id = null where id = ?", PAR_EN_BODEGA);
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000000", e[1], "1000000"), null).get("uuid"));
+        assertEquals(1, bodegaEnvia());
+        fComp().confirmar(uuid, null);
+        assertEquals(1, farmaciaEnvia());
+        assertEquals("CONFIRMADO", estadoComp(bJdbc, uuid));
+        bJdbc.update("update convenio.empresa_par set cliente_id = ? where id = ?", cliente, PAR_EN_BODEGA);
+        bJdbc.execute("create or replace function convenio.it_lento_sp() returns trigger language plpgsql as $$ begin"
+                + " if new.id = " + spId + " then perform pg_sleep(3); end if; return new; end $$");
+        bJdbc.execute("create trigger it_lento_sp before update on operaciones.solicitud_pago for each row execute function convenio.it_lento_sp()");
+        try {
+            ExecutorService ex = Executors.newFixedThreadPool(2);
+            Future<?> aplicar = ex.submit(() -> bComp.aplicar(uuid, null));
+            Thread.sleep(1000); // aplicar ya tiene la fila de la compensación bloqueada y está dentro del trigger
+            Future<?> anular = ex.submit(() -> bComp.pedirAnulacion(uuid, "mal tomada", null));
+            aplicar.get(60, TimeUnit.SECONDS);
+            anular.get(60, TimeUnit.SECONDS);
+            ex.shutdown();
+        } finally {
+            bJdbc.execute("drop trigger if exists it_lento_sp on operaciones.solicitud_pago");
+            bJdbc.execute("drop function if exists convenio.it_lento_sp()");
+        }
+        assertEquals("ANULACION_PENDIENTE", estadoComp(bJdbc, uuid));
+        assertEquals("APLICADO", bJdbc.queryForObject("select estado_previo from convenio.compensacion where uuid = cast(? as uuid)", String.class, uuid));
+        assertEquals(2, aplicados(bJdbc, uuid), "aplicar terminó antes que la anulación");
+        entregarTodo();
+        assertEquals("ANULADO", estadoComp(bJdbc, uuid));
+        assertEquals("ANULADO", estadoComp(fJdbc, uuid));
+        assertEquals(0, bCxc.compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)));
+        assertEquals(0, fCxc.compareTo(saldoCliente(fJdbc, PAR_EN_FARMACIA)));
+        assertEquals(1, (int) bJdbc.queryForObject("select count(*) from financiero.movimiento_cliente where tipo = 'AJUSTE_POSITIVO'"
+                + " and descripcion like ?", Integer.class, "Reversión compensación convenio · comp " + uuid + "%"), "Bodega revierte una vez");
+    }
+
+    // Plan 14, variante: anulación cruzada. La árbitra valida y reserva al pedir la suya, así que después ya no puede aparecer
+    // un problema de su lado por la app (pasar la deuda a manual queda bloqueado) y su decisión es anular: ANULADO en las dos,
+    // una reversión por base. (Que la árbitra rechace y las dos vuelvan a APLICADO es anulacionRechazadaPorDeudaManual.)
+    @Test
+    void anulacionCruzadaLaArbitraYaValido() {
+        String[] e = escenario();
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000000", e[1], "1000000"), null).get("uuid"));
+        assertEquals(1, bodegaEnvia());
+        fComp().confirmar(uuid, null);
+        entregarTodo();
+        bComp.pedirAnulacion(uuid, "desde Bodega", null);
+        fComp().pedirAnulacion(uuid, "desde Farmacia", null);
+        assertThrows(IllegalArgumentException.class, () -> fDeudas.desvincular(e[0], "manual", false, false, null),
+                "con la anulación en curso no se pasa a manual");
+        entregarTodo();
+        entregarTodo();
+        assertEquals("ANULADO", estadoComp(bJdbc, uuid));
+        assertEquals("ANULADO", estadoComp(fJdbc, uuid));
+        for (JdbcTemplate j : Arrays.asList(bJdbc, fJdbc))
+            assertEquals(1, (int) j.queryForObject("select count(*) from financiero.movimiento_cliente where tipo = 'AJUSTE_POSITIVO'"
+                    + " and descripcion like ?", Integer.class, "Reversión compensación convenio · comp " + uuid + "%"));
+    }
+
+    // Plan 14, variante: anulación cruzada y la proponente no puede validar el pedido de la árbitra (deuda manual de su lado):
+    // igual no responde y decide la árbitra; las dos terminan en el mismo estado. La deuda se marca manual por SQL
+    // (por la app queda bloqueado con la reserva), para probar que una edición por fuera no deja las bases distintas.
+    @Test
+    void anulacionCruzadaProponenteNoValida() {
+        String[] e = escenario();
+        String uuid = String.valueOf(bComp.proponer(PAR_EN_BODEGA, items(e[0], "1000000", e[1], "1000000"), null).get("uuid"));
+        assertEquals(1, bodegaEnvia());
+        fComp().confirmar(uuid, null);
+        entregarTodo();
+        bComp.pedirAnulacion(uuid, "desde Bodega", null);
+        fComp().pedirAnulacion(uuid, "desde Farmacia", null);
+        bJdbc.update("update convenio.deuda_empresa set manual_desde = now() where uuid = cast(? as uuid)", e[1]);
+        entregarTodo();
+        entregarTodo();
+        System.out.println("VARIANTE14b: B=" + estadoComp(bJdbc, uuid) + " F=" + estadoComp(fJdbc, uuid));
+        assertEquals(estadoComp(fJdbc, uuid), estadoComp(bJdbc, uuid), "las dos en el mismo estado");
+        assertEquals(0, bJdbc.queryForObject("select count(*) from convenio.bandeja_salida where empresa_par_id = ? and estado = 'ERROR'",
+                Integer.class, PAR_EN_BODEGA), "sin envíos en error en Bodega");
+    }
 }

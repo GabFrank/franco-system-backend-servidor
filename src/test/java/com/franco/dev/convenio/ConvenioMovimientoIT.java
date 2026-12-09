@@ -304,6 +304,7 @@ class ConvenioMovimientoIT {
     void diferenciaDentroDelTope() {
         String deuda = prestamo("5000000");
         BigDecimal bAntes = banco(bJdbc);
+        BigDecimal cxcAntes = saldoCliente(bJdbc, PAR_EN_BODEGA);
         String p = UUID.randomUUID().toString();
         fMov().pagar(deuda, p, lineaBanco("5000000"), fUsuario());
         assertEquals(1, farmaciaEnvia());
@@ -313,6 +314,12 @@ class ConvenioMovimientoIT {
         Map<String, Object> m = bJdbc.queryForMap("select estado, diferencia from convenio.deuda_movimiento where uuid = cast(? as uuid)", p);
         assertEquals("CONCILIADO", m.get("estado"));
         assertEquals(0, new BigDecimal("10000").compareTo((BigDecimal) m.get("diferencia")));
+        // Efecto neto: la deuda baja por lo informado en las dos (CxC en la acreedora, solicitud en la deudora).
+        assertEquals(0, cxcAntes.subtract(new BigDecimal("5000000")).compareTo(saldoCliente(bJdbc, PAR_EN_BODEGA)));
+        assertEquals("CONCLUIDO", fJdbc.queryForObject("select estado from operaciones.solicitud_pago where id = ?", String.class,
+                deuda(fJdbc, deuda).get("solicitud_pago_id")));
+        assertEquals(1, bodegaEnvia());
+        assertEquals("CONCILIADO", estadoMov(fJdbc, p));
     }
 
     // 4) Fuera del tope: rechazo → la emisora pide anular → la árbitra anula → la emisora recupera la plata.

@@ -577,6 +577,20 @@ class ConvenioVentaRedIT {
         bodegaEnvia();
         monto(30000, fJdbc.queryForObject("select sum(monto_descontado) from convenio.venta_red_descuento where rol = 'VENDEDORA' and vigente", BigDecimal.class));
         assertEquals(0, (int) enBodega(() -> bDescuentos.descuentoManual(PAR_EN_BODEGA, "2026-11", Collections.singletonList(uuids.get(1)))));
+        // Se anula la venta ya descontada a mano → el reintegro sale en el reporte del período siguiente (planilla manual).
+        long vc1 = fJdbc.queryForObject("select venta_credito_id from convenio.venta_red where uuid = cast(? as uuid) and rol = 'VENDEDORA'",
+                Long.class, uuids.get(0));
+        fJdbc.update("update financiero.venta_credito set estado = cast('CANCELADO' as financiero.estado_venta_credito) where id = ? and sucursal_id = ?", vc1, SUC);
+        emitir();
+        farmaciaEnvia();
+        enBodega(() -> bDescuentos.descuentoManual(PAR_EN_BODEGA, "2026-12", null));
+        List<Map<String, Object>> rep = bDescuentos.reportePeriodo(PAR_EN_BODEGA, "2026-12");
+        assertEquals(1, rep.size());
+        monto(20000, rep.get(0).get("descontado")); // la que había quedado como excepción
+        monto(30000, rep.get(0).get("reintegro"));
+        monto(-10000, rep.get(0).get("neto"));
+        assertTrue(bDescuentos.reportePeriodoExcelBase64(PAR_EN_BODEGA, "2026-12").length() > 100);
+        monto(30000, bDescuentos.reportePeriodo(PAR_EN_BODEGA, "2026-11").get(0).get("descontado"));
     }
 
     // ---- 14b: anulación cruzada con un reclamo → anulada en las dos ----

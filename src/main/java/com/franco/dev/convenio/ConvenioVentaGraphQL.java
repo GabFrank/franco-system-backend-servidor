@@ -83,7 +83,7 @@ public class ConvenioVentaGraphQL implements GraphQLQueryResolver, GraphQLMutati
         Map<String, Object> m = new HashMap<>(v);
         if (m.get("uuid_txt") != null) m.put("uuid", m.get("uuid_txt"));
         else m.put("uuid", String.valueOf(m.get("uuid")));
-        for (String k : new String[]{"monto", "monto_original", "descontado", "total", "monto_venta", "monto_descontado", "remanente"})
+        for (String k : new String[]{"monto", "monto_original", "descontado", "total", "monto_venta", "monto_descontado", "remanente", "reintegro", "neto"})
             if (m.get(k) instanceof BigDecimal) m.put(k, VentaRedHash.monto((BigDecimal) m.get(k)));
         if (m.get("fecha") != null) m.put("fecha", String.valueOf(m.get("fecha")));
         if (m.get("deuda_uuid") != null) m.put("deuda_uuid", String.valueOf(m.get("deuda_uuid")));
@@ -151,6 +151,19 @@ public class ConvenioVentaGraphQL implements GraphQLQueryResolver, GraphQLMutati
     public Integer convenioDescuentoManual(Long empresaParId, String periodo, List<String> excepciones) {
         exigir(ROLES_RRHH);
         return capturar(() -> descuentos.descuentoManual(empresaParId, periodo, excepciones));
+    }
+
+    /** Reporte del período (descuento manual y reintegros) para la planilla de la empleadora sin liquidación en el sistema. */
+    public List<Map<String, Object>> convenioReportePeriodo(Long empresaParId, String periodo) {
+        exigirLectura();
+        List<Map<String, Object>> out = new java.util.ArrayList<>();
+        for (Map<String, Object> r : descuentos.reportePeriodo(empresaParId, periodo)) out.add(salida(r));
+        return out;
+    }
+
+    public String convenioReportePeriodoExcel(Long empresaParId, String periodo) {
+        exigirLectura();
+        return descuentos.reportePeriodoExcelBase64(empresaParId, periodo);
     }
 
     // ---------------------------------------------------------------- vendedora

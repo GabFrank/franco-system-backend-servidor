@@ -44,10 +44,21 @@ type ConvenioAnexoLinea {
     remanente: String
 }
 
+type ConvenioReportePeriodoLinea {
+    funcionario_id: ID
+    documento: String
+    nombre: String
+    descontado: String
+    reintegro: String
+    neto: String
+}
+
 extend type Query {
     convenioVentasRed(rol: String!, empresaParId: ID, estado: String, periodo: String, funcionarioId: ID, limite: Int, offset: Int): [ConvenioVentaRed]
     convenioCierresPeriodo(empresaParId: ID, periodo: String): [ConvenioCierrePeriodo]
     convenioAnexoLiquidacion(liquidacionTipo: String!, liquidacionId: ID!): [ConvenioAnexoLinea]
+    convenioReportePeriodo(empresaParId: ID!, periodo: String!): [ConvenioReportePeriodoLinea]
+    convenioReportePeriodoExcel(empresaParId: ID!, periodo: String!): String
 }
 
 extend type Mutation {

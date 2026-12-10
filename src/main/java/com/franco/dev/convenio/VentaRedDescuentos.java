@@ -165,7 +165,57 @@ public class VentaRedDescuentos {
                     true, "MANUAL", null, null);
             n++;
         }
+        // Reintegros pendientes de este par: van al reporte del período para la planilla manual.
+        jdbc.update("update convenio.venta_red_ajuste a set liquidacion_tipo = 'MANUAL', liquidacion_id = ? from convenio.venta_red v"
+                + " where v.id = a.venta_red_id and a.rol = 'EMPLEADORA' and a.monto < 0 and a.liquidacion_id is null and v.empresa_par_id = ?",
+                idManual(periodo), par);
         return n;
+    }
+
+    /** Id de la «liquidación» manual de un período (aaaamm), para el reporte y los reintegros. */
+    static long idManual(String periodo) {
+        return Long.parseLong(periodo.replace("-", ""));
+    }
+
+    /**
+     * Reporte del período para la empleadora sin liquidación en el sistema (Farmacia): por funcionario, lo descontado en
+     * el descuento manual y los reintegros a su favor, para su planilla.
+     */
+    public List<Map<String, Object>> reportePeriodo(Long par, String periodo) {
+        return jdbc.queryForList("select x.funcionario_id, max(x.nombre) as nombre, max(x.documento) as documento,"
+                + " sum(x.descontado) as descontado, sum(x.reintegro) as reintegro, sum(x.descontado) - sum(x.reintegro) as neto from ("
+                + " select v.funcionario_id, v.nombre, v.documento, d.monto_descontado as descontado, 0 as reintegro"
+                + "   from convenio.venta_red_descuento d join convenio.venta_red v on v.id = d.venta_red_id"
+                + "   where d.rol = 'EMPLEADORA' and d.vigente and d.liquidacion_tipo = 'MANUAL' and d.periodo = ? and v.empresa_par_id = ?"
+                + " union all select v.funcionario_id, v.nombre, v.documento, 0, -a.monto from convenio.venta_red_ajuste a"
+                + "   join convenio.venta_red v on v.id = a.venta_red_id where a.rol = 'EMPLEADORA' and a.liquidacion_tipo = 'MANUAL'"
+                + "   and a.liquidacion_id = ? and v.empresa_par_id = ?) x group by x.funcionario_id order by 2",
+                periodo, par, idManual(periodo), par);
+    }
+
+    /** El mismo reporte en Excel (base64). */
+    public String reportePeriodoExcelBase64(Long par, String periodo) {
+        try (org.apache.poi.xssf.usermodel.XSSFWorkbook wb = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
+             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+            org.apache.poi.ss.usermodel.Sheet sh = wb.createSheet("Red " + periodo);
+            String[] cab = {"Funcionario", "Documento", "Nombre", "Descontado", "Reintegro", "Neto a descontar"};
+            org.apache.poi.ss.usermodel.Row r0 = sh.createRow(0);
+            for (int i = 0; i < cab.length; i++) r0.createCell(i).setCellValue(cab[i]);
+            int i = 1;
+            for (Map<String, Object> r : reportePeriodo(par, periodo)) {
+                org.apache.poi.ss.usermodel.Row row = sh.createRow(i++);
+                row.createCell(0).setCellValue(r.get("funcionario_id") == null ? "" : String.valueOf(r.get("funcionario_id")));
+                row.createCell(1).setCellValue(String.valueOf(r.get("documento")));
+                row.createCell(2).setCellValue(String.valueOf(r.get("nombre")));
+                row.createCell(3).setCellValue(((BigDecimal) r.get("descontado")).doubleValue());
+                row.createCell(4).setCellValue(((BigDecimal) r.get("reintegro")).doubleValue());
+                row.createCell(5).setCellValue(((BigDecimal) r.get("neto")).doubleValue());
+            }
+            wb.write(out);
+            return java.util.Base64.getEncoder().encodeToString(out.toByteArray());
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** Revierte los descuentos vigentes de una liquidación (anulada o rearmada) y avisa a cada vendedora. */

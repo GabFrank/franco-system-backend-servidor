@@ -30,6 +30,8 @@ public class VentaRedDescuentos {
     public static final String CODIGO = "CONVENIO_RED";
     public static final String DESCUENTO_APLICADO = "DESCUENTO_APLICADO";
     public static final String DESCUENTO_REVERTIDO = "DESCUENTO_REVERTIDO";
+    /** Reintegro al funcionario (HABER): venta ya descontada que después se anuló o bajó de monto. */
+    public static final String REF_TIPO_REINTEGRO = "CONVENIO_RED_REINTEGRO";
 
     private final JdbcTemplate jdbc;
     private final BandejaSalidaService bandeja;
@@ -83,12 +85,49 @@ public class VentaRedDescuentos {
     }
 
     /**
+     * Reintegros pendientes del funcionario, un renglón HABER por par («REINTEGRO COMPRAS EN &lt;par&gt;»): ajustes de la
+     * empleadora (venta ya descontada que se anuló o bajó) sin liquidación, o ya tomados por esta misma.
+     */
+    public List<Linea> reintegros(Long funcionarioId, String liqTipo, Long liqId) {
+        List<Linea> out = new ArrayList<>();
+        for (Map<String, Object> r : jdbc.queryForList("select v.empresa_par_id, ep.nombre, -sum(a.monto) as monto from convenio.venta_red_ajuste a"
+                + " join convenio.venta_red v on v.id = a.venta_red_id join convenio.empresa_par ep on ep.id = v.empresa_par_id"
+                + " where a.rol = 'EMPLEADORA' and v.funcionario_id = ? and a.monto < 0 and (a.liquidacion_id is null"
+                + "   or (a.liquidacion_tipo is not distinct from ? and a.liquidacion_id is not distinct from ?))"
+                + " group by v.empresa_par_id, ep.nombre order by ep.nombre", funcionarioId, liqTipo, liqId)) {
+            out.add(new Linea(((Number) r.get("empresa_par_id")).longValue(), "REINTEGRO COMPRAS EN " + r.get("nombre"), (BigDecimal) r.get("monto")));
+        }
+        return out;
+    }
+
+    /** La liquidación toma los reintegros pendientes del funcionario (los que ya tenía se liberan y se vuelven a tomar). */
+    private void tomarReintegros(String liqTipo, Long liqId, Long funcionarioId, boolean hayRenglon) {
+        liberarReintegros(liqTipo, liqId);
+        if (!hayRenglon) return;
+        jdbc.update("update convenio.venta_red_ajuste a set liquidacion_tipo = ?, liquidacion_id = ? from convenio.venta_red v"
+                + " where v.id = a.venta_red_id and a.rol = 'EMPLEADORA' and a.monto < 0 and a.liquidacion_id is null and v.funcionario_id = ?",
+                liqTipo, liqId, funcionarioId);
+    }
+
+    private void liberarReintegros(String liqTipo, Long liqId) {
+        jdbc.update("update convenio.venta_red_ajuste set liquidacion_tipo = null, liquidacion_id = null where rol = 'EMPLEADORA'"
+                + " and liquidacion_tipo = ? and liquidacion_id = ?", liqTipo, liqId);
+    }
+
+    /**
      * Deja los descuentos de la red de esta liquidación iguales a sus ítems CONVENIO_RED: revierte los anteriores y
      * reparte cada ítem por venta (prioridad por fecha). Va en la misma transacción que guardó los ítems.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void sincronizar(String liqTipo, Long liqId, Long funcionarioId, String periodo, List<Map<String, Object>> items) {
+        sincronizar(liqTipo, liqId, funcionarioId, periodo, items, false);
+    }
+
+    /** Igual, y con {@code conReintegro} la liquidación toma los reintegros pendientes del funcionario (renglón HABER guardado). */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void sincronizar(String liqTipo, Long liqId, Long funcionarioId, String periodo, List<Map<String, Object>> items, boolean conReintegro) {
         revertir(liqTipo, liqId, "BORRADOR_REARMADO");
+        tomarReintegros(liqTipo, liqId, funcionarioId, conReintegro);
         for (Map<String, Object> it : items) {
             Long par = ((Number) it.get("par_id")).longValue();
             BigDecimal resto = (BigDecimal) it.get("monto");
@@ -132,6 +171,7 @@ public class VentaRedDescuentos {
     /** Revierte los descuentos vigentes de una liquidación (anulada o rearmada) y avisa a cada vendedora. */
     @Transactional(propagation = Propagation.MANDATORY)
     public int revertir(String liqTipo, Long liqId, String motivo) {
+        liberarReintegros(liqTipo, liqId);
         List<Map<String, Object>> l = jdbc.queryForList("select d.id, d.uuid::text as uuid, v.empresa_par_id from convenio.venta_red_descuento d"
                 + " join convenio.venta_red v on v.id = d.venta_red_id where d.rol = 'EMPLEADORA' and d.vigente"
                 + " and d.liquidacion_tipo = ? and d.liquidacion_id = ? for update of d", liqTipo, liqId);

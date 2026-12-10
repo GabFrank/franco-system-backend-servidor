@@ -448,6 +448,36 @@ class ConvenioVentaRedIT {
         monto(80000, enFarmacia(() -> fCierres.cerrar(PAR_EN_FARMACIA, "2026-12"))); // la deuda de diciembre suma solo la retirada
     }
 
+    // ---- 15: venta ya descontada que se anula → reintegro HABER en la liquidación siguiente, una sola vez ----
+    @Test
+    void ventaDescontadaAnuladaGeneraReintegro() {
+        long[] a = conveniado("778899413", "IT RED MARA");
+        long vc = venta(a[1], LocalDateTime.of(2026, 11, 8, 10, 0), 100000);
+        emitir();
+        farmaciaEnvia();
+        Map<String, Object> r = new HashMap<>();
+        r.put("par_id", PAR_EN_BODEGA);
+        r.put("monto", new BigDecimal("100000"));
+        r.put("item_id", null);
+        enBodega(() -> { bDescuentos.sincronizar("MENSUAL", -11L, a[0], "2026-11", Collections.singletonList(r)); return null; });
+        bodegaEnvia();
+        fJdbc.update("update financiero.venta_credito set estado = cast('CANCELADO' as financiero.estado_venta_credito) where id = ? and sucursal_id = ?", vc, SUC);
+        emitir();
+        farmaciaEnvia();
+        assertEquals("ANULADA", ventaRed(bJdbc, "EMPLEADORA").get("estado"));
+        List<VentaRedDescuentos.Linea> re = bDescuentos.reintegros(a[0], "MENSUAL", -12L);
+        assertEquals(1, re.size());
+        monto(100000, re.get(0).monto);
+        assertEquals("REINTEGRO COMPRAS EN Farmacia IT", re.get(0).descripcion);
+        // La liquidación siguiente lo toma: ya no aparece para otra.
+        enBodega(() -> { bDescuentos.sincronizar("MENSUAL", -12L, a[0], "2026-12", Collections.emptyList(), true); return null; });
+        assertTrue(bDescuentos.reintegros(a[0], "MENSUAL", -13L).isEmpty());
+        assertEquals(1, bDescuentos.reintegros(a[0], "MENSUAL", -12L).size());
+        // Si esa liquidación se anula, el reintegro vuelve a quedar pendiente.
+        enBodega(() -> bDescuentos.revertir("MENSUAL", -12L, "LIQUIDACION_ANULADA"));
+        assertEquals(1, bDescuentos.reintegros(a[0], "MENSUAL", -13L).size());
+    }
+
     // ---- 14b: anulación cruzada con un reclamo → anulada en las dos ----
     @Test
     void anulacionCruzadaConReclamoQuedaAnulada() {

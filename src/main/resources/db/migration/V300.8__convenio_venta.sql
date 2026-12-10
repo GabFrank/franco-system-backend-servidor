@@ -111,6 +111,7 @@ CREATE TABLE IF NOT EXISTS convenio.venta_red_ajuste (
     motivo         varchar(300) NULL,
     -- Cierre (vendedora) o liquidación (empleadora, reintegro HABER) que ya lo tomó.
     cierre_periodo varchar(7) NULL,
+    liquidacion_tipo varchar(10) NULL,
     liquidacion_id bigint NULL,
     creado_en      timestamp NOT NULL DEFAULT now(),
     CONSTRAINT uq_venta_red_ajuste UNIQUE (uuid, rol)

@@ -170,6 +170,11 @@ public class RetiroVerificacionService {
         });
         CajaVirtual caja = cajaVirtualService.findById(cajaVirtualId)
                 .orElseThrow(() -> new GraphQLException("Caja mayor no encontrada: " + cajaVirtualId));
+        RetiroVerificacion armada = armarVerificacion(retiro, conteos, rapida, observacion, usuario);
+        // Volver a guardar lo mismo anularía y re-acreditaría el retiro sin corregir nada: dos movimientos de ruido.
+        if (contadoPorMoneda(armada).equals(contadoPorMoneda(previa))) {
+            throw new GraphQLException("El conteo coincide con el anterior: no hay nada que corregir.");
+        }
 
         // Los de la previa, antes de postear los nuevos: después la consulta traería los dos.
         List<MovimientoCajaVirtual> viejos = movimientoRepository
@@ -182,8 +187,7 @@ public class RetiroVerificacionService {
         // nueva: Hibernate ordena los inserts antes que los updates dentro de un mismo flush.
         verificacionRepository.flush();
 
-        RetiroVerificacion nueva = verificacionRepository.save(
-                armarVerificacion(retiro, conteos, rapida, observacion, usuario));
+        RetiroVerificacion nueva = verificacionRepository.save(armada);
         acreditar(retiro, caja, nueva, usuario);
         for (MovimientoCajaVirtual m : viejos) {
             tesoreriaService.revertir(m, MOTIVO_CORRECCION, usuario);
@@ -191,6 +195,18 @@ public class RetiroVerificacionService {
         cerrarCasoPorAnulacion(previa, MOTIVO_CORRECCION, usuario);
         concluir(retiro, nueva, cajaVirtualId, usuario);
         return nueva;
+    }
+
+    /** Lo contado por moneda, sin las monedas en cero (contadas en 0 o no contadas dan lo mismo en la caja). */
+    private static Map<Long, BigDecimal> contadoPorMoneda(RetiroVerificacion v) {
+        Map<Long, BigDecimal> porMoneda = new HashMap<>();
+        for (RetiroVerificacionDetalle d : v.getDetalles() != null ? v.getDetalles() : Collections.<RetiroVerificacionDetalle>emptyList()) {
+            if (d.getMoneda() == null || d.getContado() == null || d.getContado().signum() == 0) continue;
+            porMoneda.merge(d.getMoneda().getId(), d.getContado(), BigDecimal::add);
+        }
+        // 800000.0000 de la base y 800000 del cliente son el mismo monto, pero BigDecimal.equals mira la escala.
+        porMoneda.replaceAll((k, val) -> val.stripTrailingZeros());
+        return porMoneda;
     }
 
     /**

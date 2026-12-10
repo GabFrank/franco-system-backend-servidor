@@ -138,5 +138,8 @@ Central de la rama en el 8081 (perfil `dev`) y desktop servido como web, con MR,
 - Límite de antigüedad (7 días, verificación del 01/11): se rechaza.
 - Rol acotado (TESORERIA CAJA sin GESTIONAR): el ítem no aparece, y el central rechaza la mutation por curl con
   «se requiere el rol TESORERIA GESTIONAR».
+- Volver a guardar sin cambiar ningún monto (lo probó Franco) anulaba y re-acreditaba igual: dos movimientos sin
+  corregir nada. Ahora el desktop avisa «Los montos coinciden con el conteo anterior» y no manda nada, y el central
+  lo rechaza también (una moneda en 0 cuenta como no contada; cambiar solo el motivo o la observación tampoco pasa).
 - Al cancelar el diálogo la fila quedaba sin acciones hasta otra lectura (las filas se arman con el bloqueo puesto y
   se liberaba después): el dashboard recalcula las acciones al liberar.

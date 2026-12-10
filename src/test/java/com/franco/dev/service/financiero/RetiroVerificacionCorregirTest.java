@@ -7,6 +7,7 @@ import com.franco.dev.domain.financiero.Retiro;
 import com.franco.dev.domain.financiero.RetiroCaso;
 import com.franco.dev.domain.financiero.RetiroDetalle;
 import com.franco.dev.domain.financiero.RetiroVerificacion;
+import com.franco.dev.domain.financiero.RetiroVerificacionDetalle;
 import com.franco.dev.domain.financiero.enums.EstadoCasoRetiro;
 import com.franco.dev.domain.financiero.enums.EstadoRetiro;
 import com.franco.dev.domain.financiero.enums.OrigenMovimientoTipo;
@@ -220,6 +221,22 @@ class RetiroVerificacionCorregirTest {
         verify(tesoreriaService, never()).registrar(any());
         verify(tesoreriaService, never()).revertir(any(), any(), any());
         verify(casoRepository, never()).cerrarPorAnulacion(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void volver_a_guardar_los_mismos_montos_se_rechaza_sin_mover_plata() {
+        Moneda guarani = new Moneda();
+        guarani.setId(1L);
+        RetiroVerificacionDetalle d = new RetiroVerificacionDetalle();
+        d.setMoneda(guarani);
+        d.setContado(new BigDecimal("90000.0000"));
+        previa.getDetalles().add(d);
+
+        GraphQLException e = assertThrows(GraphQLException.class,
+                () -> service.corregir(30L, contado("90000"), true, "otra observacion", null));
+
+        assertTrue(e.getMessage().contains("coincide con el anterior"));
+        assertNoTocoNada();
     }
 
     private void assertNoTocoNada() {

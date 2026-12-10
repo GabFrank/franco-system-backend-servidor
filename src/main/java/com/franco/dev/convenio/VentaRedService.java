@@ -323,8 +323,18 @@ public class VentaRedService {
                 + " and empresa_par_id = ? for update", uuid, rol, par);
         if (l.isEmpty()) throw new IllegalStateException("Venta " + uuid + " todavía no recibida: se reintenta");
         Map<String, Object> v = new LinkedHashMap<>(l.get(0));
-        if (ver <= ((Number) v.get("version")).intValue()) return; // versión vieja o repetida
+        // Cada lado numera sus propios cambios: la vendedora en version (monto, anulación, rechazo) y la empleadora en
+        // version_empleadora (reclamos, no descontar). Se descarta lo viejo o repetido de ese lado.
+        if (ver <= ((Number) v.get(somosEmpleadora ? "version" : "version_empleadora")).intValue()) return;
+        // Cambio cruzado: la vendedora corrigió o rechazó sin haber visto un reclamo nuevo de la empleadora → el reclamo sigue abierto.
+        boolean reclamoNoVisto = somosEmpleadora && p.has("vistoDelPar")
+                && ((Number) v.get("version_empleadora")).intValue() > p.path("vistoDelPar").asInt();
         String e = estado(v);
+        if ("ANULADA".equals(e)) {
+            // Anulada es final: un reclamo o «no descontar» que se cruzó con la anulación no la reabre.
+            jdbc.update("update convenio.venta_red set " + (somosEmpleadora ? "version" : "version_empleadora") + " = ? where id = ?", ver, v.get("id"));
+            return;
+        }
         if (!somosEmpleadora && v.get("cierre_periodo") != null)
             jdbc.update("update convenio.cierre_periodo set reemitir = true where empresa_par_id = ? and rol = 'VENDEDORA' and periodo = ?"
                     + " and estado <> 'CONFIRMADO'", par, v.get("cierre_periodo"));
@@ -337,11 +347,11 @@ public class VentaRedService {
                 BigDecimal nuevo = new BigDecimal(texto(p, "montoNuevo"));
                 ajusteSiDescontada(v, nuevo, texto(p, "motivo"));
                 jdbc.update("update convenio.venta_red set monto = ?, hash_sha256 = ? where id = ?", nuevo, texto(p, "huella"), v.get("id"));
-                aplicarRemoto(v, "EN_RECLAMO".equals(e) ? previo(v) : e, ver, null, "corregida: " + texto(p, "motivo"), null);
+                aplicarRemoto(v, "EN_RECLAMO".equals(e) && !reclamoNoVisto ? previo(v) : e, ver, null, "corregida: " + texto(p, "motivo"), null);
                 break;
             }
             case RECLAMO_RECHAZADO:
-                aplicarRemoto(v, "EN_RECLAMO".equals(e) ? previo(v) : e, ver, null, null, texto(p, "evidencia"));
+                aplicarRemoto(v, "EN_RECLAMO".equals(e) && !reclamoNoVisto ? previo(v) : e, ver, null, null, texto(p, "evidencia"));
                 break;
             case RECLAMO_ABIERTO:
                 aplicarRemoto(v, "EN_RECLAMO", ver, texto(p, "motivo"), texto(p, "nota"), null);
@@ -438,19 +448,27 @@ public class VentaRedService {
     /** Cambio local: sube la versión, guarda el estado previo al entrar en reclamo y deja el evento. Devuelve la versión nueva. */
     private int cambiar(Map<String, Object> v, String hasta, String previoAlReclamo, String motivo, String nota, String evidencia,
                         String origen, Long usuarioId) {
-        int ver = ((Number) v.get("version")).intValue() + 1;
-        jdbc.update("update convenio.venta_red set estado = ?, version = ?, estado_previo = coalesce(?, estado_previo),"
+        String col = columnaVersion(v);
+        int ver = ((Number) v.get(col)).intValue() + 1;
+        jdbc.update("update convenio.venta_red set estado = ?, " + col + " = ?, estado_previo = coalesce(?, estado_previo),"
                 + " motivo = coalesce(?, motivo), nota = coalesce(?, nota), evidencia = coalesce(?, evidencia), usuario_id = ?,"
                 + " actualizado_en = now() where id = ?", hasta, ver, previoAlReclamo, motivo, nota, evidencia, usuarioId, v.get("id"));
         evento(largo(v.get("id")), estado(v), hasta, ver, origen, nota != null ? nota : motivo, usuarioId);
-        v.put("version", ver);
+        v.put(col, ver);
         v.put("estado", hasta);
         return ver;
     }
 
+    /** La columna de versión de los cambios propios de este lado. */
+    private static String columnaVersion(Map<String, Object> v) {
+        return "EMPLEADORA".equals(v.get("rol")) ? "version_empleadora" : "version";
+    }
+
     private void aplicarRemoto(Map<String, Object> v, String hasta, int ver, String motivo, String nota, String evidencia) {
         String e = estado(v);
-        jdbc.update("update convenio.venta_red set estado = ?, version = ?, estado_previo = case when ? = 'EN_RECLAMO' and estado <> 'EN_RECLAMO'"
+        // La versión recibida es la del otro lado: la empleadora guarda la de la vendedora (version) y al revés.
+        String col = "EMPLEADORA".equals(v.get("rol")) ? "version" : "version_empleadora";
+        jdbc.update("update convenio.venta_red set estado = ?, " + col + " = ?, estado_previo = case when ? = 'EN_RECLAMO' and estado <> 'EN_RECLAMO'"
                 + " then estado else estado_previo end, motivo = coalesce(?, motivo), nota = coalesce(?, nota), evidencia = coalesce(?, evidencia),"
                 + " actualizado_en = now() where id = ?", hasta, ver, hasta, motivo, nota, evidencia, v.get("id"));
         evento(largo(v.get("id")), e, hasta, ver, "PAR", nota != null ? nota : (motivo != null ? motivo : evidencia), null);
@@ -460,6 +478,8 @@ public class VentaRedService {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("ventaUuid", String.valueOf(v.get("uuid")));
         m.put("version", ver);
+        // Lo último que este lado ya vio del otro: resuelve los cambios cruzados (ver recibirCambio).
+        m.put("vistoDelPar", ((Number) v.get("EMPLEADORA".equals(v.get("rol")) ? "version" : "version_empleadora")).intValue());
         for (int i = 0; i + 1 < extra.length; i += 2) m.put(String.valueOf(extra[i]), extra[i + 1]);
         bandeja.encolar(largo(v.get("empresa_par_id")), tipo, m);
     }

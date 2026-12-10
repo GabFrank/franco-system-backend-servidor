@@ -327,4 +327,116 @@ class ConvenioVentaRedIT {
         assertEquals("CONFIRMADO", bJdbc.queryForObject("select estado from convenio.cierre_periodo where rol = 'EMPLEADORA'", String.class));
         assertEquals(1, bJdbc.queryForObject("select count(*) from convenio.venta_red where rol = 'EMPLEADORA' and periodo = '2026-11'", Integer.class));
     }
+
+    // ---- 5: reclamo por monto → la vendedora corrige → vigente con el monto nuevo en las dos ----
+    @Test
+    void correccionCierraElReclamoConMontoNuevo() {
+        long[] a = conveniado("778899406", "IT RED FABI");
+        venta(a[1], LocalDateTime.of(2026, 11, 12, 10, 0), 120000);
+        emitir();
+        farmaciaEnvia();
+        String u = String.valueOf(ventaRed(bJdbc, "EMPLEADORA").get("u"));
+        enBodega(() -> bVentas.reclamar(u, "MONTO", "eran 100.000", null));
+        assertEquals(1, bodegaEnvia());
+        enFarmacia(() -> fVentas.corregir(u, new BigDecimal("100000"), "ticket con error de carga", null));
+        assertEquals(1, farmaciaEnvia());
+        Map<String, Object> vb = ventaRed(bJdbc, "EMPLEADORA");
+        Map<String, Object> vf = ventaRed(fJdbc, "VENDEDORA");
+        assertEquals("VIGENTE", vb.get("estado"));
+        assertEquals("VIGENTE", vf.get("estado"));
+        monto(100000, vb.get("monto"));
+        assertEquals(vf.get("hash_sha256"), vb.get("hash_sha256"));
+        assertEquals(vf.get("version"), vb.get("version"));
+        monto(100000, bDescuentos.planificar(a[0], "2026-11", new BigDecimal("1000000"), null, null).get(0).monto);
+    }
+
+    // ---- 6: «no descontar» → fuera del descuento al funcionario, la venta sigue en la deuda ----
+    @Test
+    void noDescontarSaleDelReciboPeroQuedaEnLaDeuda() {
+        long[] a = conveniado("778899407", "IT RED GABI");
+        venta(a[1], LocalDateTime.of(2026, 11, 12, 10, 0), 60000);
+        emitir();
+        farmaciaEnvia();
+        String u = String.valueOf(ventaRed(bJdbc, "EMPLEADORA").get("u"));
+        enBodega(() -> bVentas.noDescontar(u, "la empresa asume el consumo", null));
+        assertTrue(bDescuentos.planificar(a[0], "2026-11", new BigDecimal("1000000"), null, null).isEmpty());
+        bodegaEnvia();
+        assertEquals("NO_DESCONTAR", ventaRed(fJdbc, "VENDEDORA").get("estado"));
+        monto(60000, enFarmacia(() -> fCierres.cerrar(PAR_EN_FARMACIA, "2026-11")));
+    }
+
+    // ---- 10: funcionario sin adhesión al recibir → pendiente de vínculo; RRHH la vincula a mano ----
+    @Test
+    void ventaSinAdhesionQuedaPendienteYSeVincula() {
+        long[] a = conveniado("778899408", "IT RED HUGO");
+        bJdbc.update("update convenio.adhesion set activo = false where funcionario_id = ?", a[0]);
+        venta(a[1], LocalDateTime.of(2026, 11, 12, 10, 0), 45000);
+        emitir();
+        farmaciaEnvia();
+        Map<String, Object> vb = ventaRed(bJdbc, "EMPLEADORA");
+        assertEquals("PENDIENTE_VINCULO", vb.get("estado"));
+        String u = String.valueOf(vb.get("u"));
+        assertThrows(IllegalArgumentException.class, () -> enBodega(() -> bVentas.vincular(u, a[0], null)));
+        bJdbc.update("update convenio.adhesion set activo = true where funcionario_id = ?", a[0]);
+        enBodega(() -> bVentas.vincular(u, a[0], null));
+        assertEquals("VIGENTE", ventaRed(bJdbc, "EMPLEADORA").get("estado"));
+        assertEquals(1, bDescuentos.planificar(a[0], "2026-11", new BigDecimal("1000000"), null, null).size());
+    }
+
+    // ---- 11: límite por empresa fijado por la empleadora, sin pasar de lo descontable ----
+    @Test
+    void limiteAsignadoLlegaALaVendedoraYNoPasaDeLoDescontable() {
+        long[] a = conveniado("778899409", "IT RED INES");
+        assertThrows(IllegalArgumentException.class,
+                () -> enBodega(() -> { bVentas.asignarLimite(PAR_EN_BODEGA, a[0], new BigDecimal("300000"), new BigDecimal("250000"), null); return null; }));
+        enBodega(() -> { bVentas.asignarLimite(PAR_EN_BODEGA, a[0], new BigDecimal("200000"), new BigDecimal("250000"), null); return null; });
+        assertEquals(1, bodegaEnvia());
+        monto(200000, fJdbc.queryForObject("select limite_asignado from convenio.vinculo where cliente_id = ?", BigDecimal.class, a[1]));
+        assertEquals(200000d, fJdbc.queryForObject("select credito from personas.cliente where id = ?", Double.class, a[1]), 0.001);
+    }
+
+    // ---- 14: las dos empresas cambian la misma venta a la vez → las copias tienen que terminar iguales ----
+    @Test
+    void cambiosCruzadosTerminanIguales() {
+        long[] a = conveniado("778899410", "IT RED JUAN");
+        venta(a[1], LocalDateTime.of(2026, 11, 12, 10, 0), 90000);
+        emitir();
+        farmaciaEnvia();
+        String u = String.valueOf(ventaRed(bJdbc, "EMPLEADORA").get("u"));
+        enBodega(() -> bVentas.reclamar(u, "MONTO", "eran 80.000", null));
+        enFarmacia(() -> fVentas.corregir(u, new BigDecimal("80000"), "corrección de caja", null));
+        bodegaEnvia();
+        farmaciaEnvia();
+        Map<String, Object> vb = ventaRed(bJdbc, "EMPLEADORA");
+        Map<String, Object> vf = ventaRed(fJdbc, "VENDEDORA");
+        monto(80000, vb.get("monto"));
+        monto(80000, vf.get("monto"));
+        // La vendedora corrigió sin ver el reclamo: el reclamo sigue abierto en las dos, con el monto nuevo.
+        assertEquals("EN_RECLAMO", vb.get("estado"));
+        assertEquals("EN_RECLAMO", vf.get("estado"));
+        assertEquals(vf.get("version"), vb.get("version"));
+        assertEquals(vf.get("version_empleadora"), vb.get("version_empleadora"));
+        assertEquals(vf.get("hash_sha256"), vb.get("hash_sha256"));
+        enBodega(() -> bVentas.retirarReclamo(u, null));
+        bodegaEnvia();
+        assertEquals("VIGENTE", ventaRed(bJdbc, "EMPLEADORA").get("estado"));
+        assertEquals("VIGENTE", ventaRed(fJdbc, "VENDEDORA").get("estado"));
+    }
+
+    // ---- 14b: anulación cruzada con un reclamo → anulada en las dos ----
+    @Test
+    void anulacionCruzadaConReclamoQuedaAnulada() {
+        long[] a = conveniado("778899411", "IT RED KAREN");
+        long vc = venta(a[1], LocalDateTime.of(2026, 11, 12, 10, 0), 70000);
+        emitir();
+        farmaciaEnvia();
+        String u = String.valueOf(ventaRed(bJdbc, "EMPLEADORA").get("u"));
+        enBodega(() -> bVentas.reclamar(u, "NO_RECONOCIDA", "no la reconoce", null));
+        fJdbc.update("update financiero.venta_credito set estado = cast('CANCELADO' as financiero.estado_venta_credito) where id = ? and sucursal_id = ?", vc, SUC);
+        emitir();
+        bodegaEnvia();
+        farmaciaEnvia();
+        assertEquals("ANULADA", ventaRed(bJdbc, "EMPLEADORA").get("estado"));
+        assertEquals("ANULADA", ventaRed(fJdbc, "VENDEDORA").get("estado"));
+    }
 }

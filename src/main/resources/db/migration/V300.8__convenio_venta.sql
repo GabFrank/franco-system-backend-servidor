@@ -37,6 +37,8 @@ CREATE TABLE IF NOT EXISTS convenio.venta_red (
     monto_original         numeric(18,0) NOT NULL,
     monto                  numeric(18,0) NOT NULL,
     version                int NOT NULL DEFAULT 1,
+    -- Cambios propios de la empleadora (reclamos, no descontar); version es la de la vendedora (monto, anulación, rechazo).
+    version_empleadora     int NOT NULL DEFAULT 0,
     estado                 varchar(18) NOT NULL CHECK (estado IN ('VIGENTE', 'EN_RECLAMO', 'NO_DESCONTAR', 'ANULADA',
                                'PENDIENTE_VINCULO')),
     -- Estado al que vuelve si se retira/rechaza un reclamo (VIGENTE o PENDIENTE_VINCULO).

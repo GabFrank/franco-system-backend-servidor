@@ -999,4 +999,42 @@ class ConvenioLoteIT {
         assertEquals(1, bJdbc.queryForObject("select count(*) from convenio.deuda_empresa where empresa_par_id = ?", Integer.class, PAR_EN_BODEGA));
         assertEquals(1, bDescuentos.planificar(a[0], "2026-11", new BigDecimal("1000000"), null, null).size());
     }
+
+    // ---- rendimiento: proponer con un mes de ventas (400 vinculados × 15 ventas = 6.000 cuotas), objetivo < 30 s ----
+    @Test
+    void rendimientoProponerUnMesDeVentas() {
+        int n = 400, porCabeza = 15;
+        bJdbc.update("insert into personas.persona (nombre, documento) select 'IT PERF ' || g, '7788994' || lpad(g::text, 4, '0') from generate_series(1, ?) g", n);
+        bJdbc.update("insert into personas.funcionario (persona_id, activo, fecha_ingreso) select id, true, now() from personas.persona where documento like '7788994____'");
+        fJdbc.update("insert into personas.persona (nombre, documento) select 'IT PERF ' || g, '7788994' || lpad(g::text, 4, '0') from generate_series(1, ?) g", n);
+        fJdbc.update("insert into personas.cliente (persona_id, credito, tipo, activo) select id, 5000000, cast('CONVENIADO' as personas.tipo_cliente), true"
+                + " from personas.persona where documento like '7788994____'");
+        Map<String, Long> fids = new HashMap<>();
+        for (Map<String, Object> r : bJdbc.queryForList("select f.id, p.documento from personas.funcionario f join personas.persona p on p.id = f.persona_id where p.documento like '7788994____'"))
+            fids.put((String) r.get("documento"), ((Number) r.get("id")).longValue());
+        for (Map<String, Object> r : fJdbc.queryForList("select c.id, p.documento, p.nombre from personas.cliente c join personas.persona p on p.id = c.persona_id where p.documento like '7788994____'"))
+            fJdbc.update("insert into convenio.vinculo (empresa_par_id, tipo_doc, documento_canonico, id_remoto, cliente_id, estado, version, nombre_remoto)"
+                    + " values (?, 'CI', ?, ?, ?, 'ACTIVO', 1, ?)", PAR_EN_FARMACIA, r.get("documento"), String.valueOf(fids.get((String) r.get("documento"))), r.get("id"), r.get("nombre"));
+        Long base = fJdbc.queryForObject("select coalesce(max(id), 0) from financiero.venta_credito where sucursal_id = ?", Long.class, SUC);
+        Long baseCuota = fJdbc.queryForObject("select coalesce(max(id), 0) from financiero.venta_credito_cuota where sucursal_id = ?", Long.class, SUC);
+        fJdbc.update("insert into financiero.venta_credito (id, sucursal_id, cliente_id, cantidad_cuotas, valor_total, saldo_total, estado, creado_en)"
+                + " select ? + row_number() over (), ?, c.id, 1, 10000 + k * 1000, 10000 + k * 1000, cast('ABIERTO' as financiero.estado_venta_credito),"
+                + "        timestamp '2026-11-01 08:00' + (k * interval '1 day') + (c.id % 600) * interval '1 minute'"
+                + " from personas.cliente c join personas.persona p on p.id = c.persona_id cross join generate_series(1, ?) k where p.documento like '7788994____'",
+                base, SUC, porCabeza);
+        fJdbc.update("insert into financiero.venta_credito_cuota (id, venta_credito_id, sucursal_id, valor, activo, vencimiento, creado_en)"
+                + " select ? + row_number() over (order by v.id), v.id, v.sucursal_id, v.valor_total, true, v.creado_en + interval '30 days', v.creado_en"
+                + " from financiero.venta_credito v where v.sucursal_id = ? and v.id > ?", baseCuota, SUC, base);
+        long t0 = System.nanoTime();
+        String uuid = enFarmacia(() -> fCierres.proponer(PAR_EN_FARMACIA, "2026-11", false, null, null));
+        long ms = (System.nanoTime() - t0) / 1_000_000;
+        System.out.println("CONVENIO_PERF proponer " + (n * porCabeza) + " cuotas: " + ms + " ms");
+        assertEquals(n * porCabeza, fJdbc.queryForObject("select count(*) from convenio.lote_item where lote_id = ?", Integer.class, lote(fJdbc, uuid).get("id")));
+        long t1 = System.nanoTime();
+        assertEquals(1, farmaciaEnvia());
+        long msEnvio = (System.nanoTime() - t1) / 1_000_000;
+        System.out.println("CONVENIO_PERF envío y recepción del lote: " + msEnvio + " ms");
+        assertEquals("PROPUESTO", lote(bJdbc, uuid).get("estado"));
+        assertTrue(ms < 30_000, "proponer tardó " + ms + " ms");
+    }
 }

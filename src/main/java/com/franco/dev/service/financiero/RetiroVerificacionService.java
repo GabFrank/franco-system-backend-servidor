@@ -106,6 +106,101 @@ public class RetiroVerificacionService {
         CajaVirtual caja = cajaVirtualService.findById(cajaVirtualId)
                 .orElseThrow(() -> new GraphQLException("Caja mayor no encontrada: " + cajaVirtualId));
 
+        RetiroVerificacion guardada = verificacionRepository.save(
+                armarVerificacion(retiro, conteos, rapida, observacion, usuario));
+        acreditar(retiro, caja, guardada, usuario);
+        concluir(retiro, guardada, cajaVirtualId, usuario);
+        return guardada;
+    }
+
+    /** Motivo de los contra-movimientos y del cierre del caso viejo al corregir un conteo. */
+    static final String MOTIVO_CORRECCION = "CORRECCION DE CONTEO";
+
+    /**
+     * Corrige el conteo de una verificación ya acreditada: la anula y verifica de nuevo con lo contado ahora,
+     * en la misma caja y en una sola transacción. Si algo se rechaza, todo queda como estaba.
+     *
+     * <p>No es {@link #anular} seguido de {@link #verificar}, por dos órdenes que importan:</p>
+     * <ul>
+     *   <li><b>Primero se acredita lo nuevo y después se revierte lo viejo.</b> Cada movimiento valida el saldo
+     *   por separado: revirtiendo primero, una caja que ya gastó lo que entró del retiro rechazaría la corrección
+     *   por saldo insuficiente aunque el conteo nuevo fuera mayor.</li>
+     *   <li><b>El lock de la caja del PDV ({@code ingresoActivo}) se toma antes que cualquier saldo</b>, igual que
+     *   en {@code verificar}: al revés, un ingreso concurrente de otro retiro de esa caja puede trabarse con
+     *   este.</li>
+     * </ul>
+     */
+    @Transactional
+    public RetiroVerificacion corregir(Long verificacionId, List<ConteoMoneda> conteos, boolean rapida,
+                                       String observacion, Usuario usuario) {
+        RetiroVerificacion previa = verificacionRepository.findById(verificacionId)
+                .orElseThrow(() -> new GraphQLException("Verificación no encontrada: " + verificacionId));
+        Long retiroId = previa.getRetiroId();
+        Long sucursalId = previa.getSucursalId();
+        // La corrección vuelve a la caja que tiene asignado el retiro. El acceso va antes del estado, como en anular.
+        Long cajaVirtualId = retiroRepository.findSituacion(retiroId, sucursalId)
+                .map(RetiroSituacion::getCajaVirtualId).orElse(null);
+        if (cajaVirtualId == null) {
+            throw new GraphQLException("El retiro #" + retiroId + " no tiene caja mayor asignada: no hay conteo que corregir.");
+        }
+        seguridad.requireEscrituraCaja(cajaVirtualId);
+        if (Boolean.TRUE.equals(previa.getAnulada())) {
+            throw new GraphQLException("La verificación ya está anulada");
+        }
+        Retiro retiro = retiroRepository.lockByIdAndSucursalId(retiroId, sucursalId)
+                .orElseThrow(() -> new GraphQLException("Retiro no encontrado"));
+        // Releída después del lock: otra corrección o anulación pudo terminar mientras esta esperaba (issue #376).
+        if (verificacionRepository.findAnuladaById(verificacionId).orElse(false)) {
+            throw new GraphQLException("La verificación ya está anulada: el retiro ya se corrigió o se anuló.");
+        }
+        tesoreriaService.requireDentroDelLimiteDeAnulacion(previa.getCreadoEn(), "La verificación #" + verificacionId);
+        // Una diferencia ya resuelta con veredicto (p. ej. imputada a un cajero) no se contradice desde la caja.
+        casoRepository.findByVerificacionId(verificacionId)
+                .filter(c -> c.getEstado() == EstadoCasoRetiro.RESUELTO && c.getVeredicto() != null)
+                .ifPresent(c -> {
+                    throw new GraphQLException("El caso #" + c.getId() + " de este retiro ya se resolvió con veredicto:"
+                            + " corregir el conteo lo contradiría.");
+                });
+        if (retiroRepository.findSituacion(retiroId, sucursalId)
+                .map(RetiroSituacion::estaCancelado).orElse(false)) {
+            throw new GraphQLException("El retiro #" + retiroId + " está cancelado: no se puede corregir su conteo.");
+        }
+        cajaSinRetiro.ingresoActivo(retiro.getCajaSalidaId(), sucursalId).ifPresent(texto -> {
+            throw new GraphQLException(texto + CajaSinRetiroService.ANULAR_ANTES_DEL_RETIRO);
+        });
+        CajaVirtual caja = cajaVirtualService.findById(cajaVirtualId)
+                .orElseThrow(() -> new GraphQLException("Caja mayor no encontrada: " + cajaVirtualId));
+
+        // Los de la previa, antes de postear los nuevos: después la consulta traería los dos.
+        List<MovimientoCajaVirtual> viejos = movimientoRepository
+                .findByOrigenTipoAndOrigenIdAndOrigenSucursalIdAndActivoTrue(
+                        OrigenMovimientoTipo.RETIRO_CAJA, retiroId, sucursalId);
+
+        previa.setAnulada(true);
+        verificacionRepository.save(previa);
+        // El índice único de la verificación vigente exige que la anulación llegue a la base antes del INSERT de la
+        // nueva: Hibernate ordena los inserts antes que los updates dentro de un mismo flush.
+        verificacionRepository.flush();
+
+        RetiroVerificacion nueva = verificacionRepository.save(
+                armarVerificacion(retiro, conteos, rapida, observacion, usuario));
+        acreditar(retiro, caja, nueva, usuario);
+        for (MovimientoCajaVirtual m : viejos) {
+            tesoreriaService.revertir(m, MOTIVO_CORRECCION, usuario);
+        }
+        cerrarCasoPorAnulacion(previa, MOTIVO_CORRECCION, usuario);
+        concluir(retiro, nueva, cajaVirtualId, usuario);
+        return nueva;
+    }
+
+    /**
+     * La verificación de lo contado contra lo declarado, por moneda, sin guardar. Valida cada conteo (no negativo,
+     * decimales de la moneda, moneda no declarada activa).
+     */
+    private RetiroVerificacion armarVerificacion(Retiro retiro, List<ConteoMoneda> conteos, boolean rapida,
+                                                 String observacion, Usuario usuario) {
+        Long retiroId = retiro.getId();
+        Long sucursalId = retiro.getSucursalId();
         Map<Long, BigDecimal> declaradoPorMoneda = declaradoPorMoneda(retiro);
         Map<Long, ConteoMoneda> contadoPorMoneda = new LinkedHashMap<>();
         for (ConteoMoneda c : conteos != null ? conteos : Collections.<ConteoMoneda>emptyList()) {
@@ -166,10 +261,12 @@ public class RetiroVerificacionService {
         verificacion.setResultado(hayDiferencia
                 ? ResultadoVerificacionRetiro.CON_DIFERENCIA
                 : ResultadoVerificacionRetiro.SIN_DIFERENCIA);
-        RetiroVerificacion guardada = verificacionRepository.save(verificacion);
+        return verificacion;
+    }
 
-        acreditar(retiro, caja, guardada, usuario);
-
+    /** Marca el retiro verificado en la caja y abre el caso si hubo diferencia. */
+    private void concluir(Retiro retiro, RetiroVerificacion guardada, Long cajaVirtualId, Usuario usuario) {
+        boolean hayDiferencia = guardada.getResultado() == ResultadoVerificacionRetiro.CON_DIFERENCIA;
         // Los estados de verificación existen en el enum desde V0, en central y en toda
         // filial: emitirlos no puede cortar la réplica. Este UPDATE sí baja a la filial
         // (V155.1 habilitó central -> filial para la cabecera del retiro).
@@ -180,8 +277,6 @@ public class RetiroVerificacionService {
         retiroRepository.save(retiro);
 
         if (hayDiferencia) abrirCaso(guardada, usuario);
-
-        return guardada;
     }
 
     /**
@@ -334,18 +429,23 @@ public class RetiroVerificacionService {
                 : com.franco.dev.domain.financiero.enums.EstadoRetiro.CONCLUIDO);
         retiroRepository.save(retiro);
 
-        // El caso NO se borra: es el registro de que hubo una diferencia y de quién la miró.
-        // Si todavía estaba abierto se cierra sin veredicto — nadie determinó nada, la
-        // verificación se deshizo y al recontar se abrirá uno nuevo. Si ya venía resuelto (el
-        // investigador concluyó "contó mal tesorería" y pidió anular), se deja intacto.
-        // Con un UPDATE dirigido, no leyendo el caso y guardándolo: así no le pisa el veredicto a quien
-        // lo esté resolviendo en este mismo momento (ver RetiroCasoRepository.cerrarPorAnulacion).
+        cerrarCasoPorAnulacion(v, motivo, usuario);
+        return v;
+    }
+
+    /**
+     * El caso NO se borra: es el registro de que hubo una diferencia y de quién la miró.
+     * Si todavía estaba abierto se cierra sin veredicto — nadie determinó nada, la
+     * verificación se deshizo y al recontar se abrirá uno nuevo. Si ya venía resuelto (el
+     * investigador concluyó "contó mal tesorería" y pidió anular), se deja intacto.
+     * Con un UPDATE dirigido, no leyendo el caso y guardándolo: así no le pisa el veredicto a quien
+     * lo esté resolviendo en este mismo momento (ver RetiroCasoRepository.cerrarPorAnulacion).
+     */
+    private void cerrarCasoPorAnulacion(RetiroVerificacion v, String motivo, Usuario usuario) {
         casoRepository.cerrarPorAnulacion(v.getId(), EstadoCasoRetiro.RESUELTO,
                 "CERRADO POR ANULACION DE LA VERIFICACION"
                         + (motivo != null && !motivo.isEmpty() ? ": " + motivo.toUpperCase() : ""),
                 usuario, LocalDateTime.now());
-
-        return v;
     }
 
     /**

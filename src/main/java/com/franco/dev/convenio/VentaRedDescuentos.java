@@ -58,9 +58,9 @@ public class VentaRedDescuentos {
     List<Map<String, Object>> pendientes(Long funcionarioId, String periodo, String liqTipo, Long liqId) {
         return jdbc.queryForList("select v.id, v.uuid::text as uuid, v.empresa_par_id, v.periodo, v.fecha, ep.nombre as par,"
                 + " v.monto - coalesce((select sum(d.monto_descontado) from convenio.venta_red_descuento d where d.venta_red_id = v.id"
-                + "   and d.rol = 'EMPLEADORA' and d.vigente and not (d.liquidacion_tipo is not distinct from ? and d.liquidacion_id is not distinct from ?)), 0) as remanente"
+                + "   and d.rol = 'EMPLEADORA' and d.vigente and not (d.liquidacion_tipo is not distinct from cast(? as varchar) and d.liquidacion_id is not distinct from cast(? as bigint))), 0) as remanente"
                 + " from convenio.venta_red v join convenio.empresa_par ep on ep.id = v.empresa_par_id"
-                + " where v.rol = 'EMPLEADORA' and v.funcionario_id = ? and v.estado = 'VIGENTE' and (? is null or v.periodo <= ?)"
+                + " where v.rol = 'EMPLEADORA' and v.funcionario_id = ? and v.estado = 'VIGENTE' and (cast(? as varchar) is null or v.periodo <= cast(? as varchar))"
                 + " order by v.fecha, v.uuid", liqTipo, liqId, funcionarioId, periodo, periodo)
                 .stream().filter(r -> ((BigDecimal) r.get("remanente")).signum() > 0).collect(java.util.stream.Collectors.toList());
     }
@@ -93,7 +93,7 @@ public class VentaRedDescuentos {
         for (Map<String, Object> r : jdbc.queryForList("select v.empresa_par_id, ep.nombre, -sum(a.monto) as monto from convenio.venta_red_ajuste a"
                 + " join convenio.venta_red v on v.id = a.venta_red_id join convenio.empresa_par ep on ep.id = v.empresa_par_id"
                 + " where a.rol = 'EMPLEADORA' and v.funcionario_id = ? and a.monto < 0 and (a.liquidacion_id is null"
-                + "   or (a.liquidacion_tipo is not distinct from ? and a.liquidacion_id is not distinct from ?))"
+                + "   or (a.liquidacion_tipo is not distinct from cast(? as varchar) and a.liquidacion_id is not distinct from cast(? as bigint)))"
                 + " group by v.empresa_par_id, ep.nombre order by ep.nombre", funcionarioId, liqTipo, liqId)) {
             out.add(new Linea(((Number) r.get("empresa_par_id")).longValue(), "REINTEGRO COMPRAS EN " + r.get("nombre"), (BigDecimal) r.get("monto")));
         }

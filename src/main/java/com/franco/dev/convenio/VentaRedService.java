@@ -432,8 +432,8 @@ public class VentaRedService {
                 + " coalesce((select sum(d.monto_descontado) from convenio.venta_red_descuento d where d.venta_red_id = v.id and d.rol = v.rol"
                 + "   and d.vigente), 0) as descontado"
                 + " from convenio.venta_red v join convenio.empresa_par ep on ep.id = v.empresa_par_id"
-                + " where v.rol = ? and (? is null or v.empresa_par_id = ?) and (? is null or v.estado = ?) and (? is null or v.periodo = ?)"
-                + " and (? is null or v.funcionario_id = ?) order by v.fecha desc, v.uuid limit ? offset ?",
+                + " where v.rol = ? and (cast(? as bigint) is null or v.empresa_par_id = cast(? as bigint)) and (cast(? as varchar) is null or v.estado = cast(? as varchar)) and (cast(? as varchar) is null or v.periodo = cast(? as varchar))"
+                + " and (cast(? as bigint) is null or v.funcionario_id = cast(? as bigint)) order by v.fecha desc, v.uuid limit ? offset ?",
                 rol, par, par, estado, estado, periodo, periodo, funcionarioId, funcionarioId, Math.min(Math.max(limite, 1), 500), Math.max(offset, 0));
     }
 

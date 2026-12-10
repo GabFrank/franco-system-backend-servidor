@@ -478,6 +478,107 @@ class ConvenioVentaRedIT {
         assertEquals(1, bDescuentos.reintegros(a[0], "MENSUAL", -13L).size());
     }
 
+    // ---- 15b: mensajes desordenados (la corrección llega antes que la venta) y duplicados ----
+    @Test
+    void mensajesDesordenadosYDuplicadosNoRompenLaCopia() {
+        long[] a = conveniado("778899414", "IT RED NICO");
+        venta(a[1], LocalDateTime.of(2026, 11, 9, 10, 0), 90000);
+        emitir();
+        String u = String.valueOf(ventaRed(fJdbc, "VENDEDORA").get("u"));
+        enFarmacia(() -> fVentas.corregir(u, new BigDecimal("85000"), "error de carga en caja", null));
+        // La venta queda demorada: sale primero la corrección, que la empleadora rechaza para reintentar.
+        fJdbc.update("update convenio.bandeja_salida set proximo_intento = now() + interval '1 hour' where tipo = 'VENTA_CONVENIO' and empresa_par_id = ?",
+                PAR_EN_FARMACIA);
+        assertEquals(0, farmaciaEnvia());
+        assertEquals(0, bJdbc.queryForObject("select count(*) from convenio.venta_red where uuid = cast(? as uuid)", Integer.class, u));
+        fJdbc.update("update convenio.bandeja_salida set proximo_intento = now() where empresa_par_id = ? and estado <> 'ENVIADO'", PAR_EN_FARMACIA);
+        farmaciaEnvia();
+        fJdbc.update("update convenio.bandeja_salida set proximo_intento = now() where empresa_par_id = ? and estado <> 'ENVIADO'", PAR_EN_FARMACIA);
+        farmaciaEnvia();
+        Map<String, Object> vb = ventaRed(bJdbc, "EMPLEADORA");
+        monto(85000, vb.get("monto"));
+        assertEquals(ventaRed(fJdbc, "VENDEDORA").get("hash_sha256"), vb.get("hash_sha256"));
+        int eventos = bJdbc.queryForObject("select count(*) from convenio.venta_red_evento where venta_red_id = ?", Integer.class, vb.get("id"));
+        // Duplicado: se reenvía la corrección ya entregada → no cambia nada.
+        fJdbc.update("update convenio.bandeja_salida set estado = 'PENDIENTE', proximo_intento = now() where tipo = 'VENTA_CORREGIDA' and empresa_par_id = ?",
+                PAR_EN_FARMACIA);
+        farmaciaEnvia();
+        assertEquals(eventos, bJdbc.queryForObject("select count(*) from convenio.venta_red_evento where venta_red_id = ?", Integer.class, vb.get("id")));
+        monto(85000, ventaRed(bJdbc, "EMPLEADORA").get("monto"));
+    }
+
+    // ---- 16: red apagada con descuentos encolados → no sale nada; al prender, sale una sola vez ----
+    @Test
+    void redApagadaRetieneLosDescuentosHastaPrender() {
+        long[] a = conveniado("778899415", "IT RED OLGA");
+        venta(a[1], LocalDateTime.of(2026, 11, 9, 10, 0), 40000);
+        emitir();
+        farmaciaEnvia();
+        Map<String, Object> r = new HashMap<>();
+        r.put("par_id", PAR_EN_BODEGA);
+        r.put("monto", new BigDecimal("40000"));
+        r.put("item_id", null);
+        enBodega(() -> { bDescuentos.sincronizar("MENSUAL", -31L, a[0], "2026-11", Collections.singletonList(r)); return null; });
+        ConvenioConfig apagada = new ConvenioConfig(false, farmacia.getEnvironment());
+        RestTemplate rt = new RestTemplate(new SimpleClientHttpRequestFactory());
+        new ConvenioBandejaScheduler(apagada, bBandeja, bEmpresas, new ConvenioParCliente(rt, objectMapper, apagada)).ejecutar();
+        assertEquals(1, bJdbc.queryForObject("select count(*) from convenio.bandeja_salida where empresa_par_id = ? and tipo = 'DESCUENTO_APLICADO'"
+                + " and estado = 'PENDIENTE'", Integer.class, PAR_EN_BODEGA));
+        assertEquals(0, fJdbc.queryForObject("select count(*) from convenio.venta_red_descuento where rol = 'VENDEDORA' and vigente", Integer.class));
+        bodegaEnvia();
+        bodegaEnvia();
+        monto(40000, fJdbc.queryForObject("select sum(monto_descontado) from convenio.venta_red_descuento where rol = 'VENDEDORA' and vigente", BigDecimal.class));
+        assertEquals(1, fJdbc.queryForObject("select count(*) from convenio.venta_red_descuento where rol = 'VENDEDORA'", Integer.class));
+    }
+
+    // ---- 14: egreso → la liquidación final toma todo lo pendiente (cualquier período) y el reintegro ----
+    @Test
+    void liquidacionFinalTomaTodoLoPendienteYElReintegro() {
+        long[] a = conveniado("778899416", "IT RED PABLO");
+        long vc = venta(a[1], LocalDateTime.of(2026, 11, 3, 10, 0), 100000);
+        emitir();
+        farmaciaEnvia();
+        Map<String, Object> r = new HashMap<>();
+        r.put("par_id", PAR_EN_BODEGA);
+        r.put("monto", new BigDecimal("100000"));
+        r.put("item_id", null);
+        enBodega(() -> { bDescuentos.sincronizar("MENSUAL", -41L, a[0], "2026-11", Collections.singletonList(r)); return null; });
+        fJdbc.update("update financiero.venta_credito set estado = cast('CANCELADO' as financiero.estado_venta_credito) where id = ? and sucursal_id = ?", vc, SUC);
+        emitir();
+        venta(a[1], LocalDateTime.of(2026, 12, 4, 10, 0), 70000); // del mes en curso: en la final entra igual
+        emitir();
+        farmaciaEnvia();
+        List<VentaRedDescuentos.Linea> re = bDescuentos.reintegros(a[0], "FINAL", -42L);
+        assertEquals(1, re.size());
+        monto(100000, re.get(0).monto);
+        List<VentaRedDescuentos.Linea> plan = bDescuentos.planificar(a[0], null, new BigDecimal("1000000"), "FINAL", -42L);
+        assertEquals(1, plan.size());
+        monto(70000, plan.get(0).monto);
+        Map<String, Object> r2 = new HashMap<>();
+        r2.put("par_id", PAR_EN_BODEGA);
+        r2.put("monto", plan.get(0).monto);
+        r2.put("item_id", null);
+        enBodega(() -> { bDescuentos.sincronizar("FINAL", -42L, a[0], null, Collections.singletonList(r2), true); return null; });
+        assertTrue(bDescuentos.reintegros(a[0], "MENSUAL", -43L).isEmpty());
+        assertTrue(bDescuentos.planificar(a[0], null, new BigDecimal("1000000"), "MENSUAL", -43L).isEmpty());
+    }
+
+    // ---- 17: empleadora sin liquidación en el sistema (Farmacia) → descuento manual del período, con excepciones ----
+    @Test
+    void descuentoManualDelPeriodoConExcepciones() {
+        long[] a = conveniado("778899417", "IT RED QUIQUE");
+        venta(a[1], LocalDateTime.of(2026, 11, 9, 10, 0), 30000);
+        venta(a[1], LocalDateTime.of(2026, 11, 10, 10, 0), 20000);
+        emitir();
+        farmaciaEnvia();
+        List<String> uuids = bJdbc.queryForList("select uuid::text from convenio.venta_red where rol = 'EMPLEADORA' and funcionario_id = ? order by fecha",
+                String.class, a[0]);
+        assertEquals(1, (int) enBodega(() -> bDescuentos.descuentoManual(PAR_EN_BODEGA, "2026-11", Collections.singletonList(uuids.get(1)))));
+        bodegaEnvia();
+        monto(30000, fJdbc.queryForObject("select sum(monto_descontado) from convenio.venta_red_descuento where rol = 'VENDEDORA' and vigente", BigDecimal.class));
+        assertEquals(0, (int) enBodega(() -> bDescuentos.descuentoManual(PAR_EN_BODEGA, "2026-11", Collections.singletonList(uuids.get(1)))));
+    }
+
     // ---- 14b: anulación cruzada con un reclamo → anulada en las dos ----
     @Test
     void anulacionCruzadaConReclamoQuedaAnulada() {

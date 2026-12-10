@@ -104,8 +104,8 @@ public class ConvenioVentaGraphQL implements GraphQLQueryResolver, GraphQLMutati
 
     public List<Map<String, Object>> convenioCierresPeriodo(Long empresaParId, String periodo) {
         exigirLectura();
-        List<Map<String, Object>> l = jdbc.queryForList("select * from convenio.cierre_periodo where (? is null or empresa_par_id = ?)"
-                + " and (? is null or periodo = ?) order by periodo desc, rol", empresaParId, empresaParId, periodo, periodo);
+        List<Map<String, Object>> l = jdbc.queryForList("select * from convenio.cierre_periodo where (cast(? as bigint) is null or empresa_par_id = cast(? as bigint))"
+                + " and (cast(? as varchar) is null or periodo = cast(? as varchar)) order by periodo desc, rol", empresaParId, empresaParId, periodo, periodo);
         l.replaceAll(ConvenioVentaGraphQL::salida);
         return l;
     }

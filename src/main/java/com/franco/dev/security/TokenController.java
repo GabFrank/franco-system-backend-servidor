@@ -48,7 +48,6 @@ public class TokenController {
                 if(Boolean.FALSE.equals(usuario.getActivo())){
                     throw new GraphQLException("Usuario inactivo, contacte al administrador");
                 }
-                jwtUser.setRoles(service.getRoles(usuario.getId()));
             } else {
                 throw new GraphQLException("Ups!! Contraseña inválida.");
             }
@@ -101,7 +100,6 @@ public class TokenController {
         jwtUser.setId(usuarioToken.getId());
         jwtUser.setNickname(usuarioToken.getNickname().toUpperCase());
         jwtUser.setPassword(usuarioToken.getPassword().toUpperCase());
-        jwtUser.setRoles(service.getRoles(usuarioToken.getId()));
 
         LoginResponse response = new LoginResponse(
                 usuarioToken.getId(),

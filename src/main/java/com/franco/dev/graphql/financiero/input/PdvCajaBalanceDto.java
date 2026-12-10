@@ -1,7 +1,6 @@
 package com.franco.dev.graphql.financiero.input;
 
 import com.franco.dev.domain.empresarial.Sucursal;
-import com.franco.dev.domain.operaciones.enums.TipoEntrada;
 import com.franco.dev.domain.personas.Usuario;
 import lombok.Data;
 

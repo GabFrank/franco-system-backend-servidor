@@ -56,6 +56,14 @@ class RolRrhhSucursalMatrizTest {
             "PagoRrhhTesoreriaGraphQL.finiquitosPendientesPago",
             "PagoRrhhTesoreriaGraphQL.pagarRrhhMixto"));
 
+    /**
+     * Campos (GraphQLResolver de un tipo) que miran el rol acotado: no rechazan, devuelven null fuera del alcance,
+     * asi que no entran en las pruebas de rechazo de abajo; su comportamiento lo prueba su propio test.
+     */
+    private static final Set<String> CAMPOS_HABILITADOS = new TreeSet<>(Arrays.asList(
+            // sueldo solo de los funcionarios de sus sucursales (RrhhAlcanceService.sucursales), #177
+            "FuncionarioResolver.sueldo"));
+
     private static final Pattern FIRMA = Pattern.compile("^    public [^=;]*?\\b(\\w+)\\(");
     private static final Pattern ACEPTA_ACOTADO = Pattern.compile("alcance\\.require|seg\\.SUCURSAL|RrhhSecurityService\\.SUCURSAL");
 
@@ -83,7 +91,9 @@ class RolRrhhSucursalMatrizTest {
                 if (metodo != null && ACEPTA_ACOTADO.matcher(linea).find()) encontrados.add(clase + "." + metodo);
             }
         }
-        assertEquals(HABILITADOS, encontrados,
+        Set<String> esperados = new TreeSet<>(HABILITADOS);
+        esperados.addAll(CAMPOS_HABILITADOS);
+        assertEquals(esperados, encontrados,
                 "Un resolver acepta RRHH SUCURSAL sin estar en la lista (o al revés). Si es a propósito,"
                         + " confirmá que está delimitado por sucursal y agregalo a HABILITADOS.");
     }

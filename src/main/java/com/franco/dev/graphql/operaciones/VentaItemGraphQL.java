@@ -200,6 +200,7 @@ public class VentaItemGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
 
     public EvolucionCostoResponse evolucionCostoProducto(String inicio, String fin, Long productoId,
             Long sucursalId, String agrupacion) {
+        seg.requireSuperusuario(); // costos: solo ADMIN, como el menú de Gráficos (#730)
         LocalDateTime fechaInicio = null;
         LocalDateTime fechaFin = null;
 
@@ -215,6 +216,7 @@ public class VentaItemGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
 
     public List<RankingInflacionItem> rankingInflacionCosto(String inicio, String fin, Long sucursalId,
             Long familiaId, Integer limit, String orden) {
+        seg.requireSuperusuario(); // costos: solo ADMIN, como el menú de Gráficos (#730)
         LocalDateTime fechaInicio = null;
         LocalDateTime fechaFin = null;
 

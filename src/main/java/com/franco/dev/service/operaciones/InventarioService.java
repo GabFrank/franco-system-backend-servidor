@@ -2,7 +2,6 @@ package com.franco.dev.service.operaciones;
 
 import com.franco.dev.domain.operaciones.Inventario;
 import com.franco.dev.domain.operaciones.enums.InventarioEstado;
-import com.franco.dev.print.operaciones.MovimientoPrintService;
 import com.franco.dev.repository.operaciones.InventarioRepository;
 import com.franco.dev.service.CrudService;
 import com.franco.dev.service.configuraciones.ModificacionService;
@@ -33,8 +32,6 @@ public class InventarioService extends CrudService<Inventario, InventarioReposit
 
     @Autowired
     private MovimientoStockService movimientoStockService;
-    @Autowired
-    private MovimientoPrintService movimientoPrintService;
     @Autowired
     private ModificacionService modificacionService;
     @Autowired

@@ -1,6 +1,5 @@
 package com.franco.dev.repository.productos;
 
-import com.franco.dev.domain.productos.Combo;
 import com.franco.dev.domain.productos.ProductoIngrediente;
 import com.franco.dev.repository.HelperRepository;
 import org.springframework.data.jpa.repository.Query;

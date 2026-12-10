@@ -3,6 +3,7 @@ package com.franco.dev.service.activos;
 import com.franco.dev.domain.activos.Vehiculo;
 import com.franco.dev.repository.activos.VehiculoRepository;
 import com.franco.dev.service.CrudService;
+import com.franco.dev.service.activos.util.ActivoPagoNormalizer;
 import lombok.AllArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -103,7 +104,7 @@ public class VehiculoService extends CrudService<Vehiculo, VehiculoRepository, L
             throw new RuntimeException("La capacidad de pasajeros debe ser mayor o igual a 0");
         }
 
-        normalizeFinancialData(entity);
+        ActivoPagoNormalizer.normalizarAlGuardar(entity);
         Vehiculo e = super.save(entity);
         if (e != null) {
             String descripcion = e.getChapa() != null ? "Chapa: " + e.getChapa()
@@ -119,32 +120,5 @@ public class VehiculoService extends CrudService<Vehiculo, VehiculoRepository, L
             enteService.deleteById(ente.getId());
         });
         return super.deleteById(id);
-    }
-
-    private void normalizeFinancialData(Vehiculo entity) {
-        if (entity.getSituacionPago() != null) {
-            String situacion = entity.getSituacionPago().toUpperCase();
-            if (situacion.equals("PAGADO") || situacion.equals("DADO") || 
-                situacion.equals("GANADO") || situacion.equals("COMODATO")) {
-                
-                if (entity.getMontoTotal() != null) {
-                    entity.setMontoYaPagado(entity.getMontoTotal());
-                }
-                if (entity.getCantidadCuotas() != null) {
-                    entity.setCantidadCuotasPagadas(entity.getCantidadCuotas());
-                } else {
-                    entity.setCantidadCuotas(0);
-                    entity.setCantidadCuotasPagadas(0);
-                }
-            } else if (situacion.equals("PAGANDO")
-                    && com.franco.dev.service.activos.util.ActivoPagoNormalizer.debeMarcarComoPagado(
-                            entity.getSituacionPago(), entity.getMontoTotal(), entity.getMontoYaPagado(),
-                            entity.getCantidadCuotas())) {
-                entity.setSituacionPago("PAGADO");
-                if (entity.getCantidadCuotas() != null && entity.getCantidadCuotas() > 0) {
-                    entity.setCantidadCuotasPagadas(entity.getCantidadCuotas());
-                }
-            }
-        }
     }
 }

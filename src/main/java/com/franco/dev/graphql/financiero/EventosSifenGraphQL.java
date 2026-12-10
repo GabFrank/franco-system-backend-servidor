@@ -61,44 +61,55 @@ public class EventosSifenGraphQL implements GraphQLQueryResolver, GraphQLMutatio
     private TimbradoService timbradoService;
 
     // ========== QUERIES ==========
+    // #716: toda lectura pide rol de facturación o ANALISIS DE CAJA (sucursalId es solo un filtro).
 
     public EventoCancelacionDE eventoCancelacion(Long id, Long sucursalId) {
+        facturacionSeg.requireVerSifen();
         return eventoCancelacionDEService.findByIdAndSucursalId(id, sucursalId).orElse(null);
     }
 
     public List<EventoCancelacionDE> eventosCancelacionPorDocumento(Long documentoId, Long sucursalId) {
+        facturacionSeg.requireVerSifen();
         return eventoCancelacionDEService.findByDocumentoElectronicoId(documentoId, sucursalId);
     }
 
     public List<EventoCancelacionDE> eventosCancelacionPorEstado(EstadoEvento estado, Long sucursalId) {
+        facturacionSeg.requireVerSifen();
         return eventoCancelacionDEService.findByEstado(estado, sucursalId);
     }
 
     public EventoNominacionDE eventoNominacion(Long id, Long sucursalId) {
+        facturacionSeg.requireVerSifen();
         return eventoNominacionDEService.findByIdAndSucursalId(id, sucursalId).orElse(null);
     }
 
     public List<EventoNominacionDE> eventosNominacionPorDocumento(Long documentoId, Long sucursalId) {
+        facturacionSeg.requireVerSifen();
         return eventoNominacionDEService.findByDocumentoElectronicoId(documentoId, sucursalId);
     }
 
     public List<EventoNominacionDE> eventosNominacionPorEstado(EstadoEvento estado) {
+        facturacionSeg.requireVerSifen();
         return eventoNominacionDEService.findByEstado(estado);
     }
 
     public EventoInutilizacionDE eventoInutilizacion(Long id, Long sucursalId) {
+        facturacionSeg.requireVerSifen();
         return eventoInutilizacionDEService.findByIdAndSucursalId(id, sucursalId).orElse(null);
     }
 
     public List<EventoInutilizacionDE> eventosInutilizacionPorTimbrado(Long timbradoId, Long sucursalId) {
+        facturacionSeg.requireVerSifen();
         return eventoInutilizacionDEService.findByTimbradoIdAndSucursalId(timbradoId, sucursalId);
     }
 
     public List<EventoInutilizacionDE> eventosInutilizacionPorEstado(EstadoEvento estado, Long sucursalId) {
+        facturacionSeg.requireVerSifen();
         return eventoInutilizacionDEService.findByEstadoAndSucursalId(estado, sucursalId);
     }
 
     public List<EventoInutilizacionDE> eventosInutilizacionPorSucursal(Long sucursalId) {
+        facturacionSeg.requireVerSifen();
         return eventoInutilizacionDEService.findBySucursalIdOrderByCreadoEnDesc(sucursalId);
     }
 
@@ -110,6 +121,7 @@ public class EventosSifenGraphQL implements GraphQLQueryResolver, GraphQLMutatio
             String fechaFin,
             Integer page,
             Integer size) {
+        facturacionSeg.requireVerSifen();
         LocalDateTime fechaInicioLocal = fechaInicio != null && !fechaInicio.isEmpty() ? stringToDate(fechaInicio) : null;
         LocalDateTime fechaFinLocal = fechaFin != null && !fechaFin.isEmpty() ? stringToDate(fechaFin) : null;
         

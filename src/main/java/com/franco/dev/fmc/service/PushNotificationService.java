@@ -17,10 +17,8 @@ import com.franco.dev.repository.configuracion.NotificacionRepository;
 import com.franco.dev.service.configuracion.InicioSesionService;
 import com.franco.dev.service.configuracion.NotificacionPreferenciaService;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -106,32 +104,73 @@ public class PushNotificationService {
         }
         Notificacion notificacion = buildNotification(request);
         List<Target> targets = resolveTargets(request);
+        Set<Long> usuariosBandeja = resolveUsuariosBandeja(request, tipoSolicitado, targets);
 
-        if (targets.isEmpty()) {
+        if (targets.isEmpty() && usuariosBandeja.isEmpty()) {
             notificacion.setEstado(EstadoNotificacion.CANCELADA);
             notificacion.setUltimoError("No existen tokens activos o destinatarios válidos para la solicitud");
             notificacionRepository.save(notificacion);
             return;
         }
+        if (targets.isEmpty()) {
+            // Llega igual a la bandeja: no hay push que esperar, ya termino.
+            notificacion.setEstado(EstadoNotificacion.FINALIZADA);
+            notificacion.setUltimoError(SIN_PUSH);
+        }
         notificacionRepository.save(notificacion);
 
-        Map<Long, Usuario> usuariosMap = new LinkedHashMap<>();
-        for (Target target : targets) {
-            if (target.getUsuarioId() != null && !usuariosMap.containsKey(target.getUsuarioId())) {
-                Usuario usuario = entityManager.getReference(Usuario.class, target.getUsuarioId());
-                usuariosMap.put(target.getUsuarioId(), usuario);
-            }
-        }
-        List<NotificacionDestinatario> destinatarios = usuariosMap.values().stream()
-                .map(usuario -> buildNotificacionDestinatario(notificacion, usuario))
+        List<NotificacionDestinatario> destinatarios = usuariosBandeja.stream()
+                .map(id -> buildNotificacionDestinatario(notificacion, entityManager.getReference(Usuario.class, id)))
                 .collect(Collectors.toList());
         notificacionDestinatarioRepository.saveAll(destinatarios);
+
+        if (targets.isEmpty()) {
+            return;
+        }
         List<NotificacionEnvioLog> logs = targets.stream()
                 .map(target -> buildNotificacionEnvioLog(notificacion, target))
                 .collect(Collectors.toList());
         notificacionEnvioLogRepository.saveAll(logs);
 
         dispatchService.dispatchAsync();
+    }
+
+    static final String SIN_PUSH = "Ningún destinatario tiene el push activo: quedó solo en la bandeja";
+
+    /**
+     * Quien ve la notificacion en la bandeja: cada usuario pedido, tenga o no
+     * el push activo, salvo los que deshabilitaron el tipo (#718).
+     *
+     * Antes salia de las sesiones con token FCM, asi que quien solo usa el
+     * escritorio o nunca activo el push no la veia en ningun lado. El token
+     * sirve para el envio push, no para decidir quien se entera.
+     *
+     * Se suman los usuarios de los tokens (un token directo puede ser de una
+     * sesion con usuario) y se descartan los ids que no existen: con
+     * getReference un id inexistente rompia el guardado de todos.
+     */
+    private Set<Long> resolveUsuariosBandeja(PushNotificationRequest request, String tipoNotificacion,
+            List<Target> targets) {
+        Set<Long> pedidos = new LinkedHashSet<>();
+        if (request.hasUsuarios()) {
+            request.getUsuarioIds().stream().filter(Objects::nonNull).forEach(pedidos::add);
+        }
+        targets.stream().map(Target::getUsuarioId).filter(Objects::nonNull).forEach(pedidos::add);
+        if (pedidos.isEmpty()) {
+            return pedidos;
+        }
+        Set<Long> bloqueados = preferenciaService.getUsuariosConNotificacionDeshabilitada(tipoNotificacion,
+                new ArrayList<>(pedidos));
+        pedidos.removeAll(bloqueados);
+        if (pedidos.isEmpty()) {
+            return pedidos;
+        }
+        Set<Long> existentes = new LinkedHashSet<>(entityManager
+                .createQuery("SELECT u.id FROM Usuario u WHERE u.id IN :ids", Long.class)
+                .setParameter("ids", pedidos)
+                .getResultList());
+        pedidos.retainAll(existentes);
+        return pedidos;
     }
 
     private Notificacion buildNotification(PushNotificationRequest request) {

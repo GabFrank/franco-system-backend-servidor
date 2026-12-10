@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
 /**
- * En este repo no hay @PreAuthorize y @AdminSecured está roto (issue #177): si el resolver no llama
+ * En este repo no hay @PreAuthorize ni anotación de rol (issue #177): si el resolver no llama
  * al servicio de roles, cualquier usuario logueado emite notas. Cada caso comprueba que rechaza
  * **antes** de tocar el servicio.
  */

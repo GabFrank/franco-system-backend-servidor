@@ -49,7 +49,8 @@ class OrdenTotalPersonasTest {
             "productos.ProductoProveedorRepository  | findByProveedorIdOrderByProductoDescripcionAsc | ORDER BY pp.producto.descripcion ASC, pp.id ASC",
             "productos.ProductoProveedorRepository  | findByProveedorIdAndProductoDescripcionLikeIgnoreCase | order by prod.descripcion asc, pp.id asc",
             "productos.ProductoProveedorRepository  | findByProductoIdAndActivoTrueOrderByProveedorPersonaNombre | ORDER BY per.nombre ASC, pp.id ASC",
-            "administrativo.JornadaRepository       | findHistorial                   | j.id DESC, j.sucursalId DESC"
+            "administrativo.JornadaRepository       | findHistorial                   | j.id DESC, j.sucursalId DESC",
+            "configuracion.InicioSesionRepository   | findAbiertasMasRecientePrimero  | s.id DESC, s.sucursalId DESC"
     })
     void elOrdenTerminaEnUnaClaveUnica(String repo, String metodo, String final_) throws Exception {
         List<String> consultas = Arrays.stream(Class.forName("com.franco.dev.repository." + repo).getMethods())

@@ -7,5 +7,7 @@ public enum TicketEscposTipo {
     /** El balance de cierre de una caja (id + sucursal). Igual que "Imprimir Cierre". */
     BALANCE,
     /** Una venta (id + sucursal): su factura si la tiene, si no su ticket. Igual que reimprimirVenta. */
-    VENTA
+    VENTA,
+    /** El ticket de un combo (id; la sucursal no se usa): para pegar en la canasta. */
+    COMBO
 }

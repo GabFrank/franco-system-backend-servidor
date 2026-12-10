@@ -47,6 +47,9 @@ public class MovimientoStockLoteGraphQL implements GraphQLQueryResolver, GraphQL
     private InventarioSecurityService seg;
 
     @Autowired
+    private com.franco.dev.service.productos.StockComprasVisibilidad stockCompras;
+
+    @Autowired
     private MovimientoStockLoteService service;
 
     @Autowired
@@ -71,7 +74,12 @@ public class MovimientoStockLoteGraphQL implements GraphQLQueryResolver, GraphQL
      * Saldo por lote de un producto en una sucursal, ordenado por FEFO.
      */
     public List<StockLoteDto> stockPorLote(Long productoId, Long sucursalId) {
-        return service.stockPorLote(productoId, sucursalId);
+        List<StockLoteDto> lotes = service.stockPorLote(productoId, sucursalId);
+        // COMPRAS sin VER STOCK COMPRAS (#729): los lotes salen, el saldo no.
+        if (lotes != null && stockCompras.ocultar(sucursalId)) {
+            lotes.forEach(l -> l.setCantidadDisponible(null));
+        }
+        return lotes;
     }
 
     /**
@@ -85,7 +93,17 @@ public class MovimientoStockLoteGraphQL implements GraphQLQueryResolver, GraphQL
                                                                      Long presentacionId, String numeroLote,
                                                                      int page, int size) {
         Pageable pageable = PageRequest.of(Math.max(page, 0), size > 0 ? size : 10);
-        return service.stockPorLoteEnPresentacion(productoId, sucursalId, presentacionId, numeroLote, pageable);
+        Page<StockLotePresentacionDto> lotes =
+                service.stockPorLoteEnPresentacion(productoId, sucursalId, presentacionId, numeroLote, pageable);
+        // COMPRAS sin VER STOCK COMPRAS (#729): el operador elige el lote, pero sin ver el saldo.
+        if (lotes != null && stockCompras.ocultar(sucursalId)) {
+            lotes.forEach(l -> {
+                l.setCantidadDisponible(null);
+                l.setCantidadDisponiblePresentacion(null);
+                l.setUnidadesSobrantes(null);
+            });
+        }
+        return lotes;
     }
 
     /**
@@ -97,8 +115,13 @@ public class MovimientoStockLoteGraphQL implements GraphQLQueryResolver, GraphQL
                                                   String vencimientoDesde, String vencimientoHasta,
                                                   int page, int size) {
         Pageable pageable = PageRequest.of(Math.max(page, 0), size > 0 ? size : 20);
+        // Sin VER STOCK COMPRAS (#729): con COMPRAS elegida no hay nada que mostrar, y sin sucursal
+        // el saldo del lote se suma sin COMPRAS (si no, se deduciria por diferencia).
+        if (stockCompras.ocultar(sucursalId)) {
+            return Page.empty(pageable);
+        }
         return service.buscarStockPorLote(productoId, sucursalId, proveedorId, estado, numeroLote,
-                texto, vencimientoDesde, vencimientoHasta, pageable);
+                texto, vencimientoDesde, vencimientoHasta, stockCompras.ocultaCompras(), pageable);
     }
 
     /**
@@ -106,7 +129,11 @@ public class MovimientoStockLoteGraphQL implements GraphQLQueryResolver, GraphQL
      * pantalla "Stock por lotes", donde la fila ya representa al lote completo.
      */
     public List<StockLoteSucursalDto> stockLotePorSucursal(Long loteId) {
-        return service.stockLotePorSucursal(loteId);
+        List<StockLoteSucursalDto> filas = service.stockLotePorSucursal(loteId);
+        // Sin VER STOCK COMPRAS la fila de COMPRAS no sale (#729).
+        if (filas == null || !stockCompras.ocultaCompras()) return filas;
+        return filas.stream().filter(f -> !stockCompras.ocultar(f.getSucursalId()))
+                .collect(java.util.stream.Collectors.toList());
     }
 
     /**
@@ -187,6 +214,7 @@ public class MovimientoStockLoteGraphQL implements GraphQLQueryResolver, GraphQL
      * existencia (lotes fase 3). Ver {@link com.franco.dev.service.operaciones.ReasignacionLoteService}.
      */
     public AjusteStockLoteResultadoDto reasignarLote(com.franco.dev.graphql.operaciones.input.ReasignarLoteInput input) {
+        seg.requireAnyRole(InventarioSecurityService.EDITAR_PRODUCTOS); // el rol del boton en el desktop (#177)
         try {
             return reasignacionLoteService.reasignar(input);
         } catch (IllegalArgumentException e) {
@@ -314,6 +342,7 @@ public class MovimientoStockLoteGraphQL implements GraphQLQueryResolver, GraphQL
      * Con saldo se rechaza; primero hay que liberarlo o corregirlo con ajustarStockLote.
      */
     public Boolean archivarLote(Long loteId, String motivo, Long usuarioId) {
+        seg.requireAnyRole(InventarioSecurityService.EDITAR_PRODUCTOS); // el rol del boton en el desktop (#177)
         if (loteId == null) {
             throw new GraphQLException("loteId es requerido");
         }
@@ -327,6 +356,7 @@ public class MovimientoStockLoteGraphQL implements GraphQLQueryResolver, GraphQL
 
     /** Vuelve a mostrar un lote archivado. */
     public Boolean desarchivarLote(Long loteId) {
+        seg.requireAnyRole(InventarioSecurityService.EDITAR_PRODUCTOS); // el rol del boton en el desktop (#177)
         if (loteId == null) {
             throw new GraphQLException("loteId es requerido");
         }
@@ -335,6 +365,7 @@ public class MovimientoStockLoteGraphQL implements GraphQLQueryResolver, GraphQL
 
     /** Elimina un lote creado por error (baja logica: queda BLOQUEADO y se puede restaurar). */
     public Boolean eliminarLote(Long loteId, String motivo, Long usuarioId) {
+        seg.requireAnyRole(InventarioSecurityService.EDITAR_PRODUCTOS); // el rol del boton en el desktop (#177)
         if (loteId == null) {
             throw new GraphQLException("loteId es requerido");
         }
@@ -348,6 +379,7 @@ public class MovimientoStockLoteGraphQL implements GraphQLQueryResolver, GraphQL
 
     /** Restaura un lote eliminado a su estado anterior. */
     public Boolean restaurarLote(Long loteId) {
+        seg.requireAnyRole(InventarioSecurityService.EDITAR_PRODUCTOS); // el rol del boton en el desktop (#177)
         if (loteId == null) {
             throw new GraphQLException("loteId es requerido");
         }
@@ -360,6 +392,7 @@ public class MovimientoStockLoteGraphQL implements GraphQLQueryResolver, GraphQL
 
     /** Conteo rapido: varios ajustes por lote en una sola transaccion (todo o nada). */
     public List<AjusteStockLoteResultadoDto> ajustarStockLoteLista(List<AjusteStockLoteInput> inputs) {
+        seg.requireAnyRole(InventarioSecurityService.EDITAR_PRODUCTOS); // el rol del boton en el desktop (#177)
         try {
             return ajusteStockLoteService.ajustarLista(inputs);
         } catch (IllegalArgumentException e) {

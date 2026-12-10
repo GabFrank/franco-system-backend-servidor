@@ -102,6 +102,8 @@ class ReceptorExtranjeroCentralTest {
     private ClienteGraphQL resolver(ClienteService clientes) {
         ClienteGraphQL r = new ObjenesisStd().newInstance(ClienteGraphQL.class);
         ReflectionTestUtils.setField(r, "service", clientes);
+        ReflectionTestUtils.setField(r, "reglasConvenio",
+                new com.franco.dev.service.personas.ReglasConvenioService(mock(com.franco.dev.service.personas.ClienteGrupoConvenioService.class)));
         return r;
     }
 

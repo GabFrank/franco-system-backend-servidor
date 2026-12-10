@@ -45,6 +45,9 @@ public class MovimientoGraphQL implements GraphQLQueryResolver, GraphQLMutationR
     private InventarioSecurityService seg;
 
     @Autowired
+    private com.franco.dev.service.productos.StockComprasVisibilidad stockCompras;
+
+    @Autowired
     private MovimientoStockService service;
 
     @Autowired
@@ -164,17 +167,29 @@ public class MovimientoGraphQL implements GraphQLQueryResolver, GraphQLMutationR
         return service.findByDate(inicio, fin);
     }
 
+    /**
+     * Sin VER STOCK COMPRAS (#729): COMPRAS devuelve null, y el total (sin sucursal) no la incluye.
+     */
     public Double stockPorProducto(Long id, Long sucId) {
-        if (sucId == null)
+        if (sucId == null) {
+            if (stockCompras.ocultaCompras()) {
+                return service.stockByProductoIdExcluyendoNombresSucursal(id,
+                        java.util.Collections.singletonList(
+                                com.franco.dev.service.productos.StockComprasVisibilidad.NOMBRE_COMPRAS));
+            }
             return service.stockByProductoId(id);
+        }
+        if (stockCompras.ocultar(sucId)) return null;
         return service.stockByProductoIdAndSucursalId(id, sucId);
     }
 
     public Double stockByProductoIdExeptMovimientoId(Long productoId, Long movimientoId, Long sucursalId) {
+        if (stockCompras.ocultar(sucursalId)) return null; // #729
         return service.stockByProductoIdExecptMovStockId(productoId, movimientoId, sucursalId);
     }
 
     public Double stockByProductoIdAntesDeFecha(Long productoId, Long sucursalId, String fecha) {
+        if (stockCompras.ocultar(sucursalId)) return null; // #729
         LocalDateTime fechaDate = stringToDate(fecha);
         return service.stockByProductoIdAndSucursalIdAntesDeFecha(productoId, sucursalId, fechaDate);
     }
@@ -187,6 +202,8 @@ public class MovimientoGraphQL implements GraphQLQueryResolver, GraphQLMutationR
             Long usuarioId) {
         if (productoId == null || inicio == null || fin == null)
             return null;
+        sucursalList = sucursalesVisibles(sucursalList);
+        if (sucursalList != null && sucursalList.isEmpty()) return null;
         return service.findStockWithFilters(stringToDate(inicio), stringToDate(fin), sucursalList, productoId,
                 tipoMovimientoList, usuarioId);
     }
@@ -199,8 +216,28 @@ public class MovimientoGraphQL implements GraphQLQueryResolver, GraphQLMutationR
             Long usuarioId) {
         if (productoId == null || inicio == null || fin == null)
             return null;
+        sucursalList = sucursalesVisibles(sucursalList);
+        if (sucursalList != null && sucursalList.isEmpty()) return java.util.Collections.emptyList();
         return service.findStockPorTipoMovimiento(stringToDate(inicio), stringToDate(fin), sucursalList, productoId,
                 tipoMovimientoList, usuarioId);
+    }
+
+    /**
+     * Sin VER STOCK COMPRAS se saca COMPRAS de la lista (#731). Una lista null significa "todas":
+     * se reemplaza por todas menos COMPRAS. Puede quedar vacía si solo se pidió COMPRAS.
+     */
+    private List<Long> sucursalesVisibles(List<Long> sucursalList) {
+        if (!stockCompras.ocultaCompras()) return sucursalList;
+        java.util.Set<Long> compras = stockCompras.idsCompras();
+        if (compras.isEmpty()) return sucursalList;
+        List<Long> base = sucursalList;
+        if (base == null) {
+            base = new java.util.ArrayList<>();
+            for (com.franco.dev.domain.empresarial.Sucursal suc : sucursalService.findAll2()) base.add(suc.getId());
+        }
+        List<Long> visibles = new java.util.ArrayList<>();
+        for (Long id : base) if (id != null && !compras.contains(id)) visibles.add(id);
+        return visibles;
     }
 
     private void enviarNotificacionAjusteStock(MovimientoStock saved) {

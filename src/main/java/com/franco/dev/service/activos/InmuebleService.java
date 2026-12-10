@@ -3,6 +3,7 @@ package com.franco.dev.service.activos;
 import com.franco.dev.domain.activos.Inmueble;
 import com.franco.dev.repository.activos.InmuebleRepository;
 import com.franco.dev.service.CrudService;
+import com.franco.dev.service.activos.util.ActivoPagoNormalizer;
 import lombok.AllArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -57,7 +58,7 @@ public class InmuebleService extends CrudService<Inmueble, InmuebleRepository, L
         if (entity.getId() == null) {
             entity.setCreadoEn(LocalDateTime.now());
         }
-        normalizeFinancialData(entity);
+        ActivoPagoNormalizer.normalizarAlGuardar(entity);
         Inmueble e = super.save(entity);
         if (e != null) {
             String descripcion = e.getNombreAsignado() != null ? e.getNombreAsignado() : (e.getDireccion() != null ? e.getDireccion() : "Inmueble #" + e.getId());
@@ -72,32 +73,5 @@ public class InmuebleService extends CrudService<Inmueble, InmuebleRepository, L
             enteService.deleteById(ente.getId());
         });
         return super.deleteById(id);
-    }
-
-    private void normalizeFinancialData(Inmueble entity) {
-        if (entity.getSituacionPago() != null) {
-            String situacion = entity.getSituacionPago().toUpperCase();
-            if (situacion.equals("PAGADO") || situacion.equals("DADO") || 
-                situacion.equals("GANADO") || situacion.equals("COMODATO")) {
-                
-                if (entity.getMontoTotal() != null) {
-                    entity.setMontoYaPagado(entity.getMontoTotal());
-                }
-                if (entity.getCantidadCuotas() != null) {
-                    entity.setCantidadCuotasPagadas(entity.getCantidadCuotas());
-                } else {
-                    entity.setCantidadCuotas(0);
-                    entity.setCantidadCuotasPagadas(0);
-                }
-            } else if (situacion.equals("PAGANDO")
-                    && com.franco.dev.service.activos.util.ActivoPagoNormalizer.debeMarcarComoPagado(
-                            entity.getSituacionPago(), entity.getMontoTotal(), entity.getMontoYaPagado(),
-                            entity.getCantidadCuotas())) {
-                entity.setSituacionPago("PAGADO");
-                if (entity.getCantidadCuotas() != null && entity.getCantidadCuotas() > 0) {
-                    entity.setCantidadCuotasPagadas(entity.getCantidadCuotas());
-                }
-            }
-        }
     }
 }

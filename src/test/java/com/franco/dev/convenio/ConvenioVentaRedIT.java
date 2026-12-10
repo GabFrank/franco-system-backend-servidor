@@ -298,9 +298,14 @@ class ConvenioVentaRedIT {
         farmaciaEnvia(); // DEUDA_PROPUESTA → Bodega la confirma sola
         Map<String, Object> db = bJdbc.queryForMap("select * from convenio.deuda_empresa where empresa_par_id = ? and tipo = 'CONVENIO'", PAR_EN_BODEGA);
         monto(150000, db.get("monto"));
+        bodegaEnvia(); // la confirmación de la deuda vuelve a Farmacia
+        assertEquals(0, bJdbc.queryForObject("select count(*) from convenio.bandeja_salida where empresa_par_id = ? and estado <> 'ENVIADO'",
+                Integer.class, PAR_EN_BODEGA));
         // Revertir (borrador rearmado): el crédito vuelve a ocuparse.
         enBodega(() -> bDescuentos.revertir("MENSUAL", -1L, "BORRADOR_REARMADO"));
-        assertEquals(2, bodegaEnvia());
+        assertEquals(java.util.Arrays.asList("DESCUENTO_REVERTIDO", "DESCUENTO_REVERTIDO"), bJdbc.queryForList(
+                "select tipo from convenio.bandeja_salida where empresa_par_id = ? and estado = 'PENDIENTE' order by id", String.class, PAR_EN_BODEGA));
+        bodegaEnvia();
         assertEquals(0, fJdbc.queryForObject("select count(*) from convenio.venta_red_descuento where rol = 'VENDEDORA' and vigente", Integer.class));
     }
 

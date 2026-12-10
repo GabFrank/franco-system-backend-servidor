@@ -477,29 +477,22 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
                 // Las cuotas de venta a credito son en guaranies.
                 itemRepository.save(en(m, monedaService.guarani(), it));
             }
-            // #746 F4: todo lo pendiente de lotes de la red (también el lote EGRESO), después de las cuotas propias.
-            com.franco.dev.convenio.ConvenioLoteDescuentos loteDescuentos = creditoConvenioService == null ? null : creditoConvenioService.lotesRed();
-            if (loteDescuentos != null) {
+            // #746 F4 v2: todo lo pendiente de la red (ventas VIGENTE de cualquier período), después de las cuotas propias.
+            com.franco.dev.convenio.VentaRedDescuentos red = creditoConvenioService == null ? null : creditoConvenioService.ventaRed();
+            if (red != null) {
                 BigDecimal disp = disponibleFiniquito(lf);
-                for (com.franco.dev.convenio.ConvenioLoteDescuentos.Linea l :
-                        loteDescuentos.planificar(f.getId(), null, disp, null, lf.getId())) {
-                    LiquidacionFinalItem it = descItem(lf, l.descripcion, l.monto, l.loteItemId,
-                            com.franco.dev.convenio.ConvenioLoteDescuentos.REF_TIPO);
-                    if (l.reintegro) it.setTipo(LiquidacionItemTipo.HABER);
-                    itemRepository.save(en(m, monedaService.guarani(), it));
+                List<java.util.Map<String, Object>> renglones = new java.util.ArrayList<>();
+                for (com.franco.dev.convenio.VentaRedDescuentos.Linea l : red.planificar(f.getId(), null, disp, "FINAL", lf.getId())) {
+                    LiquidacionFinalItem it = itemRepository.save(en(m, monedaService.guarani(),
+                            descItem(lf, l.descripcion, l.monto, l.parId, com.franco.dev.convenio.VentaRedDescuentos.REF_TIPO)));
+                    java.util.Map<String, Object> r = new java.util.HashMap<>();
+                    r.put("par_id", l.parId);
+                    r.put("monto", l.monto);
+                    r.put("item_id", it.getId());
+                    renglones.add(r);
                 }
+                red.sincronizar("FINAL", lf.getId(), f.getId(), null, renglones);
             }
-        }
-    }
-
-    /** #746 F4 (B1): no se aprueba ni paga descontando un lote de la red que está en anulación. */
-    private void exigirLotesConvenio(Long lfId) {
-        com.franco.dev.convenio.ConvenioLoteDescuentos loteDescuentos = creditoConvenioService == null ? null : creditoConvenioService.lotesRed();
-        if (loteDescuentos == null) return;
-        try {
-            loteDescuentos.exigirLotesAplicados("liquidacion_final_item", "liquidacion_final_id", lfId);
-        } catch (IllegalStateException e) {
-            throw new GraphQLException(e.getMessage());
         }
     }
 
@@ -704,7 +697,6 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
         // Con lock: no aprueba con el total de antes de que otro elimine un ítem en paralelo.
         LiquidacionFinal lf = repository.lockById(id).orElseThrow(() -> new GraphQLException("Liquidacion final no encontrada"));
         if (lf.getEstado() != LiquidacionFinalEstado.BORRADOR) throw new GraphQLException("Solo se aprueba un BORRADOR");
-        exigirLotesConvenio(lf.getId());
         // Aprobado con total negativo no se puede pagar y queda trabado en APROBADA (issue #515).
         exigirTotalNoNegativo(lf);
         lf.setEstado(LiquidacionFinalEstado.APROBADA);
@@ -744,7 +736,6 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
     public LiquidacionFinal pagar(Long id, Long cajaVirtualId) {
         LiquidacionFinal lf = repository.findById(id).orElseThrow(() -> new GraphQLException("Liquidacion final no encontrada"));
         if (lf.getEstado() != LiquidacionFinalEstado.APROBADA) throw new GraphQLException("Solo se paga una APROBADA");
-        exigirLotesConvenio(lf.getId());
         // Sin este corte el EGRESO se postea con la cantidad negada y saca de la caja
         // justamente lo que habria que cobrar.
         exigirTotalNoNegativo(lf);
@@ -913,6 +904,8 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
         lf.setCajaVirtualId(null);
         lf.setMovimientoCajaVirtualId(null);
         lf.setFechaPago(null);
+        if (creditoConvenioService != null && creditoConvenioService.ventaRed() != null)
+            creditoConvenioService.ventaRed().revertir("FINAL", lf.getId(), "LIQUIDACION_ANULADA");
         lf.setEstado(LiquidacionFinalEstado.ANULADA);
         return repository.save(lf);
     }
@@ -941,6 +934,8 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
             // Revertir el saldado de vales/cuotas.
             aplicarEfectosCruzados(lf, false);
         }
+        if (creditoConvenioService != null && creditoConvenioService.ventaRed() != null)
+            creditoConvenioService.ventaRed().revertir("FINAL", lf.getId(), "LIQUIDACION_ANULADA");
         lf.setEstado(LiquidacionFinalEstado.ANULADA);
         return repository.save(lf);
     }

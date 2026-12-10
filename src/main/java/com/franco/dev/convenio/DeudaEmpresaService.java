@@ -117,11 +117,11 @@ public class DeudaEmpresaService {
     }
 
     /**
-     * #746 F4: deuda CONVENIO de un lote de cierre APLICADO (la acreedora la propone con uuid derivado del lote). Sin
-     * control de duplicado por monto: el uuid es único por lote y versión. La empleadora la confirma sola.
+     * #746 F4 v2: deuda CONVENIO única de un cierre de período confirmado (la vendedora la propone con uuid derivado del
+     * cierre). Sin control de duplicado por monto: el uuid es único por cierre y versión. La empleadora la confirma sola.
      */
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
-    public String proponerDeLote(Long empresaParId, String deudaUuid, BigDecimal total, LocalDate fecha, String concepto) {
+    public String proponerDeCierre(Long empresaParId, String deudaUuid, BigDecimal total, LocalDate fecha, String concepto) {
         Map<String, Object> par = parActiva(empresaParId);
         if (rucPropio == null || rucPropio.trim().isEmpty())
             throw new IllegalStateException("Falta convenio.propio.ruc en este servidor");
@@ -133,34 +133,34 @@ public class DeudaEmpresaService {
         String hash = DeudaHash.calcular(deudaUuid, "CONVENIO", rucPropio, rucPar, "PYG", m, fecha, null, null, null, conc);
         Long id = insertar(deudaUuid, empresaParId, "ACREEDORA", rucPropio, rucPar, "CONVENIO", "PYG", m, fecha, null, null,
                 null, conc, "PROPUESTO", "PROPIO", hash, null);
-        evento(id, null, "PROPUESTO", "LOCAL", "lote de cierre", null, null);
+        evento(id, null, "PROPUESTO", "LOCAL", "cierre de período", null, null);
         bandeja.encolar(empresaParId, DEUDA_PROPUESTA, payload(buscarPorId(id)));
         return deudaUuid;
     }
 
     /**
-     * #746 F4: por qué no se puede anular la deuda CONVENIO de un lote (pagos, movimientos o compensaciones vivos), o
+     * #746 F4: por qué no se puede anular la deuda CONVENIO de un cierre (pagos, movimientos o compensaciones vivos), o
      * null si se puede. Toma la deuda con FOR UPDATE.
      */
-    public String problemaParaAnularDeLote(String deudaUuid) {
+    public String problemaParaAnularDeCierre(String deudaUuid) {
         if (deudaUuid == null) return null;
         List<Map<String, Object>> l = jdbc.queryForList("select * from convenio.deuda_empresa where uuid = cast(? as uuid) for update", deudaUuid);
         if (l.isEmpty()) return null;
         Long id = largo(l.get(0).get("id"));
         Integer movs = jdbc.queryForObject("select count(*) from convenio.deuda_movimiento where deuda_id = ? and estado <> 'ANULADO'", Integer.class, id);
-        if (movs != null && movs > 0) return "la deuda del lote tiene pagos o movimientos: primero hay que anularlos";
-        if (reservas.reservada(id) || reservas.conCompensacionAplicada(id)) return "la deuda del lote está en una compensación: primero hay que anularla";
+        if (movs != null && movs > 0) return "la deuda del cierre tiene pagos o movimientos: primero hay que anularlos";
+        if (reservas.reservada(id) || reservas.conCompensacionAplicada(id)) return "la deuda del cierre está en una compensación: primero hay que anularla";
         Long spId = largo(l.get(0).get("solicitud_pago_id"));
         if (spId != null) {
             BigDecimal pagado = jdbc.queryForObject("select coalesce(monto_pagado, 0) from operaciones.solicitud_pago where id = ?", BigDecimal.class, spId);
-            if (pagado != null && pagado.signum() > 0) return "la deuda del lote ya tiene pagos en esta empresa";
+            if (pagado != null && pagado.signum() > 0) return "la deuda del cierre ya tiene pagos en esta empresa";
         }
         return null;
     }
 
-    /** #746 F4: anula de este lado la deuda CONVENIO de un lote anulado de común acuerdo (revierte lo aplicado). */
+    /** #746 F4: anula de este lado la deuda CONVENIO de un cierre anulado de común acuerdo (revierte lo aplicado). */
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
-    public void anularDeLote(String deudaUuid, String motivo) {
+    public void anularDeCierre(String deudaUuid, String motivo) {
         if (deudaUuid == null) return;
         List<Map<String, Object>> l = jdbc.queryForList("select * from convenio.deuda_empresa where uuid = cast(? as uuid) for update", deudaUuid);
         if (l.isEmpty()) return;
@@ -171,13 +171,16 @@ public class DeudaEmpresaService {
             cambiarEstado(d, "ANULADO", "LOCAL", motivo, null, null);
     }
 
-    /** Id del lote EMPLEADORA confirmado/aplicado cuya deuda derivada es {@code deudaUuid} con ese total, o null. */
-    private Long loteConfirmadoDeDeuda(Long empresaParId, String deudaUuid, BigDecimal monto) {
-        List<Map<String, Object>> l = jdbc.queryForList("select id, uuid::text as uuid, version, total from convenio.lote"
-                + " where empresa_par_id = ? and rol_propio = 'EMPLEADORA' and estado in ('CONFIRMADO','APLICADO')", empresaParId);
+    /** Id del cierre EMPLEADORA confirmado cuya deuda derivada es {@code deudaUuid} con ese total, o null (#746 F4 v2). */
+    private Long cierreConfirmadoDeDeuda(Long empresaParId, String deudaUuid, BigDecimal monto) {
+        List<Map<String, Object>> l = jdbc.queryForList("select id, uuid::text as uuid, version, total from convenio.cierre_periodo"
+                + " where empresa_par_id = ? and rol = 'EMPLEADORA' and estado = 'CONFIRMADO'", empresaParId);
         for (Map<String, Object> r : l) {
-            String esperado = CierreConvenioService.deudaUuid(String.valueOf(r.get("uuid")), ((Number) r.get("version")).intValue());
-            if (esperado.equals(deudaUuid) && ((BigDecimal) r.get("total")).compareTo(monto) == 0) return largo(r.get("id"));
+            String esperado = CierrePeriodoService.deudaUuid(String.valueOf(r.get("uuid")), ((Number) r.get("version")).intValue());
+            if (esperado.equals(deudaUuid) && ((BigDecimal) r.get("total")).compareTo(monto) == 0) {
+                jdbc.update("update convenio.cierre_periodo set deuda_uuid = cast(? as uuid) where id = ?", deudaUuid, r.get("id"));
+                return largo(r.get("id"));
+            }
         }
         return null;
     }
@@ -448,13 +451,13 @@ public class DeudaEmpresaService {
         }
         Long empresaParId = largo(par.get("id"));
         boolean monedaOk = resolverMoneda(iso) != null;
-        if (deLote && loteConfirmadoDeDeuda(empresaParId, uuid, monto) == null)
-            throw new ConvenioErrorPermanente("La deuda de convenio " + uuid + " no corresponde a un lote confirmado acá por ese total");
+        if (deLote && cierreConfirmadoDeDeuda(empresaParId, uuid, monto) == null)
+            throw new ConvenioErrorPermanente("La deuda de convenio " + uuid + " no corresponde a un cierre confirmado acá por ese total");
         Long id = insertar(uuid, empresaParId, somosAcreedora ? "ACREEDORA" : "DEUDORA", rucAcr, rucDeu, tipo, iso, monto,
                 fDoc, fVen, cuotas, interes, conc, "PROPUESTO", "PAR", hash, null);
         evento(id, null, "PROPUESTO", "PAR", null, mensajeUuid, null);
         if (deLote && monedaOk) {
-            // #746 F4: la deuda sale de un lote que esta empresa ya revisó y confirmó con ese total: se confirma sola.
+            // #746 F4 v2: la deuda sale de un cierre que esta empresa ya comparó y confirmó con ese total: se confirma sola.
             confirmar(uuid, null);
             return;
         }

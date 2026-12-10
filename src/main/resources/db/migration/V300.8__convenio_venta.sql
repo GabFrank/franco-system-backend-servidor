@@ -46,6 +46,9 @@ CREATE TABLE IF NOT EXISTS convenio.venta_red (
     evidencia              varchar(500) NULL,
     detalle                jsonb NULL,
     hash_sha256            char(64) NOT NULL,
+    -- Cierre en que entró (período) y con qué monto: un cambio posterior va como ajuste al cierre siguiente.
+    cierre_periodo         varchar(7) NULL,
+    monto_cerrado          numeric(18,0) NULL,
     usuario_id             bigint NULL,
     creado_en              timestamp NOT NULL DEFAULT now(),
     actualizado_en         timestamp NOT NULL DEFAULT now(),
@@ -104,6 +107,9 @@ CREATE TABLE IF NOT EXISTS convenio.venta_red_ajuste (
     periodo        varchar(7) NULL,
     monto          numeric(18,0) NOT NULL,
     motivo         varchar(300) NULL,
+    -- Cierre (vendedora) o liquidación (empleadora, reintegro HABER) que ya lo tomó.
+    cierre_periodo varchar(7) NULL,
+    liquidacion_id bigint NULL,
     creado_en      timestamp NOT NULL DEFAULT now(),
     CONSTRAINT uq_venta_red_ajuste UNIQUE (uuid, rol)
 );
@@ -120,6 +126,8 @@ CREATE TABLE IF NOT EXISTS convenio.cierre_periodo (
     hash_sha256     char(64) NOT NULL,
     estado          varchar(10) NOT NULL CHECK (estado IN ('PROPUESTO', 'CONFIRMADO', 'DESCUADRE')),
     detalle_descuadre text NULL,
+    -- Vendedora: cambió una venta del cierre antes de confirmarse; el scheduler lo reemite con version+1.
+    reemitir        boolean NOT NULL DEFAULT false,
     deuda_uuid      uuid NULL,
     creado_en       timestamp NOT NULL DEFAULT now(),
     actualizado_en  timestamp NOT NULL DEFAULT now(),

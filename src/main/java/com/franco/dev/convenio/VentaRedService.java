@@ -212,6 +212,7 @@ public class VentaRedService {
         String e = estado(v);
         if ("ANULADA".equals(e)) throw new IllegalArgumentException("La venta está anulada");
         BigDecimal m = montoNuevo.setScale(0, java.math.RoundingMode.UNNECESSARY);
+        ajusteVendedora(v, m, motivo);
         jdbc.update("update convenio.venta_red set monto = ? where id = ?", m, v.get("id"));
         v.put("monto", m);
         String destino = "EN_RECLAMO".equals(e) ? previo(v) : e;
@@ -238,6 +239,7 @@ public class VentaRedService {
     void anularVendedora(Long id, String motivo, Long usuarioId) {
         Map<String, Object> v = jdbc.queryForMap("select * from convenio.venta_red where id = ? for update", id);
         if ("ANULADA".equals(estado(v))) return;
+        ajusteVendedora(v, BigDecimal.ZERO, motivo);
         int ver = cambiar(v, "ANULADA", null, null, motivo, null, "LOCAL", usuarioId);
         enviar(v, VENTA_ANULADA, ver, "motivo", motivo);
     }
@@ -323,6 +325,9 @@ public class VentaRedService {
         Map<String, Object> v = new LinkedHashMap<>(l.get(0));
         if (ver <= ((Number) v.get("version")).intValue()) return; // versión vieja o repetida
         String e = estado(v);
+        if (!somosEmpleadora && v.get("cierre_periodo") != null)
+            jdbc.update("update convenio.cierre_periodo set reemitir = true where empresa_par_id = ? and rol = 'VENDEDORA' and periodo = ?"
+                    + " and estado <> 'CONFIRMADO'", par, v.get("cierre_periodo"));
         switch (tipo) {
             case VENTA_ANULADA:
                 ajusteSiDescontada(v, BigDecimal.ZERO, texto(p, "motivo"));
@@ -350,6 +355,23 @@ public class VentaRedService {
             default:
                 throw new ConvenioErrorPermanente("Tipo de envío no soportado: " + tipo);
         }
+    }
+
+    /** Vendedora: cambio de una venta que ya entró en un cierre confirmado → ajuste al cierre siguiente; si el cierre no se confirmó, se reemite. */
+    private void ajusteVendedora(Map<String, Object> v, BigDecimal montoNuevo, String motivo) {
+        if (v.get("cierre_periodo") == null) return;
+        String estadoCierre = jdbc.queryForList("select estado from convenio.cierre_periodo where empresa_par_id = ? and rol = 'VENDEDORA'"
+                + " and periodo = ?", String.class, v.get("empresa_par_id"), v.get("cierre_periodo")).stream().findFirst().orElse(null);
+        if (!"CONFIRMADO".equals(estadoCierre)) {
+            jdbc.update("update convenio.cierre_periodo set reemitir = true where empresa_par_id = ? and rol = 'VENDEDORA' and periodo = ?",
+                    v.get("empresa_par_id"), v.get("cierre_periodo"));
+            return;
+        }
+        BigDecimal dif = montoNuevo.subtract((BigDecimal) v.get("monto_cerrado"));
+        if (dif.signum() == 0) return;
+        jdbc.update("insert into convenio.venta_red_ajuste (uuid, rol, venta_red_id, monto, motivo) values (cast(? as uuid), 'VENDEDORA', ?, ?, ?)",
+                UUID.randomUUID().toString(), v.get("id"), dif, motivo);
+        jdbc.update("update convenio.venta_red set monto_cerrado = ? where id = ?", montoNuevo, v.get("id"));
     }
 
     /** Venta ya descontada al funcionario que se anula o baja de monto: el exceso vuelve como reintegro y ajuste del cierre. */

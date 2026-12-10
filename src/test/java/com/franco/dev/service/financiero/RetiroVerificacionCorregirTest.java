@@ -31,6 +31,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -51,6 +52,7 @@ class RetiroVerificacionCorregirTest {
     private RetiroVerificacionService service;
 
     private RetiroVerificacion previa;
+    private Retiro retiro;
     private MovimientoCajaVirtual viejo;
 
     @BeforeEach
@@ -81,7 +83,7 @@ class RetiroVerificacionCorregirTest {
 
         when(retiroRepository.findSituacion(700L, 5L)).thenReturn(Optional.of(
                 new RetiroSituacion(EstadoRetiro.VERIFICADO_CONCLUIDO_SIN_PROBLEMA, 90L, 1L)));
-        Retiro retiro = new Retiro();
+        retiro = new Retiro();
         retiro.setId(700L);
         retiro.setSucursalId(5L);
         retiro.setCajaSalidaId(44L);
@@ -125,6 +127,12 @@ class RetiroVerificacionCorregirTest {
     void acredita_lo_nuevo_en_la_caja_del_retiro_antes_de_revertir_lo_viejo() {
         RetiroVerificacion nueva = service.corregir(30L, contado("90000"), true, "recontado", null);
 
+        // El índice único de la vigente exige que la anulación de la previa llegue a la base antes del INSERT de la nueva.
+        InOrder indice = inOrder(verificacionRepository);
+        indice.verify(verificacionRepository).save(argThat(v -> v == previa));
+        indice.verify(verificacionRepository).flush();
+        indice.verify(verificacionRepository).save(argThat(v -> v != previa));
+
         InOrder orden = inOrder(seguridad, retiroRepository, cajaSinRetiro, verificacionRepository, tesoreriaService);
         orden.verify(seguridad).requireEscrituraCaja(1L);
         orden.verify(retiroRepository).lockByIdAndSucursalId(700L, 5L);
@@ -144,6 +152,9 @@ class RetiroVerificacionCorregirTest {
         assertFalse(nueva.getAnulada());
         assertEquals(ResultadoVerificacionRetiro.CON_DIFERENCIA, nueva.getResultado());
         assertEquals("RECONTADO", nueva.getObservacion());
+        assertEquals(91L, retiro.getMovimientoCajaVirtualId());
+        assertEquals(EstadoRetiro.VERIFICADO_CONCLUIDO_CON_PROBLEMA, retiro.getEstado());
+        assertEquals(1L, retiro.getCajaVirtualId());
         verify(casoRepository).cerrarPorAnulacion(eq(30L), eq(EstadoCasoRetiro.RESUELTO),
                 eq("CERRADO POR ANULACION DE LA VERIFICACION: CORRECCION DE CONTEO"), any(), any());
         // Con diferencia abre un caso nuevo, sobre la verificación nueva.

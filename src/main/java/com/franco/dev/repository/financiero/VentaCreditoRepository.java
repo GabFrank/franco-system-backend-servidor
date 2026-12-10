@@ -67,6 +67,25 @@ public interface VentaCreditoRepository extends HelperRepository<VentaCredito, E
 
     public long countByClienteIdAndEstado(Long id, EstadoVentaCredito estado);
 
+    /**
+     * Cobro por grupo de convenio (#735): por cliente del grupo con ventas abiertas, [clienteId, nombre, documento,
+     * principal, cantidad, deuda]. Una sola consulta para todo el grupo.
+     */
+    @Query(value = "select c.id, per.nombre, per.documento, m.principal, count(vc), sum(vc.valorTotal) " +
+            "from VentaCredito vc join vc.cliente c join c.persona per, ClienteGrupoConvenio m " +
+            "where m.clienteId = c.id and m.grupoConvenio.id = :grupoId " +
+            "and (:soloPrincipal = false or m.principal = true) " +
+            "and vc.estado = com.franco.dev.domain.financiero.enums.EstadoVentaCredito.ABIERTO " +
+            "group by c.id, per.nombre, per.documento, m.principal " +
+            "order by per.nombre asc, c.id asc")
+    List<Object[]> resumenAbiertasDeGrupo(@Param("grupoId") Long grupoId, @Param("soloPrincipal") boolean soloPrincipal);
+
+    @Query(value = "select vc from VentaCredito vc " +
+            "where vc.cliente.id in (:clienteIds) " +
+            "and vc.estado = com.franco.dev.domain.financiero.enums.EstadoVentaCredito.ABIERTO " +
+            "order by vc.creadoEn asc, vc.id asc, vc.sucursalId asc")
+    List<VentaCredito> findAbiertasDeClientes(@Param("clienteIds") java.util.Collection<Long> clienteIds);
+
     public VentaCredito findByVentaIdAndSucursalId(Long id, Long sucId);
 
     public VentaCredito findByIdAndSucursalId(Long id, Long sucId);

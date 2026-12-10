@@ -1,6 +1,7 @@
 package com.franco.dev.graphql.operaciones;
 
 import com.franco.dev.service.operaciones.InventarioSecurityService;
+import com.franco.dev.service.operaciones.InventarioConteoMarcas;
 import com.franco.dev.config.multitenant.MultiTenantService;
 import com.franco.dev.domain.empresarial.Sucursal;
 import com.franco.dev.domain.productos.Producto;
@@ -179,6 +180,9 @@ public class InventarioProductoItemGraphQL implements GraphQLQueryResolver, Grap
             }
             entity.setLote(lote);
         }
+
+        // Despues de resolver la presentacion: lo contado se compara en unidades.
+        InventarioConteoMarcas.aplicar(entity);
 
         try {
             return service.save(entity);

@@ -1,6 +1,7 @@
 package com.franco.dev.graphql.operaciones;
 
 import com.franco.dev.service.financiero.TesoreriaSecurityService;
+import com.franco.dev.service.productos.PrecioSecurityService;
 import com.franco.dev.domain.operaciones.NotaCreditoDevolucion;
 import com.franco.dev.domain.operaciones.dto.AcreditacionPreviewDto;
 import com.franco.dev.domain.personas.Usuario;
@@ -26,6 +27,9 @@ public class NotaCreditoDevolucionGraphQL implements GraphQLQueryResolver, Graph
     private TesoreriaSecurityService seg;
 
     @Autowired
+    private PrecioSecurityService precioSeg;
+
+    @Autowired
     private NotaCreditoDevolucionService service;
     @Autowired
     private UsuarioService usuarioService;
@@ -34,6 +38,7 @@ public class NotaCreditoDevolucionGraphQL implements GraphQLQueryResolver, Graph
 
     /** Preview consolidado para acreditar un retiro (por producto, a costo medio). */
     public AcreditacionPreviewDto acreditacionPreview(Long retiroId) {
+        precioSeg.requireAnyRole(PrecioSecurityService.ROLES_COSTO); // todo el preview es a costo medio (#731)
         if (retiroId == null) throw new GraphQLException("retiroId es requerido");
         return service.previewAcreditacion(retiroId);
     }
@@ -54,7 +59,7 @@ public class NotaCreditoDevolucionGraphQL implements GraphQLQueryResolver, Graph
     @Transactional
     public NotaCreditoDevolucion acreditarRetiro(Long retiroId, String nroNotaCredito, String fecha,
                                                  List<NotaCreditoDevolucionItemInput> items, Long usuarioId) {
-        seg.requireAnyRole(DevolucionGraphQL.ROLES_NOTA_CREDITO);
+        DevolucionGraphQL.exigirAcreditar(seg, precioSeg);
         if (retiroId == null) throw new GraphQLException("retiroId es requerido");
         // nroNotaCredito es OPCIONAL: muchas veces la nota se solicita con este
         // documento y el numero llega despues.

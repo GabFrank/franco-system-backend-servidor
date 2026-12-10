@@ -1,0 +1,54 @@
+"Grupo de convenio de clientes (#735). Tope y limite vacios = el grupo no tiene esa regla."
+type GrupoConvenio {
+    id: ID
+    nombre: String
+    descripcion: String
+    descuentoTopePorcentaje: Float
+    limiteCredito: Float
+    activo: Boolean
+    creadoEn: Date
+    cantidadClientes: Int
+}
+
+type GrupoConvenioPage {
+    getTotalPages: Int
+    getTotalElements: Int
+    getNumberOfElements: Int
+    isFirst: Boolean
+    isLast: Boolean
+    hasNext: Boolean
+    hasPrevious: Boolean
+    getContent: [GrupoConvenio]
+    getPageable: Pageable
+}
+
+type ClienteGrupoConvenio {
+    id: ID
+    grupoConvenio: GrupoConvenio
+    principal: Boolean
+}
+
+input GrupoConvenioInput {
+    id: ID
+    nombre: String!
+    descripcion: String
+    descuentoTopePorcentaje: Float
+    limiteCredito: Float
+    activo: Boolean
+}
+
+extend type Query {
+    grupoConvenio(id: ID!): GrupoConvenio
+    "activo null = todos."
+    gruposConvenio(texto: String, activo: Boolean, page: Int, size: Int): GrupoConvenioPage
+    "Para los selectores: solo los activos, por nombre."
+    gruposConvenioActivos: [GrupoConvenio]
+}
+
+extend type Mutation {
+    saveGrupoConvenio(input: GrupoConvenioInput!): GrupoConvenio
+    "true = borrado; false = tenia clientes y quedo inactivo."
+    deleteGrupoConvenio(id: ID!): Boolean
+    "Deja al cliente exactamente en esos grupos. Con uno solo, es el principal. Lista vacia = sin grupos."
+    saveClienteGruposConvenio(clienteId: ID!, grupoIds: [ID]!, principalId: ID): [ClienteGrupoConvenio]
+}

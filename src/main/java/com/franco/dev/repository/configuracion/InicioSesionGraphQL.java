@@ -8,6 +8,9 @@ import com.franco.dev.graphql.configuracion.input.InicioSesionInput;
 import com.franco.dev.service.configuracion.InicioSesionService;
 import com.franco.dev.service.empresarial.SucursalService;
 import com.franco.dev.service.personas.UsuarioService;
+import com.franco.dev.domain.personas.Usuario;
+import com.franco.dev.service.financiero.TesoreriaSecurityService;
+import graphql.GraphQLException;
 import graphql.kickstart.tools.GraphQLMutationResolver;
 import graphql.kickstart.tools.GraphQLQueryResolver;
 import org.modelmapper.ModelMapper;
@@ -25,6 +28,9 @@ import static com.franco.dev.utilitarios.DateUtils.stringToDate;
 
 @Component
 public class InicioSesionGraphQL implements GraphQLQueryResolver, GraphQLMutationResolver {
+
+    @Autowired
+    private TesoreriaSecurityService seg;
 
     @Autowired
     private InicioSesionService service;
@@ -55,6 +61,7 @@ public class InicioSesionGraphQL implements GraphQLQueryResolver, GraphQLMutatio
     }
 
     public InicioSesion saveInicioSesion(InicioSesionInput input) {
+        exigirPropio(input != null ? input.getUsuarioId() : null);
         ModelMapper m = new ModelMapper();
         InicioSesion e = m.map(input, InicioSesion.class);
         if (input.getUsuarioId() != null)
@@ -97,9 +104,28 @@ public class InicioSesionGraphQL implements GraphQLQueryResolver, GraphQLMutatio
             }
         }
 
+        if (e.getId() != null && e.getSucursalId() != null && !seg.esSuperusuario()) {
+            // Cerrar o actualizar una fila que ya existe: tiene que ser del que la toca, diga lo que diga el input.
+            service.findById(new EmbebedPrimaryKey(e.getId(), e.getSucursalId()))
+                    .map(InicioSesion::getUsuario)
+                    .ifPresent(duenio -> exigirPropio(duenio.getId()));
+        }
+
         InicioSesion saved = service.save(e);
 
         return saved;
+    }
+
+    /**
+     * Issue #177. Desktop, PWA y frc-mobile solo abren, cierran y avisan la sesion del usuario logueado; antes
+     * cualquiera podia hacerlo a nombre de otro (y reescribirle el token de push). ADMIN puede todo.
+     */
+    private void exigirPropio(Long usuarioId) {
+        if (usuarioId == null || seg.esSuperusuario()) return;
+        Usuario yo = seg.currentUsuario();
+        if (yo == null || !usuarioId.equals(yo.getId())) {
+            throw new GraphQLException("No autorizado: solo se puede registrar la sesión propia.");
+        }
     }
 
     public Boolean deleteInicioSesion(Long id, Long sucursalId) {
@@ -159,6 +185,7 @@ public class InicioSesionGraphQL implements GraphQLQueryResolver, GraphQLMutatio
     }
 
     public Boolean notificarInicioSesion(Long usuarioId) {
+        exigirPropio(usuarioId);
         try {
             if (usuarioId == null) {
                 return false;

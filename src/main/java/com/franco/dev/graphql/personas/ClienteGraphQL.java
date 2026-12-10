@@ -60,6 +60,9 @@ public class ClienteGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     private FuncionarioService funcionarioService;
 
     @Autowired
+    private com.franco.dev.service.personas.ReglasConvenioService reglasConvenio;
+
+    @Autowired
     private MultiTenantService multiTenantService;
 
     @Autowired
@@ -93,11 +96,12 @@ public class ClienteGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
         return service.findByAll(texto);
     }
 
-    public Page<Cliente> onSearchWithFilters(String texto, TipoCliente tipoCliente, Integer page, Integer size) {
-        if (texto == null && tipoCliente == null) {
+    public Page<Cliente> onSearchWithFilters(String texto, TipoCliente tipoCliente, Integer page, Integer size,
+                                             Long grupoConvenioId, Boolean soloPrincipal) {
+        if (texto == null && tipoCliente == null && grupoConvenioId == null) {
             return null;
         } else {
-            return service.findByAll2(texto, tipoCliente, page, size);
+            return service.findByAll2(texto, tipoCliente, page, size, grupoConvenioId, Boolean.TRUE.equals(soloPrincipal));
         }
     }
 
@@ -117,6 +121,14 @@ public class ClienteGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
         }
         Cliente cliente = service.findById(clienteId)
                 .orElseThrow(() -> new GraphQLException("No existe el cliente " + clienteId));
+        // #735: con un grupo principal con tope, rige el del grupo; quitar el propio (null) se permite.
+        if (pct != null) {
+            reglasConvenio.grupoConTope(cliente).ifPresent(g -> {
+                throw new GraphQLException("El cliente usa el tope del grupo " + g.getNombre() + " ("
+                        + g.getDescuentoTopePorcentaje().stripTrailingZeros().toPlainString()
+                        + "%): no puede tener uno propio.");
+            });
+        }
         cliente.setDescuentoTopePorcentaje(pct);
         return service.save(cliente);
     }
@@ -180,7 +192,8 @@ public class ClienteGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
         }
         e = service.save(e);
         Funcionario funcionario = funcionarioService.findByPersonaId(e.getPersona().getId());
-        if (funcionario != null && credito(e.getCredito()) != credito(funcionario.getCredito())) {
+        // NULL y 0 no son lo mismo (#735): NULL hereda el limite del grupo de convenio y 0 lo bloquea.
+        if (funcionario != null && !java.util.Objects.equals(e.getCredito(), funcionario.getCredito())) {
             funcionario.setCredito(e.getCredito());
             funcionario = funcionarioService.save(funcionario);
         }
@@ -205,7 +218,9 @@ public class ClienteGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
                 : previo != null && previo.getPersona() != null ? previo.getPersona().getId() : null;
         Funcionario funcionario = personaId != null ? funcionarioService.findByPersonaId(personaId) : null;
         float pedido = credito(in.getCredito());
-        boolean cambia = previo != null && pedido != credito(previo.getCredito())
+        // En una edicion cuenta el limite efectivo (#735): con grupo de convenio, vacio hereda y 0 bloquea; sin
+        // grupo, vacio y 0 dan lo mismo (un desktop viejo manda 0 por vacio).
+        boolean cambia = previo != null && reglasConvenio.limiteEfectivo(previo) != reglasConvenio.limiteEfectivo(previo, in.getCredito())
                 || funcionario != null && pedido != credito(funcionario.getCredito())
                 || previo == null && funcionario == null && pedido != 0f;
         if (cambia) {

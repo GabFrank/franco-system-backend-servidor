@@ -65,6 +65,9 @@ public class TransferenciaItemGraphQL implements GraphQLQueryResolver, GraphQLMu
     @Autowired
     private TesoreriaSecurityService seg;
 
+    @Autowired
+    private com.franco.dev.service.productos.PrecioSecurityService precioSeg;
+
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(TransferenciaItemGraphQL.class);
 
     @Autowired
@@ -91,6 +94,9 @@ public class TransferenciaItemGraphQL implements GraphQLQueryResolver, GraphQLMu
 
     @Autowired
     private MovimientoStockService movimientoStockService;
+
+    @Autowired
+    private com.franco.dev.service.operaciones.ConfiguracionTransferenciaService configuracionTransferenciaService;
 
     @Autowired
     private MultiTenantService multiTenantService;
@@ -286,7 +292,9 @@ public class TransferenciaItemGraphQL implements GraphQLQueryResolver, GraphQLMu
         TransferenciaItem e = new TransactionTemplate(transactionManager).execute(status -> guardarItem(input));
         // Despues del commit: registrarCostoCompraManual es @Transactional y, si lanzara adentro, dejaria
         // la transaccion rollback-only y se perderia el item aunque el catch se trague el error.
-        registrarCostoSiEsCompra(e, precioCosto);
+        // Registrar un costo es cosa de quien tiene rol de costo: sin él, el ítem se guarda y el
+        // costo se ignora (#731). Sin esto se esquivaba el EDITAR PRODUCTOS de saveCostoPorProducto.
+        registrarCostoSiEsCompra(e, costoSegunRol(precioCosto));
         return e;
     }
 
@@ -339,6 +347,9 @@ public class TransferenciaItemGraphQL implements GraphQLQueryResolver, GraphQLMu
             preservarCamposAusentes(e, existente);
         } else if (e.getVencimientoVerificado() == null) {
             e.setVencimientoVerificado(false);
+        }
+        if (existente == null) {
+            validarStockNegativoDesdeCompras(e);
         }
         e = service.save(e);
         // Solo items nuevos, y no los que salen de COMPRAS: ahi el stock es negativo por diseno.
@@ -421,6 +432,11 @@ public class TransferenciaItemGraphQL implements GraphQLQueryResolver, GraphQLMu
      * es una vía alternativa (temporal) para cargar una compra cuando el módulo de compras falla.
      * Cualquier otra transferencia es un simple movimiento de stock y NO altera el costo del producto.
      */
+    /** El costo que manda el cliente, o null si la sesión no tiene rol de costo (#731). */
+    Double costoSegunRol(Double precioCosto) {
+        return precioCosto != null && precioSeg.puedeVerCostos() ? precioCosto : null;
+    }
+
     private void registrarCostoSiEsCompra(TransferenciaItem e, Double precioCosto) {
         if (e != null && precioCosto != null && esTransferenciaDesdeCompras(e)) {
             try {
@@ -504,6 +520,25 @@ public class TransferenciaItemGraphQL implements GraphQLQueryResolver, GraphQLMu
     }
 
     /** True si la transferencia sale de la pseudo-sucursal COMPRAS (carga manual de compra). */
+    /**
+     * Item nuevo desde COMPRAS con el stock del origen negativo: se rechaza salvo que la
+     * configuracion de transferencias lo permita (#729). Es la regla que aplicaban solo los clientes
+     * ({@code decidirAvisoStock} del desktop); ahora la aplica el central, porque quien no tiene
+     * VER STOCK COMPRAS ya no recibe el numero para decidir. El 0 pasa: en COMPRAS no se pregunta.
+     */
+    void validarStockNegativoDesdeCompras(TransferenciaItem e) {
+        if (e == null || !esTransferenciaDesdeCompras(e)) return;
+        if (e.getPresentacionPreTransferencia() == null || e.getPresentacionPreTransferencia().getProducto() == null) {
+            return;
+        }
+        Long productoId = e.getPresentacionPreTransferencia().getProducto().getId();
+        Long origenId = e.getTransferencia().getSucursalOrigen().getId();
+        Double stock = movimientoStockService.stockByProductoIdAndSucursalId(productoId, origenId);
+        if (stock == null || stock >= 0) return;
+        if (Boolean.TRUE.equals(configuracionTransferenciaService.findOrCreate().getPermitirStockNegativo())) return;
+        throw new GraphQLException("El producto tiene stock negativo y no puede ser transferido.");
+    }
+
     private boolean esTransferenciaDesdeCompras(TransferenciaItem e) {
         if (e.getTransferencia() == null || e.getTransferencia().getSucursalOrigen() == null) return false;
         return CostosPorProductoService.SUCURSAL_COMPRAS

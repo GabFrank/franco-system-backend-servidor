@@ -34,6 +34,7 @@ class ControlRolMatrizTest {
     static final String GEST = "TESORERIA GESTIONAR";
     static final String CANC = "CANCELACION DE VENTA";
     static final String VU = "VER USUARIOS";
+    static final String COBRAR = "COBRAR CONVENIO";
     static final String EMITIR = "FACTURACION EMITIR";
 
     /** Roles de negocio que existen; ninguno es ADMIN. */
@@ -42,7 +43,7 @@ class ControlRolMatrizTest {
             "VER FUNCIONARIOS", "VER PERSONAS", "EDITAR USUARIOS", "TESORERIA CAJA", "RECIBIR PEDIDOS",
             "TESORERIA VER", "ANALISIS FINANCIERO", "ANALISIS CONTABLE", "VER PRECIO COSTO",
             "EDITAR PRODUCTOS", "CREAR PRECIOS", "EDITAR PRECIOS", "CREAR FUNCIONARIOS", "EDITAR FUNCIONARIOS",
-            "VER INVENTARIO", "CREAR INVENTARIO", "PARTICIPAR DEL INVENTARIO");
+            "VER INVENTARIO", "CREAR INVENTARIO", "PARTICIPAR DEL INVENTARIO", "VER PRODUCTOS", "FACTURACION VER");
 
     /** Lectura de caja ({@code PdvCajaGraphQL.LECTURA_CAJA}). */
     static final String[] LC = PdvCajaGraphQL.LECTURA_CAJA;
@@ -56,6 +57,15 @@ class ControlRolMatrizTest {
     }
 
     static Fila f(Class<?> c, String metodo, String... roles) { return new Fila(c, "seg", metodo, roles); }
+
+    /** Lectura SIFEN (#716): facturacion o ANALISIS DE CAJA, que es el rol de la Gestion DE. */
+    static Fila sifen(Class<?> c, String metodo) {
+        return new Fila(c, "facturacionSeg", metodo, EMITIR, "FACTURACION VER", AC);
+    }
+
+    static Fila grafico(String metodo) {
+        return new Fila(com.franco.dev.graphql.grafico.GraficoGraphQL.class, "securityService", metodo);
+    }
 
     static List<Fila> filas() {
         return Arrays.asList(
@@ -121,6 +131,31 @@ class ControlRolMatrizTest {
                 f(LoteDEGraphQL.class, "saveLoteDe"), f(LoteDEGraphQL.class, "crearLote"),
                 f(LoteDEGraphQL.class, "vincularDocumentosALote"), f(LoteDEGraphQL.class, "enviarLote"),
                 f(LoteDEGraphQL.class, "consultarLote"), f(DocumentoElectronicoGraphQL.class, "consultarDocumentoElectronico"),
+                // issue #716: lecturas de eventos SIFEN y documentos electronicos
+                sifen(EventosSifenGraphQL.class, "eventoCancelacion"),
+                sifen(EventosSifenGraphQL.class, "eventosCancelacionPorDocumento"),
+                sifen(EventosSifenGraphQL.class, "eventosCancelacionPorEstado"),
+                sifen(EventosSifenGraphQL.class, "eventoNominacion"),
+                sifen(EventosSifenGraphQL.class, "eventosNominacionPorDocumento"),
+                sifen(EventosSifenGraphQL.class, "eventosNominacionPorEstado"),
+                sifen(EventosSifenGraphQL.class, "eventoInutilizacion"),
+                sifen(EventosSifenGraphQL.class, "eventosInutilizacionPorTimbrado"),
+                sifen(EventosSifenGraphQL.class, "eventosInutilizacionPorEstado"),
+                sifen(EventosSifenGraphQL.class, "eventosInutilizacionPorSucursal"),
+                sifen(EventosSifenGraphQL.class, "eventosInutilizacionConFiltros"),
+                sifen(DocumentoElectronicoGraphQL.class, "documentoElectronicos"),
+                sifen(DocumentoElectronicoGraphQL.class, "documentoElectronico"),
+                sifen(DocumentoElectronicoGraphQL.class, "documentoElectronicoPorCdc"),
+                sifen(DocumentoElectronicoGraphQL.class, "documentoElectronicosPorEstado"),
+                sifen(DocumentoElectronicoGraphQL.class, "documentoElectronicosPorLote"),
+                // issue #716: graficos solo ADMIN, productos rechazados como el menu
+                grafico("ventasPorFuncionarioMulti"), grafico("formaPagoEstadisticasMulti"),
+                grafico("gastosPorCategoriaMulti"), grafico("ventasPorSucursalMulti"),
+                grafico("deliveryPorSucursalMulti"), grafico("ventasPorCiudadMulti"),
+                grafico("productosMasVendidosMulti"), grafico("ingresosGastosPorMesMulti"),
+                grafico("ventasPorHoraMulti"), grafico("exportarGraficoExcel"),
+                grafico("comprasPorProveedorMulti"), grafico("compraProveedorDetalle"),
+                f(ProductoRechazadoGraphQL.class, "productosRechazados", "VER PRODUCTOS"),
                 f(TimbradoGraphQL.class, "saveTimbrado"), f(TimbradoGraphQL.class, "deleteTimbrado"),
                 f(TimbradoDetalleGraphQL.class, "saveTimbradoDetalle"), f(TimbradoDetalleGraphQL.class, "deleteTimbradoDetalle"),
                 // configuracion financiera, credito, tarjeta y cobros
@@ -131,7 +166,9 @@ class ControlRolMatrizTest {
                 f(EnteCuotaGraphQL.class, "saveEnteCuota"), f(EnteCuotaGraphQL.class, "deleteEnteCuota"),
                 f(EnteFinancieroGraphQL.class, "saveEnteFinanciero"), f(EnteFinancieroGraphQL.class, "deleteEnteFinanciero"),
                 f(VentaCreditoGraphQL.class, "saveVentaCredito"), f(VentaCreditoGraphQL.class, "deleteVentaCredito"),
-                f(VentaCreditoGraphQL.class, "finalizarVentaCredito"), f(VentaCreditoGraphQL.class, "finalizarVentaCreditos", VU),
+                // issue #717: los dos finalizar (individual y "Cobrar todo") piden el mismo rol que el cobro por grupo
+                f(VentaCreditoGraphQL.class, "finalizarVentaCredito", COBRAR),
+                f(VentaCreditoGraphQL.class, "finalizarVentaCreditos", COBRAR),
                 f(VentaCreditoCuotasGraphQL.class, "saveVentaCreditoCuota"), f(VentaCreditoCuotasGraphQL.class, "deleteVentaCreditoCuota"),
                 f(VentaTarjetaGraphQL.class, "saveVentaTarjeta", VT, VTC), f(VentaTarjetaGraphQL.class, "updateVentaTarjeta", VT, VTC),
                 f(VentaTarjetaGraphQL.class, "deleteVentaTarjeta"),
@@ -184,16 +221,6 @@ class ControlRolMatrizTest {
                 f(com.franco.dev.graphql.operaciones.InventarioProductoItemGraphQL.class, "deleteInventarioProductoItem", "VER INVENTARIO", "CREAR INVENTARIO", "PARTICIPAR DEL INVENTARIO"),
                 f(com.franco.dev.graphql.operaciones.SesionInventarioGraphQL.class, "saveSesionInventario"),
                 f(com.franco.dev.graphql.operaciones.SesionInventarioGraphQL.class, "deleteSesionInventario"),
-                f(com.franco.dev.graphql.operaciones.EntradaGraphQL.class, "saveEntrada"),
-                f(com.franco.dev.graphql.operaciones.EntradaGraphQL.class, "deleteEntrada"),
-                f(com.franco.dev.graphql.operaciones.EntradaGraphQL.class, "finalizarEntrada"),
-                f(com.franco.dev.graphql.operaciones.EntradaItemGraphQL.class, "saveEntradaItem"),
-                f(com.franco.dev.graphql.operaciones.EntradaItemGraphQL.class, "deleteEntradaItem"),
-                f(com.franco.dev.graphql.operaciones.SalidaGraphQL.class, "saveSalida"),
-                f(com.franco.dev.graphql.operaciones.SalidaGraphQL.class, "deleteSalida"),
-                f(com.franco.dev.graphql.operaciones.SalidaGraphQL.class, "finalizarSalida"),
-                f(com.franco.dev.graphql.operaciones.SalidaItemGraphQL.class, "saveSalidaItem"),
-                f(com.franco.dev.graphql.operaciones.SalidaItemGraphQL.class, "deleteSalidaItem"),
                 // jornadas y horarios
                 f(com.franco.dev.graphql.administrativo.JornadaGraphQL.class, "ajustarJornadaA8Horas", "RRHH GESTIONAR"),
                 f(com.franco.dev.graphql.administrativo.JornadaGraphQL.class, "guardarObservacionJornada", "RRHH GESTIONAR"),

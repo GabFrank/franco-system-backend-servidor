@@ -17,7 +17,7 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 @Entity
 @Table(name = "mueble", schema = "activos")
-public class Mueble implements Identifiable<Long> {
+public class Mueble implements Identifiable<Long>, ActivoConSituacionPago {
     private static final long serialVersionUID = 1L;
 
     @Id

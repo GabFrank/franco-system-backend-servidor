@@ -17,7 +17,7 @@ import java.util.Set;
 
 /**
  * Quién puede operar Compras desde el celular. Seguridad a mano, como en todo este repo (no hay
- * {@code @PreAuthorize} aplicado y {@code @AdminSecured} está roto, issue #177).
+ * {@code @PreAuthorize} aplicado ni anotación de rol, issue #177).
  *
  * Los roles son los mismos que muestran «Compras» en el menú del desktop
  * ({@code side-mini-variant.component.ts}): no se inventa un rol nuevo para el celular.

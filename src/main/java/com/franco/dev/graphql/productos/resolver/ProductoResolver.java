@@ -44,6 +44,12 @@ public class ProductoResolver implements GraphQLResolver<Producto> {
     private CostosPorProductoService costosPorProductoService;
 
     @Autowired
+    private PrecioSecurityService seg;
+
+    @Autowired
+    private StockComprasVisibilidad stockCompras;
+
+    @Autowired
     private CodigoService codigoService;
 
     @Autowired
@@ -92,12 +98,19 @@ public class ProductoResolver implements GraphQLResolver<Producto> {
         return productoIngredienteList;
     }
 
+    /** Sin VER STOCK COMPRAS el total no incluye COMPRAS: por diferencia se deduciría su stock (#729). */
     public Double existenciaTotal(Producto p){
+        if (stockCompras.ocultaCompras()) {
+            return movimientoStockService.stockByProductoIdExcluyendoNombresSucursal(
+                    p.getId(), java.util.Collections.singletonList(StockComprasVisibilidad.NOMBRE_COMPRAS));
+        }
         return movimientoStockService.stockByProductoId(p.getId());
     }
 
+    /** El precio de cada compra es costo: sin rol de costo de compras llega null (#731). */
     public List<ProductoCompra> productoUltimasCompras(Producto p){
         List<ProductoCompra> pcList = new ArrayList<>();
+        boolean conCosto = seg.puedeVerCostosCompras();
         
         // Buscar directamente en NotaRecepcionItem, ordenado por fecha de creación descendente
         Pageable pageable = PageRequest.of(0, 5);
@@ -111,7 +124,9 @@ public class ProductoResolver implements GraphQLResolver<Producto> {
             pc.setCantidad(notaItem.getCantidadEnNota() != null ? notaItem.getCantidadEnNota() : 0.0);
             
             // Obtener precio desde NotaRecepcionItem
-            pc.setPrecio(notaItem.getPrecioUnitarioEnNota() != null ? notaItem.getPrecioUnitarioEnNota() : 0.0);
+            if (conCosto) {
+                pc.setPrecio(notaItem.getPrecioUnitarioEnNota() != null ? notaItem.getPrecioUnitarioEnNota() : 0.0);
+            }
             
             // Obtener fecha de creación
             pc.setCreadoEn(notaItem.getCreadoEn() != null ? notaItem.getCreadoEn() : LocalDateTime.now());
@@ -175,7 +190,12 @@ public class ProductoResolver implements GraphQLResolver<Producto> {
         }
     }
 
+    /**
+     * null sin EDITAR PRODUCTOS / VER PRECIO COSTO (#730). null y no error: el campo viaja anidado en
+     * casi todas las consultas de productos, y un error tumbaría la consulta entera.
+     */
     public CostoPorProducto costo(Producto p){
+        if (!seg.puedeVerCostos()) return null;
         return costosPorProductoService.findLastByProductoId(p.getId());
     }
 

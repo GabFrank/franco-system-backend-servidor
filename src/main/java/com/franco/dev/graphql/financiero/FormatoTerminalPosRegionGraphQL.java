@@ -23,7 +23,7 @@ import java.util.List;
  * y lo usa para acotar el reconocimiento.
  *
  * <p><b>Seguridad a mano</b>, como todo este repo: no existe {@code @PreAuthorize} en
- * {@code src/main/java} y {@code @AdminSecured} esta roto (issue #177). Cada metodo llama
+ * {@code src/main/java} ni anotacion de rol (issue #177). Cada metodo llama
  * {@code requireVer()} o {@code requireGestionar()} como primera linea.
  */
 @Component

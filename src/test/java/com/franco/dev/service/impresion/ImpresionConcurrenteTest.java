@@ -4,7 +4,6 @@ import com.franco.dev.graphql.financiero.FacturaLegalGraphQL;
 import com.franco.dev.service.impresion.dto.GastoDto;
 import com.franco.dev.graphql.operaciones.VentaGraphQL;
 import com.franco.dev.graphql.print.PrintGraphQL;
-import com.franco.dev.print.operaciones.MovimientoPrintService;
 import com.franco.dev.service.utils.ImageService;
 import com.franco.dev.service.utils.PrintingService;
 import com.franco.dev.utilitarios.print.escpos.EscPos;
@@ -191,7 +190,7 @@ class ImpresionConcurrenteTest {
     void losBeansDeImpresionNoGuardanImpresoraNiStream() throws Exception {
         List<Class<?>> prohibidos = Arrays.asList(PrintService.class, java.io.OutputStream.class, EscPos.class);
         for (Class<?> bean : Arrays.asList(FacturaLegalGraphQL.class, VentaGraphQL.class, ImpresionService.class,
-                PrintingService.class, MovimientoPrintService.class, PrintGraphQL.class)) {
+                PrintingService.class, PrintGraphQL.class)) {
             for (Field f : bean.getDeclaredFields()) {
                 for (Class<?> p : prohibidos) {
                     assertFalse(p.isAssignableFrom(f.getType()), bean.getSimpleName() + "." + f.getName());

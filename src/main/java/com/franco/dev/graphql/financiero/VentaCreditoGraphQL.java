@@ -6,11 +6,9 @@ import com.franco.dev.config.multitenant.MultiPage;
 import com.franco.dev.config.multitenant.MultiTenantService;
 import com.franco.dev.domain.EmbebedPrimaryKey;
 import com.franco.dev.domain.empresarial.Sucursal;
-import com.franco.dev.domain.financiero.MovimientoPersonas;
 import com.franco.dev.domain.financiero.VentaCredito;
 import com.franco.dev.domain.financiero.VentaCreditoCuota;
 import com.franco.dev.domain.financiero.enums.EstadoVentaCredito;
-import com.franco.dev.domain.financiero.enums.TipoMovimientoPersonas;
 import com.franco.dev.domain.operaciones.Delivery;
 import com.franco.dev.domain.operaciones.Venta;
 import com.franco.dev.domain.operaciones.VentaItem;
@@ -25,7 +23,6 @@ import com.franco.dev.graphql.financiero.publisher.VentaCreditoQRAuthUpdate;
 import com.franco.dev.security.Unsecured;
 import com.franco.dev.service.empresarial.SucursalService;
 import com.franco.dev.service.financiero.CambioService;
-import com.franco.dev.service.financiero.MovimientoPersonasService;
 import com.franco.dev.service.financiero.TesoreriaSecurityService;
 import com.franco.dev.service.financiero.VentaCreditoCuotaService;
 import com.franco.dev.service.financiero.VentaCreditoService;
@@ -36,6 +33,7 @@ import com.franco.dev.service.operaciones.PrecioCobrado;
 import com.franco.dev.service.operaciones.VentaItemService;
 import com.franco.dev.service.operaciones.VentaService;
 import com.franco.dev.service.personas.ClienteService;
+import com.franco.dev.service.personas.ConvenioSecurityService;
 import com.franco.dev.service.personas.UsuarioService;
 import com.franco.dev.service.utils.ImageService;
 import com.franco.dev.utilitarios.print.TicketFormato;
@@ -108,9 +106,6 @@ public class VentaCreditoGraphQL implements GraphQLQueryResolver, GraphQLMutatio
     private VentaCreditoCuotasGraphQL ventaCreditoCuotasGraphQL;
 
     @Autowired
-    private MovimientoPersonasService movimientoPersonasService;
-
-    @Autowired
     private VentaCreditoQRAuthPublisher qrAuthPublisher;
 
     @Autowired
@@ -172,17 +167,7 @@ public class VentaCreditoGraphQL implements GraphQLQueryResolver, GraphQLMutatio
             for (VentaCreditoCuotaInput vc : ventaCreditoCuotaInputList) {
                 vc.setVentaCreditoId(e.getId());
                 vc.setUsuarioId(input.getUsuarioId());
-                VentaCreditoCuota ventaCreditoCuota = ventaCreditoCuotasGraphQL.saveVentaCreditoCuota(vc);
-                if (ventaCreditoCuota != null) {
-                    MovimientoPersonas movimientoPersonas = new MovimientoPersonas();
-                    movimientoPersonas.setVencimiento(ventaCreditoCuota.getVencimiento());
-                    movimientoPersonas.setPersona(e.getCliente().getPersona());
-                    movimientoPersonas.setActivo(true);
-                    movimientoPersonas.setReferenciaId(ventaCreditoCuota.getId());
-                    movimientoPersonas.setTipo(TipoMovimientoPersonas.VENTA_CREDITO);
-                    movimientoPersonas.setValorTotal(vc.getValor() * -1);
-                    movimientoPersonasService.save(movimientoPersonas);
-                }
+                ventaCreditoCuotasGraphQL.saveVentaCreditoCuota(vc);
             }
         }
         return e;
@@ -248,27 +233,28 @@ public class VentaCreditoGraphQL implements GraphQLQueryResolver, GraphQLMutatio
         return ventaService.cancelarVenta(venta);
     }
 
-    public Boolean finalizarVentaCredito(Long id, Long sucId) {
-        seg.requireSuperusuario();
-        VentaCredito ventaCredito = service.findByIdAndSucursalId(id, sucId);
-        try {
-            if (ventaCredito != null) {
-                ventaCredito.setEstado(EstadoVentaCredito.FINALIZADO);
-                ventaCredito.setFechaCobro(LocalDateTime.now());
-                ventaCredito = service.save(ventaCredito);
-                return true;
-            } else {
-                throw new GraphQLException("Venta credito no encontrada");
-            }
-        } catch (Exception e) {
-            throw new GraphQLException("No se pudo finalizar las ventas");
-        }
+    /** Rol para cobrar (finalizar) ventas a credito, el mismo que el cobro por grupo de convenio (issue #717). */
+    public static final String COBRAR_CREDITO = ConvenioSecurityService.COBRAR;
 
+    public Boolean finalizarVentaCredito(Long id, Long sucId) {
+        seg.requireAnyRole(COBRAR_CREDITO);
+        VentaCredito ventaCredito = service.findByIdAndSucursalId(id, sucId);
+        if (ventaCredito == null) throw new GraphQLException("Venta credito no encontrada");
+        try {
+            ventaCredito.setEstado(EstadoVentaCredito.FINALIZADO);
+            ventaCredito.setFechaCobro(LocalDateTime.now());
+            service.save(ventaCredito);
+            return true;
+        } catch (GraphQLException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new GraphQLException("No se pudo finalizar la venta: " + motivo(e));
+        }
     }
 
     @Transactional
     public Boolean finalizarVentaCreditos(List<VentaCreditoInput> ventaCreditoInputList) {
-        seg.requireAnyRole("VER USUARIOS");
+        seg.requireAnyRole(COBRAR_CREDITO);
         try {
             for (VentaCreditoInput input : ventaCreditoInputList) {
                 VentaCredito ventaCredito = service.findByIdAndSucursalId(input.getId(),
@@ -280,9 +266,18 @@ public class VentaCreditoGraphQL implements GraphQLQueryResolver, GraphQLMutatio
                 }
             }
             return true;
+        } catch (GraphQLException e) {
+            throw e;
         } catch (Exception e) {
-            throw new GraphQLException("No se pudo finalizar las ventas");
+            throw new GraphQLException("No se pudo finalizar las ventas: " + motivo(e));
         }
+    }
+
+    /** El mensaje de la causa mas profunda, para no tapar el error real (issue #717). */
+    private static String motivo(Throwable e) {
+        Throwable t = e;
+        while (t.getCause() != null && t.getCause() != t) t = t.getCause();
+        return t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
     }
 
     @Unsecured

@@ -133,8 +133,21 @@ public class PreGastoGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
     }
 
     public PreGasto savePreGasto(PreGastoInput input) {
+        // Solo alta (issue #177). Con un id reescribia la solicitud entera con lo que mandara el cliente (estado,
+        // autorizado, monto retirado) y dejaba en null lo que el input no trae: cualquier logueado podia dejarse
+        // un gasto AUTORIZADO salteando autorizarPreGasto. Ningun cliente edita por aca; los cambios de estado
+        // tienen su propia mutation con su rol.
+        if (input != null && input.getId() != null) {
+            throw new GraphQLException("Una solicitud de gasto ya guardada no se edita: usá autorizar, rechazar o cancelar.");
+        }
         ModelMapper m = new ModelMapper();
         PreGasto e = m.map(input, PreGasto.class);
+        // El alta nace PENDIENTE (PreGastoService.save) y sin datos de aprobacion: esos los pone el circuito.
+        e.setEstado(null);
+        e.setAutorizadoPor(null);
+        e.setMotivoRechazo(null);
+        e.setMontoRetirado(null);
+        e.setCreadoEn(null);
         validarBeneficiarioInput(input);
         String desc = input.getDescripcion() != null ? input.getDescripcion() : "";
         StringBuilder extras = new StringBuilder();
@@ -192,9 +205,7 @@ public class PreGastoGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
             throw new GraphQLException("Debe indicar una sucursal válida para registrar la solicitud.");
         }
         e.setCajaId(input.getCajaId());
-        if (input.getAutorizadoPorId() != null) {
-            e.setAutorizadoPor(personaService.findById(input.getAutorizadoPorId()).orElse(null));
-        }
+        // autorizadoPorId del input se ignora: el autorizador lo registra autorizarPreGasto.
         if (input.getDelegadoAId() != null) {
             e.setDelegadoA(personaService.findById(input.getDelegadoAId()).orElse(null));
         }

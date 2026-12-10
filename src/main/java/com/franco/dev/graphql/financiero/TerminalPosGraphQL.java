@@ -52,7 +52,7 @@ public class TerminalPosGraphQL implements GraphQLQueryResolver, GraphQLMutation
 
     /**
      * Seguridad a mano, como en todo este repo: no hay {@code @PreAuthorize} ni {@code @Secured}
-     * aplicados en ningun lado, y {@code @AdminSecured} esta roto (issue #177).
+     * aplicados en ningun lado, ni anotacion de rol (issue #177).
      * <p>
      * <b>Solo en las mutations, a proposito.</b> Las queries de esta clase quedan sin chequeo y no
      * es un olvido: {@code filterTerminalPos} la consume {@code list-venta-tarjeta} del desktop

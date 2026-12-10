@@ -23,7 +23,7 @@ import java.util.Optional;
  * eso si tiene terminales asignadas.
  * <p>
  * <b>Seguridad a mano, como todo este repo.</b> No existe {@code @PreAuthorize} en todo
- * {@code src/main/java} y {@code @AdminSecured} esta roto de punta a punta (issue #177), asi que
+ * {@code src/main/java} y no hay anotacion de rol (issue #177), asi que
  * cada metodo inyecta {@link TesoreriaSecurityService} y llama {@code requireVer()} o
  * {@code requireGestionar()} como primera linea. {@code FormatoQrPosGraphQL}, de donde sale este
  * ABM, quedo sin ese chequeo — es un hueco previo, no una convencion a imitar.

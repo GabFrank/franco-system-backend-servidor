@@ -1,6 +1,8 @@
 package com.franco.dev.graphql.grafico;
 
 import com.franco.dev.domain.financiero.GastoPorCategoria;
+import com.franco.dev.domain.grafico.CompraPorProveedor;
+import com.franco.dev.domain.grafico.CompraProveedorDetalle;
 import com.franco.dev.domain.grafico.IngresoGastoSerieGrafico;
 import com.franco.dev.domain.grafico.VentasPorHoraSerieGrafico;
 import com.franco.dev.domain.operaciones.VentaPorFuncionario;
@@ -12,6 +14,7 @@ import com.franco.dev.graphql.grafico.dto.ConvenioSucursalIntegridad;
 import com.franco.dev.graphql.grafico.input.GraficoExcelExportInput;
 import com.franco.dev.graphql.grafico.input.PeriodoGraficoInput;
 import com.franco.dev.graphql.operaciones.dto.ProductoVendidoEstadistica;
+import com.franco.dev.service.grafico.CompraProveedorGraficoService;
 import com.franco.dev.service.grafico.ConvenioIntegridadService;
 import com.franco.dev.service.grafico.GraficoAggregationService;
 import com.franco.dev.service.grafico.excel.GraficoExcelExportService;
@@ -31,7 +34,10 @@ public class GraficoGraphQL implements GraphQLQueryResolver {
     private final GraficoAggregationService graficoAggregationService;
     private final GraficoExcelExportService graficoExcelExportService;
     private final ConvenioIntegridadService convenioIntegridadService;
+    private final CompraProveedorGraficoService compraProveedorGraficoService;
     private final RrhhSecurityService securityService;
+
+    // #716: todas las consultas de esta clase son solo ADMIN, como el menú Gráficos.
 
     /** Solo ADMIN, como el menú Gráficos: abre conexiones a la base de cada filial. */
     public List<ConvenioSucursalIntegridad> convenioIntegridadPorSucursal(
@@ -47,30 +53,36 @@ public class GraficoGraphQL implements GraphQLQueryResolver {
             List<PeriodoGraficoInput> periodos,
             List<Long> sucIds,
             List<Long> usuarioIds) {
+        securityService.requireAnyRole("ADMIN");
         return graficoAggregationService.ventasPorFuncionarioMulti(periodos, sucIds, usuarioIds);
     }
 
     public List<FormaPagoEstadistica> formaPagoEstadisticasMulti(
             List<PeriodoGraficoInput> periodos,
             List<Long> sucIds) {
+        securityService.requireAnyRole("ADMIN");
         return graficoAggregationService.formaPagoEstadisticasMulti(periodos, sucIds);
     }
 
     public List<GastoPorCategoria> gastosPorCategoriaMulti(
             List<PeriodoGraficoInput> periodos,
             List<Long> sucIds) {
+        securityService.requireAnyRole("ADMIN");
         return graficoAggregationService.gastosPorCategoriaMulti(periodos, sucIds);
     }
 
     public List<VentaPorSucursal> ventasPorSucursalMulti(List<PeriodoGraficoInput> periodos) {
+        securityService.requireAnyRole("ADMIN");
         return graficoAggregationService.ventasPorSucursalMulti(periodos);
     }
 
     public List<VentaPorSucursal> deliveryPorSucursalMulti(List<PeriodoGraficoInput> periodos) {
+        securityService.requireAnyRole("ADMIN");
         return graficoAggregationService.deliveryPorSucursalMulti(periodos);
     }
 
     public List<VentaPorCiudad> ventasPorCiudadMulti(List<PeriodoGraficoInput> periodos) {
+        securityService.requireAnyRole("ADMIN");
         return graficoAggregationService.ventasPorCiudadMulti(periodos);
     }
 
@@ -82,6 +94,7 @@ public class GraficoGraphQL implements GraphQLQueryResolver {
             Long subfamiliaId,
             Boolean ascendente,
             List<Long> productoIds) {
+        securityService.requireAnyRole("ADMIN");
         return graficoAggregationService.productosMasVendidosMulti(
                 periodos, sucIds, limit, familiaId, subfamiliaId, ascendente, productoIds);
     }
@@ -89,21 +102,42 @@ public class GraficoGraphQL implements GraphQLQueryResolver {
     public List<IngresoGastoSerieGrafico> ingresosGastosPorMesMulti(
             List<Integer> anios,
             List<Long> sucIds) {
+        securityService.requireAnyRole("ADMIN");
         return graficoAggregationService.ingresosGastosPorMesMulti(anios, sucIds);
     }
 
     public List<VentasPorHoraSerieGrafico> ventasPorHoraMulti(
             List<PeriodoGraficoInput> periodos,
             List<Long> sucIds) {
+        securityService.requireAnyRole("ADMIN");
         return graficoAggregationService.ventasPorHoraMulti(periodos, sucIds);
     }
 
     public String exportarGraficoExcel(GraficoExcelTipo tipo, GraficoExcelExportInput input) {
+        securityService.requireAnyRole("ADMIN");
         try {
             byte[] archivo = graficoExcelExportService.exportar(tipo, input);
             return Base64.getEncoder().encodeToString(archivo);
         } catch (Exception e) {
             throw new RuntimeException("Error al exportar gráfico a Excel: " + e.getMessage(), e);
         }
+    }
+
+    public List<CompraPorProveedor> comprasPorProveedorMulti(
+            List<PeriodoGraficoInput> periodos,
+            List<Long> sucIds,
+            Integer limit,
+            Long proveedorId) {
+        securityService.requireAnyRole("ADMIN");
+        return compraProveedorGraficoService.comprasPorProveedorMulti(periodos, sucIds, limit, proveedorId);
+    }
+
+    public CompraProveedorDetalle compraProveedorDetalle(
+            Long proveedorId,
+            String mes,
+            List<Long> sucIds,
+            Integer limit) {
+        securityService.requireAnyRole("ADMIN");
+        return compraProveedorGraficoService.compraProveedorDetalle(proveedorId, mes, sucIds, limit);
     }
 }

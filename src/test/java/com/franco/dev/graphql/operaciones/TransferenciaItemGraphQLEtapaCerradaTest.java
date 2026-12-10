@@ -277,6 +277,8 @@ class TransferenciaItemGraphQLEtapaCerradaTest {
         PresentacionService presentacionService = mock(PresentacionService.class);
         when(presentacionService.findById(PRESENTACION_ID)).thenReturn(Optional.of(conProducto));
         ReflectionTestUtils.setField(resolver, "presentacionService", presentacionService);
+        // Registrar el costo pide rol de costo (#731)
+        ReflectionTestUtils.setField(resolver, "precioSeg", new com.franco.dev.service.productos.PrecioSecurityFalso("VER PRECIO COSTO"));
 
         resolver.saveTransferenciaItem(in, 1500D);
 

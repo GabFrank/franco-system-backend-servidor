@@ -4,6 +4,8 @@ import com.franco.dev.domain.operaciones.Devolucion;
 import com.franco.dev.domain.operaciones.DevolucionItem;
 import com.franco.dev.domain.operaciones.Lote;
 import com.franco.dev.graphql.operaciones.input.DevolucionItemInput;
+import com.franco.dev.service.financiero.TesoreriaSecurityService;
+import com.franco.dev.service.operaciones.TransferenciaRoles;
 import com.franco.dev.service.operaciones.DevolucionEdicionValidator;
 import com.franco.dev.service.operaciones.DevolucionItemService;
 import com.franco.dev.service.operaciones.DevolucionService;
@@ -56,6 +58,9 @@ public class DevolucionItemGraphQL implements GraphQLQueryResolver, GraphQLMutat
     @Autowired
     @Lazy
     private RecepcionMercaderiaItemService recepcionMercaderiaItemService;
+
+    @Autowired
+    private TesoreriaSecurityService seg;
 
     // ===== QUERY OPERATIONS =====
 
@@ -122,6 +127,22 @@ public class DevolucionItemGraphQL implements GraphQLQueryResolver, GraphQLMutat
         return 0.0;
     }
 
+    @Autowired
+    private com.franco.dev.service.productos.PrecioSecurityService precioSeg;
+
+    /**
+     * Con rol de costo vale el del cliente. Sin él se conserva el del ítem si no cambió la
+     * presentación; si no, null y el central lo calcula con el costo medio (#731).
+     */
+    Double costoUnitarioSegunRol(DevolucionItemInput input, DevolucionItem existente) {
+        if (precioSeg.puedeVerCostos()) return input.getCostoUnitario();
+        if (existente != null && existente.getPresentacion() != null && input.getPresentacionId() != null
+                && input.getPresentacionId().equals(existente.getPresentacion().getId())) {
+            return existente.getCostoUnitario();
+        }
+        return null;
+    }
+
     public DevolucionItem saveDevolucionItem(DevolucionItemInput input) {
         logger.info("=== Starting DevolucionItem save operation ===");
         
@@ -141,6 +162,8 @@ public class DevolucionItemGraphQL implements GraphQLQueryResolver, GraphQLMutat
                         .orElseThrow(() -> new GraphQLException("Devolucion no encontrada con ID: " + input.getDevolucionId()));
             }
             if (existente != null && DevolucionEdicionValidator.admiteDatosDeCanje(devolucion.getEstado())) {
+                // el canje mueve stock: mismo rol que avanzar la devolucion a CANJEADO
+                seg.requireAnyRole(TransferenciaRoles.ROLES);
                 return guardarDatosDeCanje(existente, input);
             }
             String errorEdicion = DevolucionEdicionValidator.validarEdicion(devolucion.getEstado());
@@ -155,13 +178,14 @@ public class DevolucionItemGraphQL implements GraphQLQueryResolver, GraphQLMutat
             entity.setCantidad(input.getCantidad());
             entity.setLote(input.getLote());
             entity.setMotivo(input.getMotivo());
-            entity.setCostoUnitario(input.getCostoUnitario());
-            entity.setCantidadReingresada(input.getCantidadReingresada());
+            // El costo que manda el cliente solo vale con rol de costo (#731). Sin él se conserva el
+            // del ítem (si no cambió la presentación) o lo calcula el central con el costo medio.
+            entity.setCostoUnitario(costoUnitarioSegunRol(input, existente));
+            // Los datos del canje (cantidad, lote y vencimiento del reingreso) no se cargan en PENDIENTE:
+            // quedan en null y se registran con la devolucion RETIRADA. Uno viejo de una devolucion
+            // revertida podria ser de otro producto.
             if (input.getVencimiento() != null) {
                 entity.setVencimiento(stringToDate(input.getVencimiento()).toLocalDate());
-            }
-            if (input.getVencimientoReingreso() != null) {
-                entity.setVencimientoReingreso(stringToDate(input.getVencimientoReingreso()).toLocalDate());
             }
 
             // Map navigation properties
@@ -236,6 +260,9 @@ public class DevolucionItemGraphQL implements GraphQLQueryResolver, GraphQLMutat
             return savedEntity;
             
         } catch (Exception ex) {
+            if (ex instanceof GraphQLException && ex.getMessage() != null && ex.getMessage().startsWith("No autorizado")) {
+                throw (GraphQLException) ex;
+            }
             logger.error("=== ERROR during DevolucionItem save ===");
             logger.error("Exception: {}", ex.getMessage());
             throw new GraphQLException("Error al guardar item de devolución: " + ex.getMessage());

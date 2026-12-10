@@ -13,6 +13,9 @@ type VentaItem {
     usuario: Usuario
     valorTotal: Float
     sucursalId: Int
+    # Combo con el que el PDV cargo el item; null = suelto. combo es null si el combo ya no existe.
+    comboId: Int
+    combo: Combo
 }
 
 input VentaItemInput {
@@ -43,6 +46,8 @@ type ProductoVendidoEstadistica {
     indiceRotacion: Float
     desglosePeriodos: [DesglosePeriodoGrafico!]
     desgloseAnhos: [DesgloseAnhoGrafico!]
+    "Solo con más de una sucursal elegida: cantidad y total de cada una."
+    desgloseSucursales: [DesgloseSucursalGrafico!]
 }
 
 type ProductoVentaPorPeriodo {

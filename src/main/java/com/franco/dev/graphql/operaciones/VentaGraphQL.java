@@ -1128,6 +1128,7 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
 
     public String lucroPorFuncionario(String fechaInicio, String fechaFin, List<Long> sucursalIdList, Long usuarioId,
             List<Long> usuarioIdList, List<Long> productoIdList, Long subfamiliaId, Long familiaId) {
+        seg.requireSuperusuario(); // costos: solo ADMIN, como el menú (#730)
         Usuario usuario = usuarioService.findById(usuarioId).orElse(null);
         StringBuilder filtro = new StringBuilder();
         // Los ids pueden venir null («Todas» llega como [null]) y findById(null) devuelve null, no un
@@ -1192,6 +1193,7 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
             Integer page,
             Integer size,
             Long familiaId) {
+        seg.requireSuperusuario(); // costos: solo ADMIN, como el menú (#730)
 
         List<LucroPorFuncionarioDto> fullList = service.findLucroPorFuncionarios(fechaInicio, fechaFin,
                 sucursalIdList, usuarioIdList, productoIdList, subfamiliaId, familiaId);

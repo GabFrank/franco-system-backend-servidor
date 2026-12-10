@@ -27,6 +27,7 @@ class ClienteDescuentoTopeTest {
     private ClienteGraphQL resolver;
     private ClienteService service;
     private Persona persona;
+    private com.franco.dev.service.personas.ClienteGrupoConvenioService gruposCliente;
 
     @BeforeEach
     void setUp() {
@@ -34,6 +35,9 @@ class ClienteDescuentoTopeTest {
         service = mock(ClienteService.class);
         PersonaService personaService = mock(PersonaService.class);
         ReflectionTestUtils.setField(resolver, "service", service);
+        gruposCliente = mock(com.franco.dev.service.personas.ClienteGrupoConvenioService.class);
+        ReflectionTestUtils.setField(resolver, "reglasConvenio",
+                new com.franco.dev.service.personas.ReglasConvenioService(gruposCliente));
         ReflectionTestUtils.setField(resolver, "personaService", personaService);
         ReflectionTestUtils.setField(resolver, "funcionarioService", mock(FuncionarioService.class));
         ReflectionTestUtils.setField(resolver, "seg", new TesoreriaSecurityFalso(9L, "VER PERSONAS"));
@@ -116,5 +120,43 @@ class ClienteDescuentoTopeTest {
         GraphQLException ex = assertThrows(GraphQLException.class,
                 () -> resolver.saveClienteDescuentoTope(99L, new BigDecimal("10")));
         assertEquals("No existe el cliente 99", ex.getMessage());
+    }
+
+    private void enGrupo(String tope) {
+        com.franco.dev.domain.personas.GrupoConvenio g = new com.franco.dev.domain.personas.GrupoConvenio();
+        g.setNombre("BODEGA");
+        g.setActivo(true);
+        g.setDescuentoTopePorcentaje(tope == null ? null : new BigDecimal(tope));
+        when(gruposCliente.principalActivo(9L)).thenReturn(Optional.of(g));
+    }
+
+    /** #735: con un grupo principal con tope, el cliente no puede tener tope propio. */
+    @Test
+    void conGrupoConTopeNoSePuedeFijarTopePropio() {
+        clienteConTope(null);
+        enGrupo("20");
+        ReflectionTestUtils.setField(resolver, "seg", new TesoreriaSecurityFalso(9L, "TESORERIA GESTIONAR"));
+        GraphQLException ex = assertThrows(GraphQLException.class,
+                () -> resolver.saveClienteDescuentoTope(9L, new BigDecimal("10")));
+        assertTrue(ex.getMessage().contains("grupo BODEGA (20%)"), ex.getMessage());
+        verify(service, never()).save(any());
+    }
+
+    @Test
+    void conGrupoConTopeSePuedeQuitarElPropio() {
+        clienteConTope("25.00");
+        enGrupo("20");
+        ReflectionTestUtils.setField(resolver, "seg", new TesoreriaSecurityFalso(9L, "TESORERIA GESTIONAR"));
+        resolver.saveClienteDescuentoTope(9L, null);
+        verify(service).save(any());
+    }
+
+    @Test
+    void conGrupoSinTopeSePuedeFijarTopePropio() {
+        clienteConTope(null);
+        enGrupo(null);
+        ReflectionTestUtils.setField(resolver, "seg", new TesoreriaSecurityFalso(9L, "TESORERIA GESTIONAR"));
+        Cliente r = resolver.saveClienteDescuentoTope(9L, new BigDecimal("10"));
+        assertEquals(0, new BigDecimal("10").compareTo(r.getDescuentoTopePorcentaje()));
     }
 }

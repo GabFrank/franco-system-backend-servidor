@@ -49,6 +49,7 @@ class PaginacionPorDefectoResolversTest {
     class DocumentosElectronicosPorEstado {
 
         @Mock private DocumentoElectronicoService service;
+        @Mock private com.franco.dev.service.financiero.FacturacionSecurityService facturacionSeg;
         @InjectMocks private DocumentoElectronicoGraphQL resolver;
         private AutoCloseable mocks;
 

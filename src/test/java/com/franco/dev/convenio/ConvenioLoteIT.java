@@ -858,4 +858,145 @@ class ConvenioLoteIT {
         assertEquals("APLICADO", lote(fJdbc, uuid).get("estado"));
         assertEquals("CANCELADO", estadoVenta(cancelada));
     }
+
+    /** Corte de red: la bandeja de {@code j} reintenta ya (sin esperar el backoff). */
+    private void reintentarYa(JdbcTemplate j, Long par) {
+        j.update("update convenio.bandeja_salida set proximo_intento = now() where empresa_par_id = ? and estado = 'PENDIENTE'", par);
+    }
+
+    // ---- 9: corte de red al enviar LOTE_CONFIRMADO y LOTE_APLICADO → reintenta, sin duplicar deuda ni descuentos ----
+    @Test
+    void corteDeRedAlConfirmarYAplicarReintentaSinDuplicar() {
+        long[] a = conveniado("778899430", "IT LOTE RED");
+        venta(a[1], LocalDateTime.of(2026, 11, 14, 10, 0), 120000);
+        String uuid = enFarmacia(() -> fCierres.proponer(PAR_EN_FARMACIA, "2026-11", false, null, null));
+        assertEquals(1, farmaciaEnvia());
+        enBodega(() -> bCierres.confirmar(uuid, null));
+        // Sin red: LOTE_CONFIRMADO no sale y queda PENDIENTE con un intento.
+        assertEquals(0, scheduler(null, 1).procesar(50));
+        assertEquals(1, bJdbc.queryForObject("select count(*) from convenio.bandeja_salida where empresa_par_id = ? and tipo = ? and estado = 'PENDIENTE' and intentos = 1",
+                Integer.class, PAR_EN_BODEGA, CierreConvenioService.LOTE_CONFIRMADO));
+        assertEquals("PROPUESTO", lote(fJdbc, uuid).get("estado"));
+        assertEquals("CONFIRMADO", lote(bJdbc, uuid).get("estado"));
+        reintentarYa(bJdbc, PAR_EN_BODEGA);
+        assertEquals(1, bodegaEnvia());
+        assertEquals("APLICADO", lote(fJdbc, uuid).get("estado"));
+        // Sin red en la vuelta: DEUDA_PROPUESTA y LOTE_APLICADO quedan pendientes.
+        assertEquals(0, scheduler(farmacia, 1).procesar(50));
+        reintentarYa(fJdbc, PAR_EN_FARMACIA);
+        assertEquals(2, farmaciaEnvia());
+        bodegaEnvia();
+        // Se reenvía todo lo ya entregado (como si la respuesta se hubiera perdido): se ignora por uuid.
+        for (JdbcTemplate j : Arrays.asList(bJdbc, fJdbc))
+            j.update("update convenio.bandeja_salida set estado = 'PENDIENTE', proximo_intento = now() where empresa_par_id in (?,?) and estado = 'ENVIADO'",
+                    PAR_EN_BODEGA, PAR_EN_FARMACIA);
+        farmaciaEnvia();
+        bodegaEnvia();
+        assertEquals("APLICADO", lote(bJdbc, uuid).get("estado"));
+        for (JdbcTemplate j : Arrays.asList(bJdbc, fJdbc)) {
+            Long par = j == bJdbc ? PAR_EN_BODEGA : PAR_EN_FARMACIA;
+            assertEquals(1, j.queryForObject("select count(*) from convenio.deuda_empresa where empresa_par_id = ? and tipo = 'CONVENIO'", Integer.class, par));
+            assertEquals(1, j.queryForObject("select count(*) from convenio.lote where empresa_par_id = ?", Integer.class, par));
+        }
+        monto(120000, bJdbc.queryForObject("select monto from convenio.deuda_empresa where empresa_par_id = ?", BigDecimal.class, PAR_EN_BODEGA));
+        List<ConvenioLoteDescuentos.Linea> plan = bDescuentos.planificar(a[0], "2026-11", new BigDecimal("1000000"), null, null);
+        assertEquals(1, plan.size());
+        monto(120000, plan.get(0).monto);
+    }
+
+    // ---- 11: par con liquida_en_sistema = false → el lote se aplica pero no genera descuentos en la liquidación ----
+    @Test
+    void parQueNoLiquidaEnSistemaNoGeneraDescuentos() {
+        long[] a = conveniado("778899431", "IT LOTE MANUAL");
+        venta(a[1], LocalDateTime.of(2026, 11, 15, 10, 0), 60000);
+        enBodega(() -> applicationContextBodega().getBean(CierreConfigService.class)
+                .configurar(PAR_EN_BODEGA, null, false, null, "planilla manual por ahora", 5L));
+        String uuid = cicloCompleto("2026-11");
+        assertEquals("APLICADO", lote(bJdbc, uuid).get("estado"));
+        assertTrue(bDescuentos.planificar(a[0], "2026-11", new BigDecimal("1000000"), null, null).isEmpty());
+        assertEquals(1, bJdbc.queryForObject("select count(*) from convenio.auditoria_llamada where empresa_par_id = ? and operacion = 'convenioEmpresaParCierre'"
+                + " and error like 'usuario 5: %liquida=false%planilla manual por ahora'", Integer.class, PAR_EN_BODEGA));
+        // Al volver a liquidar en el sistema, el lote ya aplicado entra en la liquidación.
+        enBodega(() -> applicationContextBodega().getBean(CierreConfigService.class)
+                .configurar(PAR_EN_BODEGA, null, true, null, "pasa a liquidar en el sistema", 5L));
+        assertEquals(1, bDescuentos.planificar(a[0], "2026-11", new BigDecimal("1000000"), null, null).size());
+    }
+
+    // ---- 12 (b): con la red apagada después de aplicar, la liquidación sigue descontando; no se propone otro lote ----
+    @Test
+    void redApagadaDespuesDeAplicarSigueDescontando() {
+        long[] a = conveniado("778899432", "IT LOTE APAGADA");
+        venta(a[1], LocalDateTime.of(2026, 11, 16, 10, 0), 50000);
+        cicloCompleto("2026-11");
+        venta(a[1], LocalDateTime.of(2026, 12, 3, 10, 0), 20000);
+        ConvenioConfig apagada = new ConvenioConfig(false, new org.springframework.mock.env.MockEnvironment());
+        CierreConvenioService fApagada = new CierreConvenioService(fJdbc, null, null, apagada, "80022222-2", null);
+        assertThrows(IllegalStateException.class, () -> enFarmacia(() -> fApagada.proponer(PAR_EN_FARMACIA, "2026-12", false, null, null)));
+        assertEquals(1, fJdbc.queryForObject("select count(*) from convenio.lote where empresa_par_id = ?", Integer.class, PAR_EN_FARMACIA));
+        // Los descuentos de lo ya aplicado no dependen de la red: la deuda existe y la empleadora la recupera.
+        List<ConvenioLoteDescuentos.Linea> plan = bDescuentos.planificar(a[0], "2026-11", new BigDecimal("1000000"), null, null);
+        assertEquals(1, plan.size());
+        monto(50000, plan.get(0).monto);
+    }
+
+    // ---- 14 ampliada (B2): con un lote existente, inicio_red no se mueve hacia atrás; hacia adelante sí y queda auditado ----
+    @Test
+    void inicioDeRedNoRetrocedeConLotes() {
+        long[] a = conveniado("778899433", "IT LOTE INICIO");
+        long previa = venta(a[1], LocalDateTime.of(2026, 10, 20, 10, 0), 33000);
+        venta(a[1], LocalDateTime.of(2026, 11, 20, 10, 0), 44000);
+        String uuid = enFarmacia(() -> fCierres.proponer(PAR_EN_FARMACIA, "2026-11", false, null, null));
+        monto(44000, lote(fJdbc, uuid).get("total"));
+        CierreConfigService fConfig = farmacia.getBean(CierreConfigService.class);
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> fConfig.configurar(PAR_EN_FARMACIA, null, null, java.time.LocalDate.of(2026, 10, 1), "traer octubre", 5L));
+        assertTrue(e.getMessage().contains("hacia adelante"), e.getMessage());
+        assertThrows(IllegalArgumentException.class, () -> fConfig.configurar(PAR_EN_FARMACIA, null, null, java.time.LocalDate.of(2026, 12, 1), " ", 5L));
+        assertEquals(java.sql.Date.valueOf("2026-11-01"), fJdbc.queryForObject("select inicio_red from convenio.empresa_par where id = ?", java.sql.Date.class, PAR_EN_FARMACIA));
+        assertEquals(0, fJdbc.queryForObject("select count(*) from convenio.lote_item where venta_credito_id = ? and vigente", Integer.class, previa));
+        assertEquals(1, fConfig.configurar(PAR_EN_FARMACIA, null, null, java.time.LocalDate.of(2026, 12, 1), "arranque corrido por la fase 0", 5L));
+        assertEquals(java.sql.Date.valueOf("2026-12-01"), fJdbc.queryForObject("select inicio_red from convenio.empresa_par where id = ?", java.sql.Date.class, PAR_EN_FARMACIA));
+        assertEquals(1, fJdbc.queryForObject("select count(*) from convenio.auditoria_llamada where empresa_par_id = ? and operacion = 'convenioEmpresaParCierre'"
+                + " and error like '%inicio_red=2026-11-01→2026-12-01%arranque corrido por la fase 0'", Integer.class, PAR_EN_FARMACIA));
+    }
+
+    @Autowired private org.springframework.context.ApplicationContext bCtx;
+
+    private org.springframework.context.ApplicationContext applicationContextBodega() {
+        return bCtx;
+    }
+
+    // ---- 12 (c, B5): red apagada con el lote CONFIRMADO → queda congelado; al prender se aplica en las dos sin duplicar ----
+    @Test
+    void redApagadaConLoteConfirmadoSeAplicaAlPrender() {
+        long[] a = conveniado("778899434", "IT LOTE CONGELADO");
+        venta(a[1], LocalDateTime.of(2026, 11, 18, 10, 0), 90000);
+        String uuid = enFarmacia(() -> fCierres.proponer(PAR_EN_FARMACIA, "2026-11", false, null, null));
+        farmaciaEnvia();
+        enBodega(() -> bCierres.confirmar(uuid, null));
+        ConvenioConfig fConfig = farmacia.getBean(ConvenioConfig.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(fConfig, "habilitada", false);
+        try {
+            for (int i = 0; i < 3; i++) {
+                reintentarYa(bJdbc, PAR_EN_BODEGA);
+                assertEquals(0, bodegaEnvia());
+            }
+            assertEquals(0, farmaciaEnvia());
+            assertEquals("CONFIRMADO", lote(bJdbc, uuid).get("estado"));
+            assertEquals("PROPUESTO", lote(fJdbc, uuid).get("estado"));
+            assertEquals(0, fJdbc.queryForObject("select count(*) from convenio.deuda_empresa where empresa_par_id = ?", Integer.class, PAR_EN_FARMACIA));
+            assertEquals("ABIERTO", fJdbc.queryForObject("select estado::text from financiero.venta_credito where cliente_id = ?", String.class, a[1]));
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(fConfig, "habilitada", true);
+        }
+        reintentarYa(bJdbc, PAR_EN_BODEGA);
+        assertEquals(1, bodegaEnvia());
+        farmaciaEnvia();
+        bodegaEnvia();
+        assertEquals("APLICADO", lote(fJdbc, uuid).get("estado"));
+        assertEquals("APLICADO", lote(bJdbc, uuid).get("estado"));
+        assertEquals(1, fJdbc.queryForObject("select count(*) from convenio.deuda_empresa where empresa_par_id = ?", Integer.class, PAR_EN_FARMACIA));
+        assertEquals(1, bJdbc.queryForObject("select count(*) from convenio.deuda_empresa where empresa_par_id = ?", Integer.class, PAR_EN_BODEGA));
+        assertEquals(1, bDescuentos.planificar(a[0], "2026-11", new BigDecimal("1000000"), null, null).size());
+    }
 }

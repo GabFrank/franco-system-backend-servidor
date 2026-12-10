@@ -423,6 +423,31 @@ class ConvenioVentaRedIT {
         assertEquals("VIGENTE", ventaRed(fJdbc, "VENDEDORA").get("estado"));
     }
 
+    // ---- 4b: reclamo abierto al cierre → queda fuera; al retirarse entra en el período siguiente ----
+    @Test
+    void reclamoAbiertoAlCierrePasaAlMesSiguiente() {
+        long[] a = conveniado("778899412", "IT RED LUIS");
+        venta(a[1], LocalDateTime.of(2026, 11, 5, 10, 0), 80000);
+        emitir();
+        farmaciaEnvia();
+        String u = String.valueOf(ventaRed(bJdbc, "EMPLEADORA").get("u"));
+        venta(a[1], LocalDateTime.of(2026, 11, 6, 10, 0), 50000);
+        emitir();
+        farmaciaEnvia();
+        enBodega(() -> bVentas.reclamar(u, "NO_RECONOCIDA", "lo está revisando", null));
+        bodegaEnvia();
+        monto(50000, enFarmacia(() -> fCierres.cerrar(PAR_EN_FARMACIA, "2026-11")));
+        farmaciaEnvia();
+        assertEquals("CONFIRMADO", bJdbc.queryForObject("select estado from convenio.cierre_periodo where rol = 'EMPLEADORA' and empresa_par_id = ?",
+                String.class, PAR_EN_BODEGA));
+        enBodega(() -> bVentas.retirarReclamo(u, null));
+        bodegaEnvia();
+        List<VentaRedDescuentos.Linea> plan = bDescuentos.planificar(a[0], "2026-12", new BigDecimal("1000000"), null, null);
+        assertEquals(1, plan.size());
+        monto(130000, plan.get(0).monto); // la de 50.000 no se descontó en noviembre: sigue como remanente
+        monto(80000, enFarmacia(() -> fCierres.cerrar(PAR_EN_FARMACIA, "2026-12"))); // la deuda de diciembre suma solo la retirada
+    }
+
     // ---- 14b: anulación cruzada con un reclamo → anulada en las dos ----
     @Test
     void anulacionCruzadaConReclamoQuedaAnulada() {

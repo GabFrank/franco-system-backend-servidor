@@ -480,6 +480,13 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
             // #746 F4 v2: todo lo pendiente de la red (ventas VIGENTE de cualquier período), después de las cuotas propias.
             com.franco.dev.convenio.VentaRedDescuentos red = creditoConvenioService == null ? null : creditoConvenioService.ventaRed();
             if (red != null) {
+                // Reintegros (HABER) de ventas ya descontadas que se anularon o bajaron: entran antes de descontar lo pendiente.
+                List<com.franco.dev.convenio.VentaRedDescuentos.Linea> reintegros = red.reintegros(f.getId(), "FINAL", lf.getId());
+                for (com.franco.dev.convenio.VentaRedDescuentos.Linea l : reintegros) {
+                    LiquidacionFinalItem it = descItem(lf, l.descripcion, l.monto, l.parId, com.franco.dev.convenio.VentaRedDescuentos.REF_TIPO_REINTEGRO);
+                    it.setTipo(LiquidacionItemTipo.HABER);
+                    itemRepository.save(en(m, monedaService.guarani(), it));
+                }
                 BigDecimal disp = disponibleFiniquito(lf);
                 List<java.util.Map<String, Object>> renglones = new java.util.ArrayList<>();
                 for (com.franco.dev.convenio.VentaRedDescuentos.Linea l : red.planificar(f.getId(), null, disp, "FINAL", lf.getId())) {
@@ -491,7 +498,7 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
                     r.put("item_id", it.getId());
                     renglones.add(r);
                 }
-                red.sincronizar("FINAL", lf.getId(), f.getId(), null, renglones);
+                red.sincronizar("FINAL", lf.getId(), f.getId(), null, renglones, !reintegros.isEmpty());
             }
         }
     }

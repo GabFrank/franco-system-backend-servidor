@@ -113,10 +113,30 @@ viejo recibe «campo desconocido» solo al usar el botón).
   corrige con la bandeja de casos o anulando.
 - Cambiar la caja destino.
 
-## Sin verificar todavía / cómo se verifica
+## Auditoría del diff (paso 8, 10/12)
 
-- La atomicidad real (rollback de anular si verificar falla) no la cubre un test unitario: se prueba en runtime
-  forzando un rechazo de `verificar` (p. ej. un contado con decimales en guaraníes) y comprobando que la caja y
-  la verificación quedan como estaban.
-- Prueba por pantalla con central 8081 + desktop web: corregir sin diferencia → con diferencia (abre caso) →
-  sin diferencia otra vez (cierra el caso anterior); rol acotado sin el ítem; límite de antigüedad.
+| Eje | Hallazgo | Qué se hizo |
+|---|---|---|
+| Fijo 1 (autorización) | Sin hallazgos altos ni medios. El resolver exige GESTIONAR y la caja sale del retiro, no del cliente | Nada |
+| Fijo 2 (esquema) | El test no fijaba el orden anular previa → `flush` → insertar nueva, que es lo que respeta el índice único de la vigente | Se agregó al `InOrder` del test, junto con el estado, la caja y el movimiento del retiro |
+| Fijo 3 (contrato) | La corrección marcaba siempre `rapida=true`: los billetes no se guardan y el conteo previo por billetes se perdía | `esRapida()` conserva `rapida=false` de la previa, con su spec |
+| Fijo 3 (contrato) | Desktop nuevo contra un central sin la mutation muestra el error de GraphQL tal cual | Sin cambio: el central se despliega primero |
+
+## Prueba por pantalla (paso 9, 10/12)
+
+Central de la rama en el 8081 (perfil `dev`) y desktop servido como web, con MR, en la caja RRHH (1) y el retiro
+#1002 de la sucursal 24:
+
+- Con diferencia → sin diferencia: verificación nueva vigente, caso #23 cerrado «POR ANULACION DE LA VERIFICACION:
+  CORRECCION DE CONTEO», el retiro pasa a SIN_PROBLEMA y los saldos de las dos monedas quedan bien.
+- Sin diferencia → faltante: abre un caso nuevo y el saldo baja la diferencia.
+- Caso resuelto con veredicto: se rechaza con el número del caso y no se toca nada.
+- Caja que ya gastó la plata (B2): con 5.000 Gs en la caja, la corrección de 790.000 a 800.000 pasa (acredita
+  primero y revierte después).
+- Atomicidad: con saldo 0, corregir a 100 Gs falla al revertir («Saldo insuficiente») y no queda ni la verificación
+  nueva ni movimientos.
+- Límite de antigüedad (7 días, verificación del 01/11): se rechaza.
+- Rol acotado (TESORERIA CAJA sin GESTIONAR): el ítem no aparece, y el central rechaza la mutation por curl con
+  «se requiere el rol TESORERIA GESTIONAR».
+- Al cancelar el diálogo la fila quedaba sin acciones hasta otra lectura (las filas se arman con el bloqueo puesto y
+  se liberaba después): el dashboard recalcula las acciones al liberar.

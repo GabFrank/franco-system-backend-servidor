@@ -282,7 +282,11 @@ class ConvenioVentaRedIT {
             bDescuentos.sincronizar("MENSUAL", -1L, a[0], "2026-11", Collections.singletonList(r));
             return null;
         });
-        assertEquals(2, bodegaEnvia()); // DESCUENTO_APLICADO x2 (100.000 + 20.000)
+        assertEquals(java.util.Arrays.asList("DESCUENTO_APLICADO", "DESCUENTO_APLICADO"), bJdbc.queryForList(
+                "select tipo from convenio.bandeja_salida where empresa_par_id = ? and estado = 'PENDIENTE' order by id", String.class, PAR_EN_BODEGA));
+        bodegaEnvia(); // DESCUENTO_APLICADO x2 (100.000 + 20.000); el conteo de procesar() incluye reintentos
+        assertEquals(0, bJdbc.queryForObject("select count(*) from convenio.bandeja_salida where empresa_par_id = ? and estado <> 'ENVIADO'",
+                Integer.class, PAR_EN_BODEGA));
         monto(120000, fJdbc.queryForObject("select sum(monto_descontado) from convenio.venta_red_descuento where rol = 'VENDEDORA' and vigente", BigDecimal.class));
         // Cierre del período: la vendedora lo emite, la empleadora confirma, la deuda se crea sola por 150.000.
         BigDecimal total = enFarmacia(() -> fCierres.cerrar(PAR_EN_FARMACIA, "2026-11"));

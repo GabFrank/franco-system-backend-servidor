@@ -24,9 +24,9 @@ BEGIN
             RAISE EXCEPTION 'Hay cierres de período confirmados (con deuda entre empresas): anular la deuda de común acuerdo antes.';
         END IF;
         IF EXISTS (SELECT 1 FROM rrhh.liquidacion_item li JOIN rrhh.liquidacion_sueldo ls ON ls.id = li.liquidacion_id
-                   WHERE li.referencia_tipo = 'CONVENIO_RED' AND ls.estado <> 'ANULADA')
+                   WHERE li.referencia_tipo IN ('CONVENIO_RED', 'CONVENIO_RED_REINTEGRO') AND ls.estado <> 'ANULADA')
            OR EXISTS (SELECT 1 FROM rrhh.liquidacion_final_item fi JOIN rrhh.liquidacion_final lf ON lf.id = fi.liquidacion_final_id
-                      WHERE fi.referencia_tipo = 'CONVENIO_RED' AND lf.estado <> 'ANULADA') THEN
+                      WHERE fi.referencia_tipo IN ('CONVENIO_RED', 'CONVENIO_RED_REINTEGRO') AND lf.estado <> 'ANULADA') THEN
             RAISE EXCEPTION 'Hay liquidaciones no anuladas con renglones de la red: rearmarlas o anularlas antes.';
         END IF;
         -- Sin FK (para poder renombrar y que no las arrastre una versión vieja).

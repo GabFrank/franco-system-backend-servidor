@@ -51,4 +51,20 @@ class VentaRedHashTest {
         assertEquals(x, VentaRedHash.cierre("c", 1, "1", "2", "2026-12", new BigDecimal("150"), List.of(b, a), sinAjustes));
         assertNotEquals(x, VentaRedHash.cierre("c", 2, "1", "2", "2026-12", new BigDecimal("150"), List.of(a, b), sinAjustes));
     }
+
+    /** Vectores de referencia del contrato (docs/convenios/contrato-venta.md): Gourmet tiene que dar el mismo hex. */
+    @Test
+    void vectoresDeReferencia() {
+        String v1 = h(1, new BigDecimal("150000"), "2026-12", false);
+        String v2 = VentaRedHash.venta(U, 3, "80000001-1", "80000002-2", "210", "CI", "1234567", "Juan Pérez", "13-998", "998", null,
+                OffsetDateTime.parse("2027-01-02T10:00:00-03:00"), "2027-01", true, "PYG", new BigDecimal("85000"));
+        Map<String, Object> a = Map.of("ventaUuid", U, "version", 1, "estado", "VIGENTE", "monto", "150000");
+        Map<String, Object> b = Map.of("ventaUuid", "1d2c3b4a-0000-4000-8000-000000000001", "version", 2, "estado", "NO_DESCONTAR", "monto", "50000");
+        Map<String, Object> aj = Map.of("ajusteUuid", "9f9f9f9f-0000-4000-8000-000000000009", "ventaUuid", U, "monto", "-20000");
+        String c1 = VentaRedHash.cierre("5e5e5e5e-0000-4000-8000-000000000005", 1, "80000001-1", "80000002-2", "2026-12",
+                new BigDecimal("180000"), List.of(a, b), List.of(aj));
+        assertEquals("476ff11223667cb0461988dafc514c44a3ab82e86d2c0a032fac272c70f41faf", v1);
+        assertEquals("914bc7fdf5ab4b4f20fda36be646fff5e10400ac893139352008fde7017a13f2", v2);
+        assertEquals("3aff0a044a00951dacf66a13873022eea47a05dc6b822d4b252816c31dbb985f", c1);
+    }
 }

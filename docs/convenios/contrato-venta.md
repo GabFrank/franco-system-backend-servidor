@@ -36,4 +36,7 @@ una línea por empresa + anexo; crédito repuesto por DESCUENTO_APLICADO y reaju
 (suma ≤ descontable); una deuda CONVENIO por par y período tras CIERRE_CONFIRMADO.
 
 ## Huella
-SHA-256 sobre el texto canónico de `VentaRedHash` (venta y cierre). Vectores: `VentaRedHashTest` (PENDIENTE: fijar hex de referencia para Gourmet).
+SHA-256 sobre el texto canónico de `VentaRedHash` (venta y cierre). Vectores de referencia (`VentaRedHashTest.vectoresDeReferencia`, entradas completas ahí):
+- venta1 (v1, 150.000, 2026-12, sucursal 13, fecha 2026-12-31T23:59:59-03:00): `476ff11223667cb0461988dafc514c44a3ab82e86d2c0a032fac272c70f41faf`
+- venta2 (v3, 85.000, 2027-01 fuera de término, sin sucursal): `914bc7fdf5ab4b4f20fda36be646fff5e10400ac893139352008fde7017a13f2`
+- cierre1 (2 ventas + 1 ajuste de −20.000, total 180.000): `3aff0a044a00951dacf66a13873022eea47a05dc6b822d4b252816c31dbb985f`

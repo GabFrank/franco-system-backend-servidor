@@ -1,0 +1,321 @@
+package com.franco.dev.convenio;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.franco.dev.FrancoSystemsApplication;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.web.context.WebServerApplicationContext;
+import org.springframework.boot.web.server.LocalServerPort;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.support.HttpRequestWrapper;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.client.RestTemplate;
+
+import java.math.BigDecimal;
+import java.net.URI;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.util.*;
+import java.util.concurrent.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * F4 v2 (venta por venta) punta a punta entre DOS instancias del central (#746): Farmacia (segundo contexto,
+ * alpha_farmacia_it) es la VENDEDORA y Bodega (contexto del test, alpha_it) la EMPLEADORA. HTTP real por la bandeja.
+ *
+ * NO corre en CI: -Dit.convenio.db2=jdbc:postgresql://.../alpha_farmacia_it.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "convenio.red.enabled=true", "convenio.propio.nombre=Bodega IT", "convenio.propio.ruc=80011111-1",
+        "convenio.bandeja.demora-inicial-ms=3600000", "convenio.vencidos.demora-inicial-ms=3600000"})
+@ActiveProfiles({"dev", "user-dev"})
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "it.convenio.db2", matches = "jdbc:.*")
+class ConvenioVentaRedIT {
+
+    static {
+        graphql.parser.ParserOptions.setDefaultSdlParserOptions(graphql.parser.ParserOptions.getDefaultSdlParserOptions()
+                .transform(b -> b.maxTokens(500_000)));
+        graphql.parser.ParserOptions.setDefaultParserOptions(graphql.parser.ParserOptions.getDefaultParserOptions()
+                .transform(b -> b.maxTokens(500_000)));
+        graphql.parser.ParserOptions.setDefaultOperationParserOptions(graphql.parser.ParserOptions.getDefaultOperationParserOptions()
+                .transform(b -> b.maxTokens(500_000)));
+    }
+
+    static final long PAR_EN_BODEGA = 900002L;   // Farmacia vista desde Bodega
+    static final long PAR_EN_FARMACIA = 900001L; // Bodega vista desde Farmacia
+    static final long SUC = 1L; // ids explícitos (max+1): la secuencia de la copia va atrás de los datos replicados
+    // Documentos de prueba: 7788994xx.
+
+    @LocalServerPort private int puertoBodega;
+    @Autowired private JdbcTemplate bJdbc;
+    @Autowired private BandejaSalidaService bBandeja;
+    @Autowired private EmpresaParService bEmpresas;
+    @Autowired private ConvenioConfig bConfig;
+    @Autowired private ObjectMapper objectMapper;
+    @Autowired private PlatformTransactionManager bTx;
+    @Autowired private ConvenioTokenService bTokens;
+    @Autowired private VentaRedService bVentas;
+    @Autowired private VentaRedDescuentos bDescuentos;
+    @Autowired private CierrePeriodoService bCierres;
+
+    private ConfigurableApplicationContext farmacia;
+    private int puertoFarmacia;
+    private JdbcTemplate fJdbc;
+    private VentaRedService fVentas;
+    private CierrePeriodoService fCierres;
+    private com.franco.dev.service.rrhh.CreditoConvenioService fCredito;
+
+    @BeforeAll
+    void levantarFarmacia() {
+        String url = System.getProperty("it.convenio.db2");
+        farmacia = new SpringApplicationBuilder(FrancoSystemsApplication.class)
+                .profiles("dev", "user-dev")
+                .initializers(ctx -> ctx.getBeanFactory().registerSingleton("sinClasesDeTest", new ConvenioDeudaIT.SinClasesDeTest()))
+                .run("--server.port=0", "--spring.jpa.properties.hibernate.search.backend.directory.root=/estacion/tmp/lucene-farmacia-it",
+                        "--spring.datasource.url=" + url, "--spring.flyway.url=" + url,
+                        "--convenio.red.enabled=true", "--convenio.propio.nombre=Farmacia IT", "--convenio.propio.ruc=80022222-2",
+                        "--convenio.bandeja.demora-inicial-ms=3600000", "--convenio.vencidos.demora-inicial-ms=3600000",
+                        "--spring.jmx.enabled=false", "--spring.application.admin.enabled=false");
+        puertoFarmacia = ((WebServerApplicationContext) farmacia).getWebServer().getPort();
+        fJdbc = farmacia.getBean(JdbcTemplate.class);
+        fVentas = farmacia.getBean(VentaRedService.class);
+        fCierres = farmacia.getBean(CierrePeriodoService.class);
+    }
+
+    @AfterAll
+    void bajarFarmacia() {
+        if (farmacia != null) farmacia.close();
+    }
+
+    @BeforeEach
+    void pares() {
+        limpiar();
+        Long cliB = bJdbc.queryForObject("select min(id) from personas.cliente where id > 0", Long.class);
+        Long proB = bJdbc.queryForObject("select min(id) from personas.proveedor", Long.class);
+        Long cliF = fJdbc.queryForObject("select min(id) from personas.cliente where id > 0", Long.class);
+        Long proF = fJdbc.queryForObject("select min(id) from personas.proveedor", Long.class);
+        bJdbc.update("insert into convenio.empresa_par (id, nombre, ruc, url_api, rol, activo, inicio_red, cliente_id, proveedor_id)"
+                + " values (?, 'Farmacia IT', '80022222-2', 'https://farmacia.invalid', 'AMBAS', true, date '2026-11-01', ?, ?)", PAR_EN_BODEGA, cliB, proB);
+        fJdbc.update("insert into convenio.empresa_par (id, nombre, ruc, url_api, rol, activo, inicio_red, cliente_id, proveedor_id)"
+                + " values (?, 'Bodega IT', '80011111-1', 'https://bodega.invalid', 'AMBAS', true, date '2026-11-01', ?, ?)", PAR_EN_FARMACIA, cliF, proF);
+        String claveParaFarmacia = farmacia.getBean(ConvenioTokenService.class).emitir(PAR_EN_FARMACIA, "it");
+        String claveParaBodega = bTokens.emitir(PAR_EN_BODEGA, "it");
+        System.setProperty("CONVENIO_PAR_" + PAR_EN_BODEGA + "_TOKEN", claveParaFarmacia);
+        System.setProperty("CONVENIO_PAR_" + PAR_EN_FARMACIA + "_TOKEN", claveParaBodega);
+    }
+
+    @AfterEach
+    void limpiar() {
+        for (JdbcTemplate j : Arrays.asList(bJdbc, fJdbc)) {
+            j.update("delete from rrhh.liquidacion_item where referencia_tipo = 'CONVENIO_RED'");
+            for (String t : new String[]{"venta_red_evento", "venta_red_descuento", "venta_red_ajuste"})
+                j.update("delete from convenio." + t + " where venta_red_id in (select id from convenio.venta_red where empresa_par_id in (?,?))", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from convenio.venta_red where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from convenio.cierre_periodo where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from convenio.periodo_cerrado where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from convenio.limite_empleadora where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from convenio.adhesion where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from convenio.deuda_evento where deuda_id in (select id from convenio.deuda_empresa where empresa_par_id in (?,?))", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("update convenio.deuda_empresa set movimiento_cliente_id = null where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from convenio.deuda_empresa where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from financiero.venta_credito_cuota where venta_credito_id in (select vc.id from financiero.venta_credito vc join personas.cliente c on c.id = vc.cliente_id join personas.persona p on p.id = c.persona_id where p.documento like '7788994%')");
+            j.update("delete from financiero.venta_credito where cliente_id in (select c.id from personas.cliente c join personas.persona p on p.id = c.persona_id where p.documento like '7788994%')");
+            j.update("delete from convenio.vinculo where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from convenio.recibido where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from convenio.bandeja_salida where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from convenio.auditoria_llamada where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from convenio.token_tecnico where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from convenio.empresa_par where id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from personas.funcionario where persona_id in (select id from personas.persona where documento like '7788994%')");
+            j.update("delete from personas.cliente where persona_id in (select id from personas.persona where documento like '7788994%')");
+            j.update("delete from personas.persona where documento like '7788994%'");
+        }
+    }
+
+    // ---- ayudas ----
+
+    private ConvenioBandejaScheduler scheduler(ConfigurableApplicationContext ctx, int puertoDestino) {
+        RestTemplate rt = new RestTemplate(new SimpleClientHttpRequestFactory());
+        rt.getInterceptors().add((req, body, exec) -> exec.execute(new HttpRequestWrapper(req) {
+            @Override
+            public URI getURI() {
+                return URI.create("http://localhost:" + puertoDestino + req.getURI().getPath());
+            }
+        }, body));
+        ConvenioConfig cfg = ctx == null ? bConfig : ctx.getBean(ConvenioConfig.class);
+        BandejaSalidaService bandeja = ctx == null ? bBandeja : ctx.getBean(BandejaSalidaService.class);
+        EmpresaParService empresas = ctx == null ? bEmpresas : ctx.getBean(EmpresaParService.class);
+        return new ConvenioBandejaScheduler(cfg, bandeja, empresas, new ConvenioParCliente(rt, objectMapper, cfg));
+    }
+
+    private int bodegaEnvia() {
+        return scheduler(null, puertoFarmacia).procesar(50);
+    }
+
+    private int farmaciaEnvia() {
+        return scheduler(farmacia, puertoBodega).procesar(50);
+    }
+
+    private <T> T enBodega(java.util.function.Supplier<T> s) {
+        return new TransactionTemplate(bTx).execute(st -> s.get());
+    }
+
+    private <T> T enFarmacia(java.util.function.Supplier<T> s) {
+        return new TransactionTemplate(farmacia.getBean(PlatformTransactionManager.class)).execute(st -> s.get());
+    }
+
+    /** Funcionario en Bodega y su cliente vinculado en Farmacia (como lo deja la F3). Devuelve [funcionarioId, clienteId]. */
+    private long[] conveniado(String documento, String nombre) {
+        Long pid = bJdbc.queryForObject("insert into personas.persona (nombre, documento) values (?,?) returning id", Long.class, nombre, documento);
+        Long fid = bJdbc.queryForObject("insert into personas.funcionario (persona_id, activo, fecha_ingreso) values (?, true, now()) returning id", Long.class, pid);
+        bJdbc.update("insert into convenio.adhesion (funcionario_id, empresa_par_id, tipo, activo, constancia) values (?, ?, 'COMPLETA', true, 'it')", fid, PAR_EN_BODEGA);
+        Long fpid = fJdbc.queryForObject("insert into personas.persona (nombre, documento) values (?,?) returning id", Long.class, nombre, documento);
+        Long cid = fJdbc.queryForObject("insert into personas.cliente (persona_id, credito, tipo, activo) values (?,500000,cast('CONVENIADO' as personas.tipo_cliente),true) returning id",
+                Long.class, fpid);
+        fJdbc.update("insert into convenio.vinculo (empresa_par_id, tipo_doc, documento_canonico, id_remoto, cliente_id, estado, version, nombre_remoto)"
+                + " values (?, 'CI', ?, ?, ?, 'ACTIVO', 1, ?)", PAR_EN_FARMACIA, documento, String.valueOf(fid), cid, nombre);
+        return new long[]{fid, cid};
+    }
+
+    /** Venta a crédito en Farmacia con una cuota. Devuelve el id de la venta_credito. */
+    private long venta(long clienteId, LocalDateTime creadoEn, long valor) {
+        Long vc = fJdbc.queryForObject("insert into financiero.venta_credito (id, sucursal_id, cliente_id, cantidad_cuotas, valor_total, saldo_total, estado, creado_en)"
+                + " values ((select coalesce(max(id), 0) + 1 from financiero.venta_credito where sucursal_id = ?),?,?,1,?,?,cast('ABIERTO' as financiero.estado_venta_credito),?) returning id",
+                Long.class, SUC, SUC, clienteId, valor, valor, Timestamp.valueOf(creadoEn));
+        fJdbc.update("insert into financiero.venta_credito_cuota (id, venta_credito_id, sucursal_id, valor, activo, vencimiento, creado_en)"
+                + " values ((select coalesce(max(id), 0) + 1 from financiero.venta_credito_cuota where sucursal_id = ?),?,?,?,true,?,?)",
+                SUC, vc, SUC, valor, Timestamp.valueOf(creadoEn.plusDays(30)), Timestamp.valueOf(creadoEn));
+        return vc;
+    }
+
+    private Map<String, Object> ventaRed(JdbcTemplate j, String rol) {
+        return j.queryForMap("select *, uuid::text as u from convenio.venta_red where rol = ? and empresa_par_id in (?,?) order by id desc limit 1",
+                rol, PAR_EN_BODEGA, PAR_EN_FARMACIA);
+    }
+
+    private static void monto(long esperado, Object v) {
+        assertEquals(0, BigDecimal.valueOf(esperado).compareTo(new BigDecimal(v.toString())), "monto " + v);
+    }
+
+    private int emitir() {
+        return enFarmacia(() -> fVentas.emitirPar(PAR_EN_FARMACIA));
+    }
+
+    // ---- 1 + 19: venta → VIGENTE en la empleadora; la anterior a inicio_red no viaja (sincronización inicial desde inicio_red) ----
+    @Test
+    void ventaViajaYQuedaVigente() {
+        long[] a = conveniado("778899401", "IT RED ANA");
+        venta(a[1], LocalDateTime.of(2026, 10, 31, 23, 0), 40000); // antes de inicio_red
+        venta(a[1], LocalDateTime.of(2026, 11, 10, 10, 0), 150000);
+        assertEquals(1, emitir());
+        assertEquals(0, emitir()); // ya emitida
+        Map<String, Object> vf = ventaRed(fJdbc, "VENDEDORA");
+        assertEquals("2026-11", vf.get("periodo"));
+        assertEquals(1, farmaciaEnvia());
+        Map<String, Object> vb = ventaRed(bJdbc, "EMPLEADORA");
+        assertEquals(vf.get("u"), vb.get("u"));
+        assertEquals("VIGENTE", vb.get("estado"));
+        assertEquals(a[0], ((Number) vb.get("funcionario_id")).longValue());
+        monto(150000, vb.get("monto"));
+    }
+
+    // ---- 2: cancelación → ANULADA en las dos ----
+    @Test
+    void ventaCanceladaQuedaAnulada() {
+        long[] a = conveniado("778899402", "IT RED BETO");
+        long vc = venta(a[1], LocalDateTime.of(2026, 11, 10, 10, 0), 90000);
+        emitir();
+        farmaciaEnvia();
+        fJdbc.update("update financiero.venta_credito set estado = cast('CANCELADO' as financiero.estado_venta_credito) where id = ? and sucursal_id = ?", vc, SUC);
+        assertEquals(1, emitir());
+        assertEquals("ANULADA", ventaRed(fJdbc, "VENDEDORA").get("estado"));
+        assertEquals(1, farmaciaEnvia());
+        assertEquals("ANULADA", ventaRed(bJdbc, "EMPLEADORA").get("estado"));
+    }
+
+    // ---- 3 + 4: reclamo → fuera del descuento; rechazado → vuelve a VIGENTE ----
+    @Test
+    void reclamoSaleDelDescuentoYVuelveAlRechazarse() {
+        long[] a = conveniado("778899403", "IT RED CARLA");
+        venta(a[1], LocalDateTime.of(2026, 11, 10, 10, 0), 80000);
+        emitir();
+        farmaciaEnvia();
+        String u = String.valueOf(ventaRed(bJdbc, "EMPLEADORA").get("u"));
+        enBodega(() -> bVentas.reclamar(u, "NO_RECONOCIDA", "dice que no compró", null));
+        assertTrue(bDescuentos.planificar(a[0], "2026-11", new BigDecimal("1000000"), null, null).isEmpty());
+        assertEquals(1, bodegaEnvia());
+        assertEquals("EN_RECLAMO", ventaRed(fJdbc, "VENDEDORA").get("estado"));
+        enFarmacia(() -> fVentas.rechazarReclamo(u, "ticket firmado por el funcionario", null));
+        assertEquals(1, farmaciaEnvia());
+        assertEquals("VIGENTE", ventaRed(bJdbc, "EMPLEADORA").get("estado"));
+        List<VentaRedDescuentos.Linea> plan = bDescuentos.planificar(a[0], "2026-11", new BigDecimal("1000000"), null, null);
+        assertEquals(1, plan.size());
+        monto(80000, plan.get(0).monto);
+        assertEquals("COMPRAS EN Farmacia IT - 2026-11", plan.get(0).descripcion);
+    }
+
+    // ---- 7 + 12 + 13: descuento repone el crédito; cierre confirmado → deuda única ----
+    @Test
+    void descuentoReponeCreditoYCierreCreaDeudaUnica() {
+        long[] a = conveniado("778899404", "IT RED DANI");
+        venta(a[1], LocalDateTime.of(2026, 11, 10, 10, 0), 100000);
+        venta(a[1], LocalDateTime.of(2026, 11, 20, 10, 0), 50000);
+        emitir();
+        assertEquals(2, farmaciaEnvia());
+        // Tope parcial: entra 120.000 de 150.000, prioridad por fecha.
+        List<VentaRedDescuentos.Linea> plan = bDescuentos.planificar(a[0], "2026-11", new BigDecimal("120000"), "MENSUAL", -1L);
+        assertEquals(1, plan.size());
+        monto(120000, plan.get(0).monto);
+        Map<String, Object> r = new HashMap<>();
+        r.put("par_id", PAR_EN_BODEGA);
+        r.put("monto", plan.get(0).monto);
+        r.put("item_id", null);
+        enBodega(() -> {
+            bDescuentos.sincronizar("MENSUAL", -1L, a[0], "2026-11", Collections.singletonList(r));
+            return null;
+        });
+        assertEquals(2, bodegaEnvia()); // DESCUENTO_APLICADO x2 (100.000 + 20.000)
+        monto(120000, fJdbc.queryForObject("select sum(monto_descontado) from convenio.venta_red_descuento where rol = 'VENDEDORA' and vigente", BigDecimal.class));
+        // Cierre del período: la vendedora lo emite, la empleadora confirma, la deuda se crea sola por 150.000.
+        BigDecimal total = enFarmacia(() -> fCierres.cerrar(PAR_EN_FARMACIA, "2026-11"));
+        monto(150000, total);
+        assertEquals(1, farmaciaEnvia());
+        assertEquals("CONFIRMADO", bJdbc.queryForObject("select estado from convenio.cierre_periodo where rol = 'EMPLEADORA' and empresa_par_id = ?", String.class, PAR_EN_BODEGA));
+        assertEquals(1, bodegaEnvia()); // CIERRE_CONFIRMADO → deuda propuesta
+        assertEquals("CONFIRMADO", fJdbc.queryForObject("select estado from convenio.cierre_periodo where rol = 'VENDEDORA' and empresa_par_id = ?", String.class, PAR_EN_FARMACIA));
+        farmaciaEnvia(); // DEUDA_PROPUESTA → Bodega la confirma sola
+        Map<String, Object> db = bJdbc.queryForMap("select * from convenio.deuda_empresa where empresa_par_id = ? and tipo = 'CONVENIO'", PAR_EN_BODEGA);
+        monto(150000, db.get("monto"));
+        // Revertir (borrador rearmado): el crédito vuelve a ocuparse.
+        enBodega(() -> bDescuentos.revertir("MENSUAL", -1L, "BORRADOR_REARMADO"));
+        assertEquals(2, bodegaEnvia());
+        assertEquals(0, fJdbc.queryForObject("select count(*) from convenio.venta_red_descuento where rol = 'VENDEDORA' and vigente", Integer.class));
+    }
+
+    // ---- 8 + 9: venta en tránsito al cierre → el cierre la trae; venta emitida después del cierre → fuera de término ----
+    @Test
+    void cierreTraeVentaEnTransitoYLaTardiaVaAlMesSiguiente() {
+        long[] a = conveniado("778899405", "IT RED EMA");
+        venta(a[1], LocalDateTime.of(2026, 11, 30, 23, 59, 59), 70000);
+        emitir(); // queda en la bandeja, sin enviar
+        enFarmacia(() -> fCierres.cerrar(PAR_EN_FARMACIA, "2026-11"));
+        venta(a[1], LocalDateTime.of(2026, 11, 30, 23, 0), 30000); // replicada tarde
+        emitir();
+        Map<String, Object> tardia = ventaRed(fJdbc, "VENDEDORA");
+        assertEquals("2026-12", tardia.get("periodo"));
+        assertEquals(Boolean.TRUE, tardia.get("fuera_termino"));
+        // Se entrega solo el cierre primero (simula desorden): la empleadora crea la venta desde el cierre.
+        fJdbc.update("update convenio.bandeja_salida set proximo_intento = now() + interval '1 hour' where tipo = 'VENTA_CONVENIO'");
+        farmaciaEnvia();
+        assertEquals("CONFIRMADO", bJdbc.queryForObject("select estado from convenio.cierre_periodo where rol = 'EMPLEADORA'", String.class));
+        assertEquals(1, bJdbc.queryForObject("select count(*) from convenio.venta_red where rol = 'EMPLEADORA' and periodo = '2026-11'", Integer.class));
+    }
+}

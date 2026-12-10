@@ -203,6 +203,11 @@ public class CierrePeriodoService {
                 diferencias.add(vu + ": acá " + ne + " v" + nv + ", en el cierre v" + ver);
                 continue;
             }
+            if (nv >= ver && "EN_RECLAMO".equals(ne) && !"EN_RECLAMO".equals(String.valueOf(v.get("estado")))) {
+                // Reclamo nuestro que se cruzó con el cierre: no se confirma una venta reclamada; la vendedora reemite al recibirlo.
+                diferencias.add(vu + ": acá EN_RECLAMO, en el cierre " + v.get("estado"));
+                continue;
+            }
             if (nv < ver) {
                 // El cambio de la vendedora todavía no llegó: el cierre trae su versión (ella es la dueña del monto y del estado).
                 jdbc.update("update convenio.venta_red set version = ?, estado = ?, monto = ? where id = ?", ver, v.get("estado"),

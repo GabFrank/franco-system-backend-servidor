@@ -609,4 +609,101 @@ class ConvenioVentaRedIT {
         assertEquals("ANULADA", ventaRed(bJdbc, "EMPLEADORA").get("estado"));
         assertEquals("ANULADA", ventaRed(fJdbc, "VENDEDORA").get("estado"));
     }
+
+    // ---- 19: sincronización inicial: ventas del mes cargadas antes de prender la red viajan todas en la primera emisión ----
+    @Test
+    void sincronizacionInicialEmiteTodoDesdeInicioRed() {
+        long[] a = conveniado("778899420", "IT RED SINC");
+        venta(a[1], LocalDateTime.of(2026, 10, 30, 9, 0), 11000); // antes de inicio_red: no viaja
+        for (int d = 1; d <= 6; d++) venta(a[1], LocalDateTime.of(2026, 11, d, 9, 0), 10000L * d);
+        assertEquals(6, emitir());
+        assertEquals(0, emitir());
+        farmaciaEnvia();
+        assertEquals(6, bJdbc.queryForObject("select count(*) from convenio.venta_red where rol = 'EMPLEADORA' and empresa_par_id = ? and estado = 'VIGENTE'",
+                Integer.class, PAR_EN_BODEGA));
+        monto(210000, bJdbc.queryForObject("select sum(monto) from convenio.venta_red where rol = 'EMPLEADORA' and empresa_par_id = ?", BigDecimal.class, PAR_EN_BODEGA));
+        assertEquals(0, bJdbc.queryForObject("select count(*) from convenio.venta_red where rol = 'EMPLEADORA' and empresa_par_id = ? and periodo <> '2026-11'",
+                Integer.class, PAR_EN_BODEGA));
+    }
+
+    // ---- 10: reclamo que se cruza con el cierre → el cierre se reemite (v2) sin esa venta y la deuda sale una sola vez ----
+    @Test
+    void reclamoCruzadoConElCierreReemiteV2YUnaSolaDeuda() {
+        long[] a = conveniado("778899421", "IT RED CRUCE");
+        venta(a[1], LocalDateTime.of(2026, 11, 5, 10, 0), 80000);
+        emitir();
+        farmaciaEnvia();
+        String u = String.valueOf(ventaRed(bJdbc, "EMPLEADORA").get("u"));
+        venta(a[1], LocalDateTime.of(2026, 11, 6, 10, 0), 50000);
+        emitir();
+        farmaciaEnvia();
+        monto(130000, enFarmacia(() -> fCierres.cerrar(PAR_EN_FARMACIA, "2026-11"))); // v1 en la bandeja, sin enviar
+        enBodega(() -> bVentas.reclamar(u, "NO_RECONOCIDA", "cruzado con el cierre", null)); // reclamo en la bandeja de Bodega
+        farmaciaEnvia(); // CIERRE_PERIODO v1 llega con la venta ya en reclamo acá
+        bodegaEnvia();   // RECLAMO_ABIERTO + respuesta al v1
+        farmaciaEnvia();
+        bodegaEnvia();
+        // Lo pendiente de reemitir se reemite como hace el scheduler.
+        for (Map<String, Object> r : enFarmacia(() -> fCierres.pendientesDeReemitir()))
+            enFarmacia(() -> fCierres.cerrar(((Number) r.get("empresa_par_id")).longValue(), String.valueOf(r.get("periodo"))));
+        for (int i = 0; i < 3; i++) { farmaciaEnvia(); bodegaEnvia(); }
+        assertEquals("EN_RECLAMO", fJdbc.queryForObject("select estado from convenio.venta_red where uuid = cast(? as uuid) and rol = 'VENDEDORA'", String.class, u));
+        List<BigDecimal> deudasF = fJdbc.queryForList("select monto from convenio.deuda_empresa where empresa_par_id = ? and tipo = 'CONVENIO' and estado <> 'ANULADA'",
+                BigDecimal.class, PAR_EN_FARMACIA);
+        List<BigDecimal> deudasB = bJdbc.queryForList("select monto from convenio.deuda_empresa where empresa_par_id = ? and tipo = 'CONVENIO' and estado <> 'ANULADA'",
+                BigDecimal.class, PAR_EN_BODEGA);
+        System.out.println("IT_CRUCE deudasF=" + deudasF + " deudasB=" + deudasB + " cierres=" + fJdbc.queryForList(
+                "select version, total, estado, reemitir from convenio.cierre_periodo where empresa_par_id = ?", PAR_EN_FARMACIA));
+        assertEquals(1, deudasF.size(), "una sola deuda en la vendedora");
+        assertEquals(1, deudasB.size(), "una sola deuda en la empleadora");
+        assertEquals(0, deudasF.get(0).compareTo(deudasB.get(0)));
+        monto(50000, deudasF.get(0)); // la venta en reclamo no entra
+    }
+
+    // ---- 13: cambio después del cierre confirmado con deuda → la deuda no se toca; ajuste al cierre siguiente ----
+    @Test
+    void anulacionDespuesDeLaDeudaVaAjusteAlCierreSiguiente() {
+        long[] a = conveniado("778899422", "IT RED POST");
+        long vc = venta(a[1], LocalDateTime.of(2026, 11, 5, 10, 0), 70000);
+        venta(a[1], LocalDateTime.of(2026, 11, 6, 10, 0), 30000);
+        emitir();
+        farmaciaEnvia();
+        monto(100000, enFarmacia(() -> fCierres.cerrar(PAR_EN_FARMACIA, "2026-11")));
+        for (int i = 0; i < 3; i++) { farmaciaEnvia(); bodegaEnvia(); }
+        monto(100000, bJdbc.queryForObject("select monto from convenio.deuda_empresa where empresa_par_id = ? and tipo = 'CONVENIO'", BigDecimal.class, PAR_EN_BODEGA));
+        fJdbc.update("update financiero.venta_credito set estado = cast('CANCELADO' as financiero.estado_venta_credito) where id = ? and sucursal_id = ?", vc, SUC);
+        emitir();
+        for (int i = 0; i < 2; i++) { farmaciaEnvia(); bodegaEnvia(); }
+        assertTrue(enFarmacia(() -> fCierres.pendientesDeReemitir()).isEmpty(), "un cierre confirmado no se reemite");
+        assertEquals(1, fJdbc.queryForObject("select count(*) from convenio.deuda_empresa where empresa_par_id = ? and tipo = 'CONVENIO'", Integer.class, PAR_EN_FARMACIA));
+        monto(100000, fJdbc.queryForObject("select monto from convenio.deuda_empresa where empresa_par_id = ? and tipo = 'CONVENIO'", BigDecimal.class, PAR_EN_FARMACIA));
+        // Diciembre: una venta de 40.000 y el ajuste de -70.000 → cierre de -30.000 (queda a favor de la empleadora, sin deuda nueva).
+        venta(a[1], LocalDateTime.of(2026, 12, 3, 10, 0), 40000);
+        emitir();
+        farmaciaEnvia();
+        monto(-30000, enFarmacia(() -> fCierres.cerrar(PAR_EN_FARMACIA, "2026-12")));
+        for (int i = 0; i < 3; i++) { farmaciaEnvia(); bodegaEnvia(); }
+        assertEquals("CONFIRMADO", bJdbc.queryForObject("select estado from convenio.cierre_periodo where rol = 'EMPLEADORA' and empresa_par_id = ? and periodo = '2026-12'",
+                String.class, PAR_EN_BODEGA));
+        assertEquals(1, bJdbc.queryForObject("select count(*) from convenio.deuda_empresa where empresa_par_id = ? and tipo = 'CONVENIO'", Integer.class, PAR_EN_BODEGA));
+    }
+
+    // ---- 6: «no descontar» sobre una venta ya descontada se rechaza ----
+    @Test
+    void noDescontarSobreVentaDescontadaSeRechaza() {
+        long[] a = conveniado("778899423", "IT RED NODESC");
+        venta(a[1], LocalDateTime.of(2026, 11, 8, 10, 0), 60000);
+        emitir();
+        farmaciaEnvia();
+        String u = String.valueOf(ventaRed(bJdbc, "EMPLEADORA").get("u"));
+        Map<String, Object> r = new HashMap<>();
+        r.put("par_id", PAR_EN_BODEGA);
+        r.put("monto", new BigDecimal("60000"));
+        r.put("item_id", null);
+        enBodega(() -> { bDescuentos.sincronizar("MENSUAL", -21L, a[0], "2026-11", Collections.singletonList(r)); return null; });
+        IllegalArgumentException ex = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> enBodega(() -> bVentas.noDescontar(u, "la empresa lo asume", null)));
+        assertEquals("Ya descontada: reclamala", ex.getMessage());
+        assertEquals("VIGENTE", ventaRed(bJdbc, "EMPLEADORA").get("estado"));
+    }
 }

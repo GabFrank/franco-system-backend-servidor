@@ -133,3 +133,14 @@ CREATE TABLE IF NOT EXISTS convenio.periodo_cerrado (
     cerrado_en      timestamp NOT NULL DEFAULT now(),
     PRIMARY KEY (empresa_par_id, periodo)
 );
+
+-- EMPLEADORA: límite que le asignó a cada funcionario propio en cada empresa par (LIMITE_ASIGNADO). La suma por
+-- funcionario no pasa de lo descontable del sueldo (se valida al asignar).
+CREATE TABLE IF NOT EXISTS convenio.limite_empleadora (
+    funcionario_id  bigint NOT NULL REFERENCES personas.funcionario (id),
+    empresa_par_id  bigint NOT NULL REFERENCES convenio.empresa_par (id),
+    limite          numeric(18,0) NOT NULL CHECK (limite >= 0),
+    usuario_id      bigint NULL,
+    actualizado_en  timestamp NOT NULL DEFAULT now(),
+    PRIMARY KEY (funcionario_id, empresa_par_id)
+);

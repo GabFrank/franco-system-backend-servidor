@@ -43,7 +43,7 @@ public class ReciboFiniquitoJrxmlTest {
         List<Row> rows = Arrays.asList(
                 new Row("SALARIO DEL MES (22 DIAS TRABAJADOS)", "2.566.667"),
                 new Row("VACACIONES NO GOZADAS (7 DIAS)", "1.009.653"),
-                new Row("DESCUENTO IPS", "(389.437)"));
+                new Row("DESCUENTO IPS", "-389.437"));
         JasperPrint print = JasperFillManager.fillReport(jr, p, new JRBeanCollectionDataSource(rows));
         byte[] pdf = JasperExportManager.exportReportToPdf(print);
         org.junit.jupiter.api.Assertions.assertTrue(pdf != null && pdf.length > 0);

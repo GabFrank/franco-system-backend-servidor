@@ -50,6 +50,12 @@ type LiquidacionSueldo {
     creadoEn: Date
 }
 
+# Como mostrar las cuotas de compras a credito del convenio (#764): una fila con este texto si consolidar.
+type LiquidacionAgrupacionCredito {
+    consolidar: Boolean
+    descripcion: String
+}
+
 type LiquidacionSueldoPage {
     getTotalPages: Int
     getTotalElements: Int
@@ -68,6 +74,7 @@ extend type Query {
     liquidacionesPorPeriodo(periodo: String!): [LiquidacionSueldo]
     liquidacionesPage(page: Int = 0, size: Int = 20, funcionarioId: ID, funcionarioNombre: String, periodo: String, estado: LiquidacionSueldoEstado): LiquidacionSueldoPage
     liquidacionItems(liquidacionId: ID!): [LiquidacionItem]
+    liquidacionAgrupacionCredito: LiquidacionAgrupacionCredito
     imprimirReciboLiquidacion(id: ID!, anchoMm: Int, escpos: Boolean): String
     # Buscador del rol RRHH SUCURSAL: funcionarios de las sucursales a su cargo, hasta 30 por nombre.
     funcionariosACargo(texto: String, soloActivos: Boolean = true): [Funcionario]

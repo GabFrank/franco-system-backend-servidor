@@ -32,6 +32,10 @@ type ConvenioCierrePeriodo {
     estado: String
     detalle_descuadre: String
     deuda_uuid: String
+    saldo_anterior: String
+    cierre_anterior_uuid: String
+    arrastrado_en: String
+    saldo_cancelado_deuda: String
 }
 
 type ConvenioAnexoLinea {
@@ -71,5 +75,6 @@ extend type Mutation {
     convenioLimiteAsignar(empresaParId: ID!, funcionarioId: ID!, limite: String!, descontable: String): Boolean
     convenioDescuentoManual(empresaParId: ID!, periodo: String!, excepciones: [String]): Int
     convenioCerrarPeriodo(empresaParId: ID!, periodo: String!): String
+    convenioCierreCancelarSaldo(empresaParId: ID!, periodo: String!): String
     convenioEmpresaParRed(empresaParId: ID!, liquidaEnSistema: Boolean, inicioRed: String, motivo: String!): Int
 }

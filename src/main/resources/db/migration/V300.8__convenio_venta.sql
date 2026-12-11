@@ -132,6 +132,12 @@ CREATE TABLE IF NOT EXISTS convenio.cierre_periodo (
     -- Vendedora: cambió una venta del cierre antes de confirmarse; el scheduler lo reemite con version+1.
     reemitir        boolean NOT NULL DEFAULT false,
     deuda_uuid      uuid NULL,
+    -- Saldo negativo de un cierre anterior confirmado (a favor de la empleadora) que se descuenta en este.
+    saldo_anterior  numeric(18,0) NOT NULL DEFAULT 0,
+    cierre_anterior_uuid uuid NULL,
+    -- Cierre negativo: período del cierre que lo absorbió, o la deuda con que el responsable lo canceló a mano.
+    arrastrado_en   varchar(7) NULL,
+    saldo_cancelado_deuda uuid NULL,
     creado_en       timestamp NOT NULL DEFAULT now(),
     actualizado_en  timestamp NOT NULL DEFAULT now(),
     CONSTRAINT uq_cierre_periodo UNIQUE (empresa_par_id, rol, periodo)

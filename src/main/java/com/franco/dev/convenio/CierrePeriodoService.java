@@ -103,16 +103,29 @@ public class CierrePeriodoService {
             m.put("monto", VentaRedHash.monto((BigDecimal) a.get("monto")));
             la.add(m);
         }
+        // Saldo negativo de un cierre anterior confirmado y no cancelado a mano: se descuenta en este.
+        List<Map<String, Object>> neg = jdbc.queryForList("select id, uuid::text as uuid_txt, total from convenio.cierre_periodo"
+                + " where empresa_par_id = ? and rol = 'VENDEDORA' and estado = 'CONFIRMADO' and total < 0 and periodo < ?"
+                + " and saldo_cancelado_deuda is null and (arrastrado_en is null or arrastrado_en = ?) order by periodo desc limit 1 for update",
+                par, periodo, periodo);
+        String cierreAnterior = neg.isEmpty() ? null : String.valueOf(neg.get(0).get("uuid_txt"));
+        BigDecimal saldoAnterior = neg.isEmpty() ? BigDecimal.ZERO : (BigDecimal) neg.get(0).get("total");
+        if (!neg.isEmpty()) {
+            jdbc.update("update convenio.cierre_periodo set arrastrado_en = ? where id = ?", periodo, neg.get(0).get("id"));
+            total = total.add(saldoAnterior);
+        }
         String uuid = previo.isEmpty() ? UUID.randomUUID().toString() : String.valueOf(previo.get(0).get("uuid"));
         int version = previo.isEmpty() ? 1 : ((Number) previo.get(0).get("version")).intValue() + 1;
         String rucPar = String.valueOf(p.get("ruc"));
-        String hash = VentaRedHash.cierre(uuid, version, rucPropio, rucPar, periodo, total, lv, la);
+        String hash = VentaRedHash.cierre(uuid, version, rucPropio, rucPar, periodo, total, lv, la, cierreAnterior, saldoAnterior);
         if (previo.isEmpty())
-            jdbc.update("insert into convenio.cierre_periodo (uuid, rol, empresa_par_id, periodo, version, total, hash_sha256, estado)"
-                    + " values (cast(? as uuid), 'VENDEDORA', ?, ?, ?, ?, ?, 'PROPUESTO')", uuid, par, periodo, version, total, hash);
+            jdbc.update("insert into convenio.cierre_periodo (uuid, rol, empresa_par_id, periodo, version, total, hash_sha256, estado,"
+                    + " saldo_anterior, cierre_anterior_uuid) values (cast(? as uuid), 'VENDEDORA', ?, ?, ?, ?, ?, 'PROPUESTO', ?, cast(? as uuid))",
+                    uuid, par, periodo, version, total, hash, saldoAnterior, cierreAnterior);
         else
             jdbc.update("update convenio.cierre_periodo set version = ?, total = ?, hash_sha256 = ?, estado = 'PROPUESTO', reemitir = false,"
-                    + " detalle_descuadre = null, actualizado_en = now() where id = ?", version, total, hash, previo.get(0).get("id"));
+                    + " detalle_descuadre = null, saldo_anterior = ?, cierre_anterior_uuid = cast(? as uuid), actualizado_en = now() where id = ?",
+                    version, total, hash, saldoAnterior, cierreAnterior, previo.get(0).get("id"));
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("cierreUuid", uuid);
         m.put("version", version);
@@ -122,6 +135,10 @@ public class CierrePeriodoService {
         m.put("total", VentaRedHash.monto(total));
         m.put("ventas", lv);
         m.put("ajustes", la);
+        if (cierreAnterior != null) {
+            m.put("cierreAnteriorUuid", cierreAnterior);
+            m.put("saldoAnterior", VentaRedHash.monto(saldoAnterior));
+        }
         m.put("huella", hash);
         bandeja.encolar(par, CIERRE_PERIODO, m);
         return total;
@@ -170,10 +187,14 @@ public class CierrePeriodoService {
         p.path("ventas").forEach(n -> lv.add(mapa(n)));
         List<Map<String, Object>> la = new ArrayList<>();
         p.path("ajustes").forEach(n -> la.add(mapa(n)));
+        String cierreAnterior = p.hasNonNull("cierreAnteriorUuid") ? VentaRedService.texto(p, "cierreAnteriorUuid") : null;
+        BigDecimal saldoAnterior = p.hasNonNull("saldoAnterior") ? new BigDecimal(VentaRedService.texto(p, "saldoAnterior")) : BigDecimal.ZERO;
+        if (saldoAnterior.signum() > 0 || (saldoAnterior.signum() < 0) != (cierreAnterior != null))
+            throw new ConvenioErrorPermanente("Saldo anterior inválido en el cierre " + uuid);
         String hash = VentaRedHash.cierre(uuid, version, VentaRedService.texto(p, "rucVendedora"), VentaRedService.texto(p, "rucEmpleadora"),
-                periodo, total, lv, la);
+                periodo, total, lv, la, cierreAnterior, saldoAnterior);
         if (!hash.equals(VentaRedService.texto(p, "huella"))) throw new ConvenioErrorPermanente("La huella del cierre " + uuid + " no coincide");
-        BigDecimal suma = BigDecimal.ZERO;
+        BigDecimal suma = saldoAnterior;
         for (Map<String, Object> v : lv) suma = suma.add(new BigDecimal(String.valueOf(v.get("monto"))));
         for (Map<String, Object> a : la) suma = suma.add(new BigDecimal(String.valueOf(a.get("monto"))));
         if (suma.compareTo(total) != 0) throw new ConvenioErrorPermanente("El total del cierre no es la suma de sus ventas y ajustes");
@@ -217,15 +238,27 @@ public class CierrePeriodoService {
             }
             jdbc.update("update convenio.venta_red set cierre_periodo = ?, monto_cerrado = monto where id = ?", periodo, n.get("id"));
         }
+        if (cierreAnterior != null) {
+            // El saldo tiene que ser el de un cierre negativo que confirmamos acá, todavía no absorbido por otro período.
+            List<Map<String, Object>> ant = jdbc.queryForList("select id, total, arrastrado_en from convenio.cierre_periodo"
+                    + " where uuid = cast(? as uuid) and rol = 'EMPLEADORA' and empresa_par_id = ? and estado = 'CONFIRMADO' for update",
+                    cierreAnterior, par);
+            if (ant.isEmpty() || ((BigDecimal) ant.get(0).get("total")).compareTo(saldoAnterior) != 0
+                    || (ant.get(0).get("arrastrado_en") != null && !periodo.equals(ant.get(0).get("arrastrado_en"))))
+                diferencias.add("saldo anterior " + VentaRedHash.monto(saldoAnterior) + " del cierre " + cierreAnterior + " no coincide con el de acá");
+            else
+                jdbc.update("update convenio.cierre_periodo set arrastrado_en = ? where id = ?", periodo, ant.get(0).get("id"));
+        }
         String estado = diferencias.isEmpty() ? "CONFIRMADO" : "DESCUADRE";
         String detalle = diferencias.isEmpty() ? null : String.join("\n", diferencias);
         if (previo.isEmpty())
             jdbc.update("insert into convenio.cierre_periodo (uuid, rol, empresa_par_id, periodo, version, total, hash_sha256, estado,"
-                    + " detalle_descuadre) values (cast(? as uuid), 'EMPLEADORA', ?, ?, ?, ?, ?, ?, ?)", uuid, par, periodo, version, total,
-                    hash, estado, detalle);
+                    + " detalle_descuadre, saldo_anterior, cierre_anterior_uuid) values (cast(? as uuid), 'EMPLEADORA', ?, ?, ?, ?, ?, ?, ?, ?,"
+                    + " cast(? as uuid))", uuid, par, periodo, version, total, hash, estado, detalle, saldoAnterior, cierreAnterior);
         else
             jdbc.update("update convenio.cierre_periodo set version = ?, total = ?, hash_sha256 = ?, estado = ?, detalle_descuadre = ?,"
-                    + " actualizado_en = now() where id = ?", version, total, hash, estado, detalle, previo.get(0).get("id"));
+                    + " saldo_anterior = ?, cierre_anterior_uuid = cast(? as uuid), actualizado_en = now() where id = ?",
+                    version, total, hash, estado, detalle, saldoAnterior, cierreAnterior, previo.get(0).get("id"));
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("cierreUuid", uuid);
         r.put("version", version);
@@ -282,8 +315,31 @@ public class CierrePeriodoService {
         if (total.signum() > 0)
             deudas.proponerDeCierre(par, deuda, total, LocalDate.now(VentaRedHash.ZONA), "CONSUMOS DE FUNCIONARIOS " + c.get("periodo"));
         else if (total.signum() < 0)
-            log.warn("CONVENIO_CIERRE_NEGATIVO par={} periodo={} total={}: queda a favor de la empleadora (gestión manual)", par,
+            log.warn("CONVENIO_CIERRE_NEGATIVO par={} periodo={} total={}: a favor de la empleadora, se descuenta del cierre siguiente", par,
                     c.get("periodo"), total);
+    }
+
+    /**
+     * Vendedora: el responsable del convenio cancela a mano el saldo negativo de un cierre confirmado, antes de que lo
+     * absorba el cierre siguiente, proponiendo una deuda a favor de la empleadora (la otra empresa la confirma como siempre).
+     */
+    @Transactional
+    public String cancelarSaldo(Long par, String periodo, Long usuarioId) {
+        List<Map<String, Object>> l = jdbc.queryForList("select * from convenio.cierre_periodo where empresa_par_id = ? and rol = 'VENDEDORA'"
+                + " and periodo = ? for update", par, periodo);
+        if (l.isEmpty()) throw new IllegalArgumentException("No hay cierre de " + periodo + " con esa empresa");
+        Map<String, Object> c = l.get(0);
+        BigDecimal total = (BigDecimal) c.get("total");
+        if (!"CONFIRMADO".equals(c.get("estado")) || total.signum() >= 0)
+            throw new IllegalArgumentException("Solo se cancela el saldo de un cierre confirmado con total negativo");
+        if (c.get("saldo_cancelado_deuda") != null) return String.valueOf(c.get("saldo_cancelado_deuda"));
+        if (c.get("arrastrado_en") != null)
+            throw new IllegalArgumentException("El saldo ya se descontó en el cierre de " + c.get("arrastrado_en"));
+        String deuda = deudas.proponer(par, "DEUDORA", "PRESTAMO", "PYG", total.negate(), LocalDate.now(VentaRedHash.ZONA), null, null, null,
+                "SALDO A FAVOR CIERRE CONVENIO " + periodo, true, usuarioId);
+        jdbc.update("update convenio.cierre_periodo set saldo_cancelado_deuda = cast(? as uuid), actualizado_en = now() where id = ?",
+                deuda, c.get("id"));
+        return deuda;
     }
 
     /** Empleadora: ¿esta deuda CONVENIO sale de un cierre confirmado acá por ese total? */

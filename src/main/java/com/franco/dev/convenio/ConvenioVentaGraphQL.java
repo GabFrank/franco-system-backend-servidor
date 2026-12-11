@@ -190,6 +190,12 @@ public class ConvenioVentaGraphQL implements GraphQLQueryResolver, GraphQLMutati
         });
     }
 
+    /** Cancela a mano el saldo negativo de un cierre (deuda a favor de la empleadora) antes de que lo absorba el cierre siguiente. */
+    public String convenioCierreCancelarSaldo(Long empresaParId, String periodo) {
+        exigir(ConvenioGraphQL.ROL_ADMIN);
+        return capturar(() -> cierres.cancelarSaldo(empresaParId, periodo, usuarioId()));
+    }
+
     public Integer convenioEmpresaParRed(Long empresaParId, Boolean liquidaEnSistema, String inicioRed, String motivo) {
         if (!seguridad.hasAnyRole(ConvenioGraphQL.ROL_ADMIN)) throw new GraphQLException("No autorizado: hace falta el rol ADMIN o CONVENIO ADMIN.");
         return capturar(() -> configuracion.configurar(empresaParId, liquidaEnSistema,

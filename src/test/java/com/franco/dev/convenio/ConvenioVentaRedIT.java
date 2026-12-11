@@ -686,6 +686,61 @@ class ConvenioVentaRedIT {
         assertEquals("CONFIRMADO", bJdbc.queryForObject("select estado from convenio.cierre_periodo where rol = 'EMPLEADORA' and empresa_par_id = ? and periodo = '2026-12'",
                 String.class, PAR_EN_BODEGA));
         assertEquals(1, bJdbc.queryForObject("select count(*) from convenio.deuda_empresa where empresa_par_id = ? and tipo = 'CONVENIO'", Integer.class, PAR_EN_BODEGA));
+        // Enero: el saldo de -30.000 se descuenta del cierre siguiente → 50.000 - 30.000 = deuda de 20.000 en las dos.
+        venta(a[1], LocalDateTime.of(2027, 1, 4, 10, 0), 50000);
+        emitir();
+        farmaciaEnvia();
+        monto(20000, enFarmacia(() -> fCierres.cerrar(PAR_EN_FARMACIA, "2027-01")));
+        for (int i = 0; i < 3; i++) { farmaciaEnvia(); bodegaEnvia(); }
+        assertEquals("CONFIRMADO", bJdbc.queryForObject("select estado from convenio.cierre_periodo where rol = 'EMPLEADORA' and empresa_par_id = ? and periodo = '2027-01'",
+                String.class, PAR_EN_BODEGA));
+        for (JdbcTemplate j : Arrays.asList(bJdbc, fJdbc)) {
+            Long par = j == bJdbc ? PAR_EN_BODEGA : PAR_EN_FARMACIA;
+            assertEquals("2027-01", j.queryForObject("select arrastrado_en from convenio.cierre_periodo where empresa_par_id = ? and periodo = '2026-12'", String.class, par));
+            monto(-30000, j.queryForObject("select saldo_anterior from convenio.cierre_periodo where empresa_par_id = ? and periodo = '2027-01'", BigDecimal.class, par));
+            monto(20000, j.queryForObject("select monto from convenio.deuda_empresa where empresa_par_id = ? and tipo = 'CONVENIO' and concepto like '%2027-01%'", BigDecimal.class, par));
+        }
+        assertEquals(2, bJdbc.queryForObject("select count(*) from convenio.deuda_empresa where empresa_par_id = ? and tipo = 'CONVENIO'", Integer.class, PAR_EN_BODEGA));
+        // Febrero sin saldo: el de diciembre ya se usó, no se vuelve a descontar.
+        venta(a[1], LocalDateTime.of(2027, 2, 4, 10, 0), 10000);
+        emitir();
+        farmaciaEnvia();
+        monto(10000, enFarmacia(() -> fCierres.cerrar(PAR_EN_FARMACIA, "2027-02")));
+    }
+
+    // ---- 13b: el responsable cancela a mano el saldo negativo antes del cierre siguiente ----
+    @Test
+    void saldoNegativoCanceladoAManoNoSeArrastra() {
+        long[] a = conveniado("778899423", "IT RED SALDO");
+        long vc = venta(a[1], LocalDateTime.of(2026, 11, 5, 10, 0), 70000);
+        emitir();
+        farmaciaEnvia();
+        monto(70000, enFarmacia(() -> fCierres.cerrar(PAR_EN_FARMACIA, "2026-11")));
+        for (int i = 0; i < 3; i++) { farmaciaEnvia(); bodegaEnvia(); }
+        fJdbc.update("update financiero.venta_credito set estado = cast('CANCELADO' as financiero.estado_venta_credito) where id = ? and sucursal_id = ?", vc, SUC);
+        emitir();
+        for (int i = 0; i < 2; i++) { farmaciaEnvia(); bodegaEnvia(); }
+        venta(a[1], LocalDateTime.of(2026, 12, 3, 10, 0), 20000);
+        emitir();
+        farmaciaEnvia();
+        monto(-50000, enFarmacia(() -> fCierres.cerrar(PAR_EN_FARMACIA, "2026-12")));
+        for (int i = 0; i < 3; i++) { farmaciaEnvia(); bodegaEnvia(); }
+        assertThrows(IllegalArgumentException.class, () -> fCierres.cancelarSaldo(PAR_EN_FARMACIA, "2026-11", null), "solo cierres negativos");
+        String deuda = fCierres.cancelarSaldo(PAR_EN_FARMACIA, "2026-12", null);
+        assertEquals(deuda, fCierres.cancelarSaldo(PAR_EN_FARMACIA, "2026-12", null), "idempotente");
+        for (int i = 0; i < 2; i++) { farmaciaEnvia(); bodegaEnvia(); }
+        // La deuda a favor de Bodega (empleadora) llegó como propuesta normal, para confirmar.
+        Map<String, Object> d = bJdbc.queryForMap("select rol_propio, monto, estado from convenio.deuda_empresa where uuid = cast(? as uuid)", deuda);
+        assertEquals("ACREEDORA", d.get("rol_propio"));
+        monto(50000, d.get("monto"));
+        // Enero: ya no se descuenta el saldo cancelado.
+        venta(a[1], LocalDateTime.of(2027, 1, 4, 10, 0), 40000);
+        emitir();
+        farmaciaEnvia();
+        monto(40000, enFarmacia(() -> fCierres.cerrar(PAR_EN_FARMACIA, "2027-01")));
+        for (int i = 0; i < 3; i++) { farmaciaEnvia(); bodegaEnvia(); }
+        assertEquals("CONFIRMADO", bJdbc.queryForObject("select estado from convenio.cierre_periodo where rol = 'EMPLEADORA' and empresa_par_id = ? and periodo = '2027-01'",
+                String.class, PAR_EN_BODEGA));
     }
 
     // ---- 6: «no descontar» sobre una venta ya descontada se rechaza ----

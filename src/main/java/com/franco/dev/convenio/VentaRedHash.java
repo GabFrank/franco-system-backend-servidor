@@ -63,6 +63,11 @@ public final class VentaRedHash {
      */
     public static String cierre(String uuid, int version, String rucVendedora, String rucEmpleadora, String periodo,
                                 BigDecimal total, List<Map<String, Object>> ventas, List<Map<String, Object>> ajustes) {
+        return sha256(cierreCanon(uuid, version, rucVendedora, rucEmpleadora, periodo, total, ventas, ajustes));
+    }
+
+    private static String cierreCanon(String uuid, int version, String rucVendedora, String rucEmpleadora, String periodo,
+                                      BigDecimal total, List<Map<String, Object>> ventas, List<Map<String, Object>> ajustes) {
         StringBuilder sb = new StringBuilder(String.join("|", "v1", uuid.toLowerCase(), String.valueOf(version),
                 texto(rucVendedora), texto(rucEmpleadora), periodo, monto(total)));
         for (String l : ventas.stream().map(v -> String.join("|", String.valueOf(v.get("ventaUuid")).toLowerCase(),
@@ -73,7 +78,17 @@ public final class VentaRedHash {
                         monto(new BigDecimal(String.valueOf(a.get("monto"))))))
                 .sorted().collect(Collectors.toList()))
             sb.append('\n').append(l);
-        return sha256(sb.toString());
+        return sb.toString();
+    }
+
+    /** Cierre con saldo negativo de un cierre anterior: solo si hay saldo se agrega la línea (sin saldo, la huella no cambia). */
+    public static String cierre(String uuid, int version, String rucVendedora, String rucEmpleadora, String periodo,
+                                BigDecimal total, List<Map<String, Object>> ventas, List<Map<String, Object>> ajustes,
+                                String cierreAnteriorUuid, BigDecimal saldoAnterior) {
+        if (saldoAnterior == null || saldoAnterior.signum() == 0)
+            return cierre(uuid, version, rucVendedora, rucEmpleadora, periodo, total, ventas, ajustes);
+        String base = cierreCanon(uuid, version, rucVendedora, rucEmpleadora, periodo, total, ventas, ajustes);
+        return sha256(base + "\nsaldo|" + cierreAnteriorUuid.toLowerCase() + "|" + monto(saldoAnterior));
     }
 
     static String sha256(String canon) {

@@ -90,6 +90,7 @@ class ConvenioVentaPermisosTest {
         verify(ventas).vincular("u", 1L, USUARIO_ID);
         rechazadas(vendedora(g), "No autorizado");
         rechazadas(Collections.singletonList(() -> g.convenioCerrarPeriodo(1L, "2026-11")), "No autorizado");
+        rechazadas(Collections.singletonList(() -> g.convenioCierreCancelarSaldo(1L, "2026-11")), "No autorizado");
         verify(ventas, never()).corregir(any(), any(), any(), any());
         verifyNoInteractions(cierres);
     }
@@ -101,7 +102,9 @@ class ConvenioVentaPermisosTest {
         pasan(vendedora(g));
         verify(ventas).rechazarReclamo("u", "ticket firmado", USUARIO_ID);
         rechazadas(rrhh(g), "No autorizado");
+        rechazadas(Collections.singletonList(() -> g.convenioCierreCancelarSaldo(1L, "2026-11")), "No autorizado");
         verify(ventas, never()).reclamar(any(), any(), any(), any());
+        verifyNoInteractions(cierres);
     }
 
     @Test
@@ -130,6 +133,8 @@ class ConvenioVentaPermisosTest {
         pasan(vendedora(g));
         g.convenioCerrarPeriodo(1L, "2026-11");
         verify(cierres).cerrar(1L, "2026-11");
+        g.convenioCierreCancelarSaldo(1L, "2026-12");
+        verify(cierres).cancelarSaldo(1L, "2026-12", USUARIO_ID);
     }
 
     @Test

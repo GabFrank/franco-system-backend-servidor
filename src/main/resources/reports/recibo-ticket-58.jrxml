@@ -62,10 +62,12 @@
 			</line>
 		</band>
 	</title>
+	<!-- El concepto ocupa las dos lineas que la banda ya reserva: el fill mide con la fuente de la JVM y el
+	     PDF dibuja con Helvetica, y un texto que el fill midio en una linea («COMPRAS EN LA BODEGA») sale en dos. -->
 	<detail>
 		<band height="24" splitType="Stretch">
 			<textField isStretchWithOverflow="true">
-				<reportElement x="0" y="0" width="100" height="11"/>
+				<reportElement x="0" y="0" width="100" height="22"/>
 				<textElement><font fontName="SansSerif" size="8"/></textElement>
 				<textFieldExpression><![CDATA[$F{concepto} != null ? $F{concepto} : ""]]></textFieldExpression>
 			</textField>

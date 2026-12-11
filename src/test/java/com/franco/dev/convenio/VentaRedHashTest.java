@@ -66,5 +66,11 @@ class VentaRedHashTest {
         assertEquals("476ff11223667cb0461988dafc514c44a3ab82e86d2c0a032fac272c70f41faf", v1);
         assertEquals("914bc7fdf5ab4b4f20fda36be646fff5e10400ac893139352008fde7017a13f2", v2);
         assertEquals("3aff0a044a00951dacf66a13873022eea47a05dc6b822d4b252816c31dbb985f", c1);
+        // Con saldo negativo del cierre anterior (−30.000): total 150.000. Sin saldo, la huella es la de siempre.
+        String c2 = VentaRedHash.cierre("5e5e5e5e-0000-4000-8000-000000000005", 1, "80000001-1", "80000002-2", "2026-12",
+                new BigDecimal("150000"), List.of(a, b), List.of(aj), "4d4d4d4d-0000-4000-8000-000000000004", new BigDecimal("-30000"));
+        assertEquals("bed48d64df8be6fbc1e9c14495ca58d5bfa5917f3712ccb573e8ccae402f7c24", c2);
+        assertEquals(c1, VentaRedHash.cierre("5e5e5e5e-0000-4000-8000-000000000005", 1, "80000001-1", "80000002-2", "2026-12",
+                new BigDecimal("180000"), List.of(a, b), List.of(aj), null, BigDecimal.ZERO));
     }
 }

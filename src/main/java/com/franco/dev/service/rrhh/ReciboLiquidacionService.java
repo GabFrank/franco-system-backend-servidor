@@ -226,14 +226,12 @@ public class ReciboLiquidacionService {
      */
     private List<LiquidacionItem> itemsParaImpresion(Long liquidacionId) {
         List<LiquidacionItem> items = liquidacionSueldoService.findItems(liquidacionId);
-        if (configuracionRrhhService.getBoolean(CLAVE_CONSOLIDAR_CREDITO, false)) {
-            items = com.franco.dev.service.rrhh.builder.ReciboAgrupador.consolidarCuotasCredito(items);
+        if (configuracionRrhhService.consolidarCuotasCredito()) {
+            items = com.franco.dev.service.rrhh.builder.ReciboAgrupador.consolidarCuotasCredito(
+                    items, configuracionRrhhService.descripcionComprasCredito());
         }
         return items;
     }
-
-    /** Clave de configuracion que activa la consolidacion de cuotas de venta a credito. */
-    private static final String CLAVE_CONSOLIDAR_CREDITO = "LIQUIDACION_CONSOLIDAR_CUOTAS_CREDITO";
 
     /**
      * Largo maximo de la observacion en el recibo A4. Ahi va en un recuadro de alto fijo

@@ -44,7 +44,7 @@ public class ReciboRrhhJrxmlTest {
             }
             List<Row> rows = Arrays.asList(
                     new Row("ADELANTO DE SALARIO (2026-07-28)", "400.000"),
-                    new Row("DESCUENTO IPS", "(389.437)"));
+                    new Row("DESCUENTO IPS", "-389.437"));
             JasperPrint print = JasperFillManager.fillReport(jr, p, new JRBeanCollectionDataSource(rows));
             byte[] pdf = JasperExportManager.exportReportToPdf(print);
             org.junit.jupiter.api.Assertions.assertTrue(pdf != null && pdf.length > 0, "Fallo plantilla " + tpl);

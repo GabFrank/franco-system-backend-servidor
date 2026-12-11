@@ -215,9 +215,9 @@ public class ReporteRrhhService {
             String concepto = ReciboLiquidacionService.conMonedaOrigen(it.getDescripcion() != null ? it.getDescripcion()
                     : (it.getConcepto() != null ? it.getConcepto().name() : ""), it.getMoneda(), it.getMontoMoneda(), lf.getMoneda());
             boolean esDescuento = it.getTipo() == com.franco.dev.domain.rrhh.enums.LiquidacionItemTipo.DESCUENTO;
-            // Guaraníes sin decimales; los descuentos entre paréntesis (restan).
+            // Guaraníes sin decimales; los descuentos con un menos (restan).
             String montoStr = formatoGs.format(it.getMonto() != null ? it.getMonto() : BigDecimal.ZERO);
-            if (esDescuento) montoStr = "(" + montoStr + ")";
+            if (esDescuento) montoStr = "-" + montoStr;
             filas.add(new FiniquitoRow(concepto, montoStr));
         }
         if (filas.isEmpty()) filas.add(new FiniquitoRow("SIN ITEMS", "0"));

@@ -220,20 +220,18 @@ public class ReciboLiquidacionService {
      *
      * <p>Existe porque los tres generadores construyen sus filas por separado y con
      * modelos distintos — el A4 tiene 5 columnas y marca el signo con ENTRADA/SALIDA, los
-     * tickets tienen 2 y lo marcan con parentesis. Sin este punto en comun, cada cambio de
+     * tickets tienen 2 y lo marcan con un menos. Sin este punto en comun, cada cambio de
      * presentacion hay que escribirlo tres veces y alcanza con olvidarse de uno para que
      * el ticket termico y el PDF muestren cosas distintas de la misma liquidacion.</p>
      */
     private List<LiquidacionItem> itemsParaImpresion(Long liquidacionId) {
         List<LiquidacionItem> items = liquidacionSueldoService.findItems(liquidacionId);
-        if (configuracionRrhhService.getBoolean(CLAVE_CONSOLIDAR_CREDITO, false)) {
-            items = com.franco.dev.service.rrhh.builder.ReciboAgrupador.consolidarCuotasCredito(items);
+        if (configuracionRrhhService.consolidarCuotasCredito()) {
+            items = com.franco.dev.service.rrhh.builder.ReciboAgrupador.consolidarCuotasCredito(
+                    items, configuracionRrhhService.descripcionComprasCredito());
         }
         return items;
     }
-
-    /** Clave de configuracion que activa la consolidacion de cuotas de venta a credito. */
-    private static final String CLAVE_CONSOLIDAR_CREDITO = "LIQUIDACION_CONSOLIDAR_CUOTAS_CREDITO";
 
     /**
      * Largo maximo de la observacion en el recibo A4. Ahi va en un recuadro de alto fijo
@@ -287,10 +285,10 @@ public class ReciboLiquidacionService {
         return simbolo + " " + numeroEnMoneda(v, m);
     }
 
-    /** Monto de una fila de ticket. Los descuentos van entre parentesis (no hay columna de signo). */
+    /** Monto de una fila de ticket. Los descuentos llevan un menos (no hay columna de signo). */
     private String montoTicket(LiquidacionItem it) {
         String monto = formatoGs.format(it.getMonto() != null ? it.getMonto() : BigDecimal.ZERO);
-        return it.getTipo() == LiquidacionItemTipo.DESCUENTO ? "(" + monto + ")" : monto;
+        return it.getTipo() == LiquidacionItemTipo.DESCUENTO ? "-" + monto : monto;
     }
 
     /**

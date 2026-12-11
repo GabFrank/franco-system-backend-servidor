@@ -274,7 +274,8 @@ public class VentaRedService {
             case VentaRedDescuentos.DESCUENTO_APLICADO: recibirDescuento(par, p); return;
             case VentaRedDescuentos.DESCUENTO_REVERTIDO:
                 jdbc.update("update convenio.venta_red_descuento set vigente = false, revertido_en = now() where uuid = cast(? as uuid)"
-                        + " and rol = 'VENDEDORA' and vigente", texto(p, "descuentoUuid"));
+                        + " and rol = 'VENDEDORA' and vigente and venta_red_id in (select id from convenio.venta_red where empresa_par_id = ?)",
+                        texto(p, "descuentoUuid"), par);
                 return;
             default: recibirCambio(par, tipo, p);
         }

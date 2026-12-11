@@ -51,6 +51,7 @@ class ConvenioVentaRedIT {
 
     static final long PAR_EN_BODEGA = 900002L;   // Farmacia vista desde Bodega
     static final long PAR_EN_FARMACIA = 900001L; // Bodega vista desde Farmacia
+    static final long OTRO_PAR = 900003L; // un tercer par, con su propia clave
     static final long SUC = 1L; // ids explícitos (max+1): la secuencia de la copia va atrás de los datos replicados
     // Documentos de prueba: 7788994xx.
 
@@ -133,7 +134,7 @@ class ConvenioVentaRedIT {
             j.update("delete from convenio.bandeja_salida where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
             j.update("delete from convenio.auditoria_llamada where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
             j.update("delete from convenio.token_tecnico where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
-            j.update("delete from convenio.empresa_par where id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from convenio.empresa_par where id in (?,?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA, OTRO_PAR);
             j.update("delete from personas.funcionario where persona_id in (select id from personas.persona where documento like '7788994%')");
             j.update("delete from personas.cliente where persona_id in (select id from personas.persona where documento like '7788994%')");
             j.update("delete from personas.persona where documento like '7788994%'");
@@ -288,6 +289,15 @@ class ConvenioVentaRedIT {
         assertEquals(0, bJdbc.queryForObject("select count(*) from convenio.bandeja_salida where empresa_par_id = ? and estado <> 'ENVIADO'",
                 Integer.class, PAR_EN_BODEGA));
         monto(120000, fJdbc.queryForObject("select sum(monto_descontado) from convenio.venta_red_descuento where rol = 'VENDEDORA' and vigente", BigDecimal.class));
+        // Anexo del recibo: una fila por venta con lo descontado y el remanente (prioridad por fecha).
+        List<Map<String, Object>> anexo = bDescuentos.anexo("MENSUAL", -1L);
+        assertEquals(2, anexo.size());
+        assertEquals("Farmacia IT", anexo.get(0).get("empresa"));
+        monto(100000, anexo.get(0).get("monto_descontado"));
+        monto(0, anexo.get(0).get("remanente"));
+        monto(50000, anexo.get(1).get("monto_venta"));
+        monto(20000, anexo.get(1).get("monto_descontado"));
+        monto(30000, anexo.get(1).get("remanente"));
         // Cierre del período: la vendedora lo emite, la empleadora confirma, la deuda se crea sola por 150.000.
         BigDecimal total = enFarmacia(() -> fCierres.cerrar(PAR_EN_FARMACIA, "2026-11"));
         monto(150000, total);
@@ -348,6 +358,90 @@ class ConvenioVentaRedIT {
         assertEquals(vf.get("hash_sha256"), vb.get("hash_sha256"));
         assertEquals(vf.get("version"), vb.get("version"));
         monto(100000, bDescuentos.planificar(a[0], "2026-11", new BigDecimal("1000000"), null, null).get(0).monto);
+    }
+
+    // ---- 20: mensajes de otro par (otra clave) no tocan ventas, descuentos, límites ni cierres de este par ----
+    @Test
+    void mensajesDeOtroParNoTocanLoDeEstePar() throws Exception {
+        long[] a = conveniado("778899424", "IT RED OTRO");
+        venta(a[1], LocalDateTime.of(2026, 11, 10, 10, 0), 90000);
+        emitir();
+        farmaciaEnvia();
+        String u = String.valueOf(ventaRed(bJdbc, "EMPLEADORA").get("u"));
+        Long vId = ((Number) ventaRed(fJdbc, "VENDEDORA").get("id")).longValue();
+        Long cid = fJdbc.queryForObject("select cliente_id from convenio.vinculo where empresa_par_id = ?", Long.class, PAR_EN_FARMACIA);
+        Long proF = fJdbc.queryForObject("select min(id) from personas.proveedor", Long.class);
+        Long cliF = fJdbc.queryForObject("select min(id) from personas.cliente where id > 0", Long.class);
+        fJdbc.update("insert into convenio.empresa_par (id, nombre, ruc, url_api, rol, activo, inicio_red, cliente_id, proveedor_id)"
+                + " values (?, 'Otra IT', '80033333-3', 'https://otra.invalid', 'AMBAS', true, date '2026-11-01', ?, ?)", OTRO_PAR, cliF, proF);
+        Long proB = bJdbc.queryForObject("select min(id) from personas.proveedor", Long.class);
+        Long cliB = bJdbc.queryForObject("select min(id) from personas.cliente where id > 0", Long.class);
+        bJdbc.update("insert into convenio.empresa_par (id, nombre, ruc, url_api, rol, activo, inicio_red, cliente_id, proveedor_id)"
+                + " values (?, 'Otra IT', '80033333-3', 'https://otra.invalid', 'AMBAS', true, date '2026-11-01', ?, ?)", OTRO_PAR, cliB, proB);
+        String desc = java.util.UUID.randomUUID().toString();
+        fJdbc.update("insert into convenio.venta_red_descuento (uuid, rol, venta_red_id, periodo, monto_descontado, remanente)"
+                + " values (cast(? as uuid), 'VENDEDORA', ?, '2026-11', 90000, 0)", desc, vId);
+        Double credito = fJdbc.queryForObject("select credito from personas.cliente where id = ?", Double.class, cid);
+        // En Farmacia (vendedora), mensajes que llegan con la clave de OTRO par sobre la venta de Bodega.
+        String[][] aFarmacia = {
+                {"RECLAMO_ABIERTO", "{\"ventaUuid\":\"" + u + "\",\"version\":9,\"vistoDelPar\":1,\"motivo\":\"NO_RECONOCIDA\"}"},
+                {"NO_DESCONTAR", "{\"ventaUuid\":\"" + u + "\",\"version\":9,\"vistoDelPar\":1,\"motivo\":\"x\"}"},
+                {"DESCUENTO_APLICADO", "{\"descuentoUuid\":\"" + java.util.UUID.randomUUID() + "\",\"ventaUuid\":\"" + u
+                        + "\",\"periodo\":\"2026-11\",\"montoDescontado\":\"90000\",\"remanente\":\"0\",\"descontadoAlFuncionario\":true}"},
+                {"DESCUENTO_REVERTIDO", "{\"descuentoUuid\":\"" + desc + "\",\"motivo\":\"LIQUIDACION_ANULADA\"}"},
+                {"LIMITE_ASIGNADO", "{\"idRemotoFuncionario\":\"" + a[0] + "\",\"limite\":\"9000000\",\"vigenteDesde\":\"2026-11-01\"}"},
+        };
+        for (String[] m : aFarmacia) {
+            com.fasterxml.jackson.databind.JsonNode p = objectMapper.readTree(m[1]);
+            try {
+                enFarmacia(() -> { fVentas.recibir(OTRO_PAR, java.util.UUID.randomUUID(), m[0], p); return null; });
+            } catch (RuntimeException rechazado) {
+                // rechazado: también vale; lo que importa es que no cambió nada
+            }
+        }
+        Map<String, Object> vf = ventaRed(fJdbc, "VENDEDORA");
+        assertEquals("VIGENTE", vf.get("estado"));
+        assertEquals(0, ((Number) vf.get("version_empleadora")).intValue());
+        assertEquals(1, fJdbc.queryForObject("select count(*) from convenio.venta_red_descuento where venta_red_id = ?", Integer.class, vId));
+        assertTrue(fJdbc.queryForObject("select vigente from convenio.venta_red_descuento where uuid = cast(? as uuid)", Boolean.class, desc),
+                "un DESCUENTO_REVERTIDO de otro par no revierte el descuento de este");
+        assertNull(fJdbc.queryForObject("select limite_asignado from convenio.vinculo where empresa_par_id = ?", BigDecimal.class, PAR_EN_FARMACIA));
+        assertEquals(credito, fJdbc.queryForObject("select credito from personas.cliente where id = ?", Double.class, cid));
+        // En Bodega (empleadora): otro par no puede anular, corregir ni rechazar la venta de Farmacia, ni mandarla como suya.
+        String[][] aBodega = {
+                {"VENTA_ANULADA", "{\"ventaUuid\":\"" + u + "\",\"version\":9,\"vistoDelPar\":0,\"motivo\":\"x\"}"},
+                {"VENTA_CORREGIDA", "{\"ventaUuid\":\"" + u + "\",\"version\":9,\"vistoDelPar\":0,\"montoNuevo\":\"1\",\"motivo\":\"x\"}"},
+                {"RECLAMO_RECHAZADO", "{\"ventaUuid\":\"" + u + "\",\"version\":9,\"vistoDelPar\":0,\"evidencia\":\"x\"}"},
+        };
+        for (String[] m : aBodega) {
+            com.fasterxml.jackson.databind.JsonNode p = objectMapper.readTree(m[1]);
+            try {
+                enBodega(() -> { bVentas.recibir(OTRO_PAR, java.util.UUID.randomUUID(), m[0], p); return null; });
+            } catch (RuntimeException rechazado) {
+                // idem
+            }
+        }
+        Map<String, Object> vb = ventaRed(bJdbc, "EMPLEADORA");
+        assertEquals("VIGENTE", vb.get("estado"));
+        monto(90000, vb.get("monto"));
+        assertEquals(1, ((Number) vb.get("version")).intValue());
+        // VENTA_CONVENIO firmada como Farmacia pero llegada por la clave de otro par: se rechaza por RUC.
+        Map<String, Object> venta = new java.util.LinkedHashMap<>();
+        venta.put("ventaUuid", java.util.UUID.randomUUID().toString());
+        venta.put("version", 1);
+        venta.put("rucVendedora", "80022222-2");
+        venta.put("rucEmpleadora", "80011111-1");
+        venta.put("fecha", "2026-11-10T10:00:00-03:00");
+        venta.put("monto", "1000");
+        com.fasterxml.jackson.databind.JsonNode pv = objectMapper.valueToTree(venta);
+        assertThrows(ConvenioErrorPermanente.class, () -> enBodega(() -> { bVentas.recibir(OTRO_PAR, java.util.UUID.randomUUID(), "VENTA_CONVENIO", pv); return null; }));
+        // Respuesta a un cierre de este par con la clave de otro: «cierre desconocido».
+        monto(90000, enFarmacia(() -> fCierres.cerrar(PAR_EN_FARMACIA, "2026-11")));
+        String cu = fJdbc.queryForObject("select uuid::text from convenio.cierre_periodo where empresa_par_id = ? and rol = 'VENDEDORA'", String.class, PAR_EN_FARMACIA);
+        com.fasterxml.jackson.databind.JsonNode pc = objectMapper.readTree("{\"cierreUuid\":\"" + cu + "\",\"version\":1,\"periodo\":\"2026-11\",\"huella\":\"x\"}");
+        assertThrows(ConvenioErrorPermanente.class, () -> enFarmacia(() -> { fCierres.recibir(OTRO_PAR, java.util.UUID.randomUUID(), "CIERRE_CONFIRMADO", pc); return null; }));
+        assertEquals("PROPUESTO", fJdbc.queryForObject("select estado from convenio.cierre_periodo where uuid = cast(? as uuid) and rol = 'VENDEDORA'", String.class, cu));
+        assertEquals(0, fJdbc.queryForObject("select count(*) from convenio.deuda_empresa where empresa_par_id in (?, ?)", Integer.class, PAR_EN_FARMACIA, OTRO_PAR));
     }
 
     // ---- 6: «no descontar» → fuera del descuento al funcionario, la venta sigue en la deuda ----

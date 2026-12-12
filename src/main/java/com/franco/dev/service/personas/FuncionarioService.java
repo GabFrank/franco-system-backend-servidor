@@ -104,6 +104,8 @@ public class FuncionarioService extends CrudService<Funcionario, FuncionarioRepo
             // del legajo, y solo el primero pasa por egresar(). Ver issue #295.
             if (Boolean.FALSE.equals(e.getActivo())) {
                 publisher.publishEvent(new FuncionarioInactivadoEvent(this, e.getId()));
+            } else if (Boolean.TRUE.equals(e.getActivo())) {
+                publisher.publishEvent(new com.franco.dev.service.personas.event.FuncionarioReactivadoEvent(this, e.getId()));
             }
         }
         return e;

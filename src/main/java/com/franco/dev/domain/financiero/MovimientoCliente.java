@@ -48,6 +48,10 @@ public class MovimientoCliente implements Serializable {
     @Column(name = "venta_credito_id")
     private Long ventaCreditoId;
 
+    /** Sucursal de la venta a crédito: venta_credito tiene PK (id, sucursal_id), el id solo no alcanza. */
+    @Column(name = "venta_credito_sucursal_id")
+    private Long ventaCreditoSucursalId;
+
     @Column(name = "venta_credito_cuota_id")
     private Long ventaCreditoCuotaId;
 

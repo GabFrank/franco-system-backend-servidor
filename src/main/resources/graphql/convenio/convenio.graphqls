@@ -1,0 +1,252 @@
+# Red de convenios entre empresas (#746), F1 y F2a.
+type ConvenioDeuda {
+    id: ID!
+    uuid: String
+    empresa_par_id: Int
+    rol_propio: String
+    tipo: String
+    moneda_iso: String
+    monto: String
+    fecha_documento: String
+    fecha_vencimiento: String
+    cuotas: Int
+    interes: String
+    concepto: String
+    estado: String
+    propuesto_por: String
+    error_aplicacion: String
+    movimiento_cliente_id: Int
+    solicitud_pago_id: Int
+    cotizacion_aplicada: String
+    creado_en: String
+    actualizado_en: String
+}
+
+type ConvenioMovimiento {
+    uuid: String
+    tipo: String
+    lado: String
+    estado: String
+    monto: String
+    diferencia: String
+    motivo_diferencia: String
+    fuente: String
+    moneda_salida_iso: String
+    monto_salida: String
+    moneda_entrada_iso: String
+    monto_entrada: String
+    vence_en: String
+    detalle: String
+    creado_en: String
+    actualizado_en: String
+}
+
+input ConvenioPlataInput {
+    fuente: FuentePago!
+    cajaVirtualId: ID
+    cuentaBancariaId: ID
+    monedaIso: String
+    monto: String!
+    cotizacion: String
+}
+
+type ConvenioSaldo {
+    moneda_iso: String
+    saldo: String
+}
+
+type ConvenioEmpresaPar {
+    id: ID!
+    nombre: String
+    ruc: String
+    url_api: String
+    rol: String
+    cliente_id: Int
+    proveedor_id: Int
+    activo: Boolean
+    creado_en: String
+}
+
+type ConvenioToken {
+    id: ID!
+    empresa_par_id: Int
+    prefijo: String
+    creado_en: String
+    creado_por: String
+    revocado_en: String
+    ultimo_uso: String
+}
+
+type ConvenioEnvio {
+    id: ID!
+    uuid: String
+    empresa_par_id: Int
+    tipo: String
+    estado: String
+    intentos: Int
+    proximo_intento: String
+    ultimo_error: String
+    creado_en: String
+    enviado_en: String
+}
+
+type ConvenioPing {
+    nombre: String
+    ruc: String
+    versionContrato: String
+    empresaParId: Int
+}
+
+type ConvenioCompensacionItem {
+    deuda: String
+    rol_propio: String
+    monto: String
+    reserva_activa: Boolean
+    monto_gs_asentado: String
+    monto_pagado_aplicado: String
+    aplicado_en: String
+    revertido_en: String
+}
+
+type ConvenioCompensacion {
+    id: ID
+    uuid: String
+    empresa_par_id: Int
+    rol_propio: String
+    moneda_iso: String
+    monto: String
+    estado: String
+    estado_previo: String
+    error_aplicacion: String
+    aplicado_en: String
+    revertido_en: String
+    motivo: String
+    creado_en: String
+    actualizado_en: String
+}
+
+type ConvenioCompensacionSugerida {
+    deuda: String
+    monto: String
+}
+
+input ConvenioCompensacionItemInput {
+    deuda: String!
+    monto: String!
+}
+
+extend type Query {
+    convenioEmpresasPar: [ConvenioEmpresaPar]
+    convenioTokens(empresaParId: ID!): [ConvenioToken]
+    convenioBandeja(estado: String, limite: Int): [ConvenioEnvio]
+    convenioPing: ConvenioPing
+    convenioDeudas(empresaParId: ID, estado: String): [ConvenioDeuda]
+    convenioSaldoEmpresa(empresaParId: ID!): [ConvenioSaldo]
+    convenioMovimientosDeuda(deudaUuid: String!): [ConvenioMovimiento]
+    convenioSugerirCompensacion(empresaParId: ID!, monedaIso: String!): [ConvenioCompensacionSugerida]
+    convenioCompensaciones(empresaParId: ID, estado: String): [ConvenioCompensacion]
+    convenioCompensacion(uuid: String!): ConvenioCompensacion
+    convenioCompensacionItems(uuid: String!): [ConvenioCompensacionItem]
+    convenioCompensacionesPendientes: [ConvenioCompensacion]
+}
+
+extend type Mutation {
+    convenioGuardarEmpresaPar(id: ID, nombre: String!, ruc: String!, urlApi: String!, rol: String!,
+        clienteId: ID, proveedorId: ID, activo: Boolean): ID
+    convenioEmitirToken(empresaParId: ID!): String
+    convenioRevocarToken(tokenId: ID!): Boolean
+    convenioReintentar(id: ID!): Boolean
+    convenioRecibir(uuid: String!, tipo: String!, payload: String!): String
+    convenioProponerDeuda(empresaParId: ID!, rolPropio: String!, tipo: String!, monedaIso: String!, monto: String!,
+        fechaDocumento: String, fechaVencimiento: String, cuotas: Int, interes: String, concepto: String!,
+        forzar: Boolean): String
+    convenioConfirmarDeuda(uuid: String!): ConvenioDeuda
+    convenioRechazarDeuda(uuid: String!, motivo: String): ConvenioDeuda
+    convenioPedirAnulacionDeuda(uuid: String!, motivo: String): ConvenioDeuda
+    convenioAplicarDeuda(uuid: String!): ConvenioDeuda
+    convenioResolverDescuadre(uuid: String!, motivo: String!): ConvenioDeuda
+    convenioRegistrarDesembolso(deudaUuid: String!, uuid: String, plata: ConvenioPlataInput!): ConvenioMovimiento
+    convenioPagarDeuda(deudaUuid: String!, uuid: String, lineas: [LineaPagoInput]!): ConvenioMovimiento
+    convenioRegistrarDevolucion(movimientoUuid: String!, uuid: String, plata: ConvenioPlataInput!, motivo: String): ConvenioMovimiento
+    convenioPedirAnulacionMovimiento(uuid: String!, motivo: String): ConvenioMovimiento
+    convenioConciliarMovimiento(uuid: String!, plata: ConvenioPlataInput!, motivoDiferencia: String): ConvenioMovimiento
+    convenioRechazarMovimiento(uuid: String!, motivo: String!): ConvenioMovimiento
+    convenioDesvincularDeuda(uuid: String!, motivo: String!): ConvenioDeuda
+    convenioProponerCompensacion(empresaParId: ID!, items: [ConvenioCompensacionItemInput]!): ConvenioCompensacion
+    convenioConfirmarCompensacion(uuid: String!): ConvenioCompensacion
+    convenioRechazarCompensacion(uuid: String!, motivo: String!): ConvenioCompensacion
+    convenioRetirarCompensacion(uuid: String!, motivo: String): ConvenioCompensacion
+    convenioPedirAnulacionCompensacion(uuid: String!, motivo: String!): ConvenioCompensacion
+    convenioAplicarCompensacion(uuid: String!): ConvenioCompensacion
+}
+
+# F3: alta y baja automática de funcionarios
+type ConvenioAdhesion {
+    id: ID!
+    funcionario_id: Int
+    empresa_par_id: Int
+    tipo: String
+    activo: Boolean
+    constancia: String
+    consentimiento_en: String
+    baja_en: String
+}
+
+type ConvenioVinculo {
+    id: ID!
+    empresa_par_id: Int
+    tipo_doc: String
+    documento_canonico: String
+    id_remoto: String
+    cliente_id: Int
+    estado: String
+    version: Int
+    nombre_remoto: String
+    limite_convenio: String
+    fecha_baja: String
+    requiere_revision: Boolean
+    motivo_revision: String
+    credito_cliente: String
+}
+
+type ConvenioEstadoFuncionario {
+    idRemoto: String
+    estado: String
+    fechaEgreso: String
+}
+
+type ConvenioImportacionFila {
+    clienteId: ID
+    idRemoto: String
+    documento: String
+    estado: String
+    resultado: String
+}
+
+input ConvenioVinculoImportarInput {
+    clienteId: ID!
+    idRemoto: String!
+    tipoDoc: String
+    documento: String!
+    estado: String!
+    fechaBaja: String
+    creditoPropio: String
+}
+
+extend type Query {
+    convenioAdhesiones(funcionarioId: ID, empresaParId: ID): [ConvenioAdhesion]
+    convenioVinculos(empresaParId: ID, estado: String, soloRevision: Boolean): [ConvenioVinculo]
+    convenioEstadoFuncionarios(idsRemotos: [String]!): [ConvenioEstadoFuncionario]
+}
+
+extend type Mutation {
+    convenioAdhesionGuardar(funcionarioId: ID!, empresaParId: ID!, tipo: String, activo: Boolean!, constancia: String): ConvenioAdhesion
+    convenioAdhesionesImportar(empresaParId: ID!, funcionarioIds: [ID]!, constancia: String!): Int
+    convenioReenviarFuncionario(funcionarioId: ID!): Int
+    convenioVinculosImportar(empresaParId: ID!, filas: [ConvenioVinculoImportarInput]!, soloValidar: Boolean): [ConvenioImportacionFila]
+    convenioConciliarVinculos(empresaParId: ID!): Int
+    convenioVinculoResolver(vinculoId: ID!, clienteId: ID, ignorar: Boolean): ConvenioVinculo
+    convenioVinculoRestaurar(vinculoId: ID!): Int
+    convenioVinculosRestaurarTodos(empresaParId: ID!): Int
+    convenioEmpresaParGrupo(empresaParId: ID!, grupoConvenioId: ID, limiteCreditoAlta: String): Boolean
+}

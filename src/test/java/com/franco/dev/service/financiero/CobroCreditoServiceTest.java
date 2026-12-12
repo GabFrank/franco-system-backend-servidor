@@ -38,7 +38,7 @@ class CobroCreditoServiceTest {
         service = new CobroCreditoService(ventaCreditoService, ventaCreditoCuotaService, ventaCreditoCuotaRepository, bancoLedgerService, clienteCuentaService);
 
         cliente = new Cliente(); cliente.setId(3L);
-        vc = new VentaCredito(); vc.setId(1L); vc.setCliente(cliente);
+        vc = new VentaCredito(); vc.setId(1L); vc.setSucursalId(2L); vc.setCliente(cliente);
 
         MovimientoBancario mb = new MovimientoBancario(); mb.setId(555L);
         when(bancoLedgerService.registrar(anyLong(), any(), any(), any(), any(), any(), any())).thenReturn(mb);
@@ -64,6 +64,20 @@ class CobroCreditoServiceTest {
         verify(bancoLedgerService).registrar(eq(9L), eq(MovimientoBancarioTipo.ENTRADA_MANUAL), eq(new BigDecimal("100000")), any(), any(), any(), any());
         verify(clienteCuentaService).registrar(eq(3L), eq(MovimientoClienteTipo.PAGO), eq(new BigDecimal("100000")), any(), any());
         verify(ventaCreditoService).finalizarPorCobro(vc); // todas cobradas
+    }
+
+    @Test
+    void cobro_guarda_la_sucursal_de_la_venta_en_el_libro_del_cliente() {
+        VentaCreditoCuota c = cuota(100000, BigDecimal.ZERO);
+        when(ventaCreditoCuotaRepository.lockByIdAndSucursalId(10L, 2L)).thenReturn(java.util.Optional.of(c));
+        when(ventaCreditoService.cuotasDeVenta(vc)).thenReturn(Collections.singletonList(c));
+
+        service.cobrarCuotaBanco(10L, 2L, new BigDecimal("100000"), 9L, new BigDecimal("100000"), null, null);
+
+        org.mockito.ArgumentCaptor<MovimientoCliente> plantilla = org.mockito.ArgumentCaptor.forClass(MovimientoCliente.class);
+        verify(clienteCuentaService).registrar(eq(3L), eq(MovimientoClienteTipo.PAGO), any(), plantilla.capture(), any());
+        assertEquals(1L, plantilla.getValue().getVentaCreditoId());
+        assertEquals(2L, plantilla.getValue().getVentaCreditoSucursalId());
     }
 
     @Test

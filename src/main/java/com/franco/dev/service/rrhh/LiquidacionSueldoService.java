@@ -207,7 +207,9 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
             }
         }
         aplicarTotales(liq, items);
-        return repository.save(liq);
+        liq = repository.save(liq);
+        sincronizarRed(liq);
+        return liq;
     }
 
     /**
@@ -407,6 +409,22 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
             it.setReferenciaEstadoPrevio(cc.ventaCredito != null && cc.ventaCredito.getEstado() != null
                     ? cc.ventaCredito.getEstado().name() : null);
             out.add(it);
+            disponible = disponible.subtract(cc.monto);
+        }
+        // #746 F4 v2: consumos en otras empresas de la red (ventas VIGENTE), después de las cuotas propias. Un renglón por par.
+        com.franco.dev.convenio.VentaRedDescuentos red = creditoConvenioService == null ? null : creditoConvenioService.ventaRed();
+        if (red != null) {
+            // Reintegros (HABER) de ventas ya descontadas que se anularon o bajaron: suman al neto antes de descontar.
+            for (com.franco.dev.convenio.VentaRedDescuentos.Linea l : red.reintegros(f.getId(), "MENSUAL", liq.getId())) {
+                out.add(item(m, monedaService.guarani(), liq, com.franco.dev.convenio.VentaRedDescuentos.REF_TIPO_REINTEGRO,
+                        l.descripcion, l.monto, LiquidacionItemTipo.HABER, l.parId, com.franco.dev.convenio.VentaRedDescuentos.REF_TIPO_REINTEGRO));
+                disponible = disponible.add(l.monto);
+            }
+            for (com.franco.dev.convenio.VentaRedDescuentos.Linea l :
+                    red.planificar(f.getId(), liq.getPeriodo(), disponible, "MENSUAL", liq.getId())) {
+                out.add(item(m, monedaService.guarani(), liq, com.franco.dev.convenio.VentaRedDescuentos.CODIGO,
+                        l.descripcion, l.monto, LiquidacionItemTipo.DESCUENTO, l.parId, com.franco.dev.convenio.VentaRedDescuentos.REF_TIPO));
+            }
         }
         return out;
     }
@@ -419,13 +437,40 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
     private void rearmarConvenio(MonedaItemRrhh m, LiquidacionSueldo liq) {
         List<LiquidacionItem> resto = new ArrayList<>();
         for (LiquidacionItem it : itemRepository.findByLiquidacionIdOrderByIdAsc(liq.getId())) {
-            if ("CREDITO_CONVENIO_CUOTA".equals(it.getReferenciaTipo())) itemRepository.deleteById(it.getId());
+            if ("CREDITO_CONVENIO_CUOTA".equals(it.getReferenciaTipo())
+                    || com.franco.dev.convenio.VentaRedDescuentos.REF_TIPO.equals(it.getReferenciaTipo())
+                    || com.franco.dev.convenio.VentaRedDescuentos.REF_TIPO_REINTEGRO.equals(it.getReferenciaTipo())) itemRepository.deleteById(it.getId());
             else resto.add(it);
         }
         if (liq.getFuncionario() == null || liq.getFechaFin() == null) return;
         for (LiquidacionItem it : itemsConvenio(m, liq, liq.getFuncionario(), liq.getFechaFin(), resto)) {
             itemRepository.save(it);
         }
+        sincronizarRed(liq);
+    }
+
+    /** #746 F4 v2: deja los descuentos de la red (anexo, DESCUENTO_APLICADO/REVERTIDO) iguales a los ítems guardados. */
+    private void sincronizarRed(LiquidacionSueldo liq) {
+        com.franco.dev.convenio.VentaRedDescuentos red = creditoConvenioService == null ? null : creditoConvenioService.ventaRed();
+        if (red == null || liq.getFuncionario() == null) return;
+        List<java.util.Map<String, Object>> renglones = new ArrayList<>();
+        boolean reintegro = false;
+        for (LiquidacionItem it : itemRepository.findByLiquidacionIdOrderByIdAsc(liq.getId())) {
+            if (com.franco.dev.convenio.VentaRedDescuentos.REF_TIPO_REINTEGRO.equals(it.getReferenciaTipo())) reintegro = true;
+            if (!com.franco.dev.convenio.VentaRedDescuentos.REF_TIPO.equals(it.getReferenciaTipo())) continue;
+            java.util.Map<String, Object> r = new java.util.HashMap<>();
+            r.put("par_id", it.getReferenciaId());
+            r.put("monto", it.getMonto());
+            r.put("item_id", it.getId());
+            renglones.add(r);
+        }
+        red.sincronizar("MENSUAL", liq.getId(), liq.getFuncionario().getId(), liq.getPeriodo(), renglones, reintegro);
+    }
+
+    /** #746 F4 v2: al anular, la empresa del funcionario avisa que esos descuentos ya no valen (vuelve a ocupar crédito). */
+    private void revertirRed(LiquidacionSueldo liq) {
+        com.franco.dev.convenio.VentaRedDescuentos red = creditoConvenioService == null ? null : creditoConvenioService.ventaRed();
+        if (red != null) red.revertir("MENSUAL", liq.getId(), "LIQUIDACION_ANULADA");
     }
 
     /** Neto disponible para cobrar convenio = Σ HABER − Σ DESCUENTO de los items ya armados. */
@@ -800,6 +845,7 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
                     "ANULACION LIQUIDACION #" + liq.getId(), liq.getUsuario());
             aplicarEfectosCruzados(liq, false);
         }
+        revertirRed(liq);
         liq.setEstado(LiquidacionSueldoEstado.ANULADA);
         return repository.save(liq);
     }
@@ -872,6 +918,7 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
             throw new GraphQLException("La liquidacion #" + id + " no esta pagada desde tesoreria");
         }
         aplicarEfectosCruzados(liq, false);
+        revertirRed(liq);
         liq.setCajaVirtualId(null);
         liq.setMovimientoCajaVirtualId(null);
         liq.setFechaPago(null);

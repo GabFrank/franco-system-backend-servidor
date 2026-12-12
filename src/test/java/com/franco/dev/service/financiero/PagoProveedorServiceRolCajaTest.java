@@ -88,7 +88,7 @@ class PagoProveedorServiceRolCajaTest {
         sp.setId(id);
         sp.setTipo(tipo);
         sp.setEstado(SolicitudPagoEstado.SOLICITADO);
-        sp.setMontoTotal(100000.0);
+        sp.setMontoTotal(new java.math.BigDecimal("100000.0"));
         sp.setMontoPagado(BigDecimal.ZERO);
         com.franco.dev.domain.financiero.Moneda gs = new com.franco.dev.domain.financiero.Moneda();
         gs.setId(1L);

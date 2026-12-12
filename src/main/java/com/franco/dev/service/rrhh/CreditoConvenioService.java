@@ -33,6 +33,13 @@ public class CreditoConvenioService {
     @Autowired private ClienteService clienteService;
     @Autowired private LiquidacionItemRepository mensualItemRepository;
     @Autowired private LiquidacionFinalItemRepository finalItemRepository;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @Autowired(required = false) private com.franco.dev.convenio.VentaRedDescuentos ventaRed;
+
+    /** Descuentos de la red de convenios venta por venta (#746 F4 v2); null en tests con mocks. */
+    public com.franco.dev.convenio.VentaRedDescuentos ventaRed() {
+        return ventaRed;
+    }
 
     /** Una cuota a cobrar en la liquidacion, con el monto (posiblemente parcial). */
     public static class CobroCuota {
@@ -77,13 +84,36 @@ public class CreditoConvenioService {
         return plan;
     }
 
-    /** Remanente de una cuota = valor − ya cobrado (mensual + finiquito, no anulados). */
+    /**
+     * Remanente de una cuota = valor − ya cobrado (mensual + finiquito, no anulados) − lo que la empresa del funcionario
+     * ya descontó por la red de convenios (#746 F4 v2, DESCUENTO_APLICADO vigentes: repone el crédito).
+     */
     public BigDecimal remanenteCuota(VentaCreditoCuota c, Long exMensualId, Long exFinalId) {
         if (c == null) return BigDecimal.ZERO;
         BigDecimal valor = c.getValor() != null ? BigDecimal.valueOf(c.getValor()) : BigDecimal.ZERO;
         BigDecimal cobrado = nz(mensualItemRepository.sumConvenioCobrado(c.getId(), c.getSucursalId(), exMensualId))
-                .add(nz(finalItemRepository.sumConvenioCobrado(c.getId(), c.getSucursalId(), exFinalId)));
+                .add(nz(finalItemRepository.sumConvenioCobrado(c.getId(), c.getSucursalId(), exFinalId)))
+                .add(descontadoPorLaRed(c));
         return valor.subtract(cobrado);
+    }
+
+    /**
+     * Lo descontado por la red sobre la venta de esta cuota, imputado a sus cuotas en orden (la venta viaja entera; el
+     * descuento llega por venta). A esta cuota le toca lo que sobra después de cubrir las anteriores.
+     */
+    private BigDecimal descontadoPorLaRed(VentaCreditoCuota c) {
+        if (jdbc == null || c.getId() == null) return BigDecimal.ZERO;
+        BigDecimal r = jdbc.queryForObject("select coalesce((with v as (select vr.venta_credito_id, vr.sucursal_id,"
+                + "   coalesce((select sum(d.monto_descontado) from convenio.venta_red_descuento d where d.venta_red_id = vr.id"
+                + "     and d.rol = 'VENDEDORA' and d.vigente), 0) as descontado"
+                + "   from convenio.venta_red vr join financiero.venta_credito_cuota q on q.venta_credito_id = vr.venta_credito_id"
+                + "     and q.sucursal_id = vr.sucursal_id where vr.rol = 'VENDEDORA' and q.id = ? and q.sucursal_id = ?),"
+                + " previas as (select coalesce(sum(q.valor), 0) as antes from financiero.venta_credito_cuota q, v"
+                + "   where q.venta_credito_id = v.venta_credito_id and q.sucursal_id = v.sucursal_id and q.id < ?)"
+                + " select greatest(0, least((select valor from financiero.venta_credito_cuota where id = ? and sucursal_id = ?),"
+                + "   v.descontado - previas.antes)) from v, previas), 0)", BigDecimal.class,
+                c.getId(), c.getSucursalId(), c.getId(), c.getId(), c.getSucursalId());
+        return nz(r);
     }
 
     /**

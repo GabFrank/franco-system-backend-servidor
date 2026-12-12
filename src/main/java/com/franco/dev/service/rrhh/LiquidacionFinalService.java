@@ -477,6 +477,29 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
                 // Las cuotas de venta a credito son en guaranies.
                 itemRepository.save(en(m, monedaService.guarani(), it));
             }
+            // #746 F4 v2: todo lo pendiente de la red (ventas VIGENTE de cualquier período), después de las cuotas propias.
+            com.franco.dev.convenio.VentaRedDescuentos red = creditoConvenioService == null ? null : creditoConvenioService.ventaRed();
+            if (red != null) {
+                // Reintegros (HABER) de ventas ya descontadas que se anularon o bajaron: entran antes de descontar lo pendiente.
+                List<com.franco.dev.convenio.VentaRedDescuentos.Linea> reintegros = red.reintegros(f.getId(), "FINAL", lf.getId());
+                for (com.franco.dev.convenio.VentaRedDescuentos.Linea l : reintegros) {
+                    LiquidacionFinalItem it = descItem(lf, l.descripcion, l.monto, l.parId, com.franco.dev.convenio.VentaRedDescuentos.REF_TIPO_REINTEGRO);
+                    it.setTipo(LiquidacionItemTipo.HABER);
+                    itemRepository.save(en(m, monedaService.guarani(), it));
+                }
+                BigDecimal disp = disponibleFiniquito(lf);
+                List<java.util.Map<String, Object>> renglones = new java.util.ArrayList<>();
+                for (com.franco.dev.convenio.VentaRedDescuentos.Linea l : red.planificar(f.getId(), null, disp, "FINAL", lf.getId())) {
+                    LiquidacionFinalItem it = itemRepository.save(en(m, monedaService.guarani(),
+                            descItem(lf, l.descripcion, l.monto, l.parId, com.franco.dev.convenio.VentaRedDescuentos.REF_TIPO)));
+                    java.util.Map<String, Object> r = new java.util.HashMap<>();
+                    r.put("par_id", l.parId);
+                    r.put("monto", l.monto);
+                    r.put("item_id", it.getId());
+                    renglones.add(r);
+                }
+                red.sincronizar("FINAL", lf.getId(), f.getId(), null, renglones, !reintegros.isEmpty());
+            }
         }
     }
 
@@ -888,6 +911,8 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
         lf.setCajaVirtualId(null);
         lf.setMovimientoCajaVirtualId(null);
         lf.setFechaPago(null);
+        if (creditoConvenioService != null && creditoConvenioService.ventaRed() != null)
+            creditoConvenioService.ventaRed().revertir("FINAL", lf.getId(), "LIQUIDACION_ANULADA");
         lf.setEstado(LiquidacionFinalEstado.ANULADA);
         return repository.save(lf);
     }
@@ -916,6 +941,8 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
             // Revertir el saldado de vales/cuotas.
             aplicarEfectosCruzados(lf, false);
         }
+        if (creditoConvenioService != null && creditoConvenioService.ventaRed() != null)
+            creditoConvenioService.ventaRed().revertir("FINAL", lf.getId(), "LIQUIDACION_ANULADA");
         lf.setEstado(LiquidacionFinalEstado.ANULADA);
         return repository.save(lf);
     }

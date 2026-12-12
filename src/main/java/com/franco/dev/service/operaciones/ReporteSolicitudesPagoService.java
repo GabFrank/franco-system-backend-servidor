@@ -136,7 +136,7 @@ public class ReporteSolicitudesPagoService {
         Map<String, TotalMoneda> totales = new LinkedHashMap<>();
         for (SolicitudPago s : solicitudes) {
             Moneda mon = s.getMoneda();
-            BigDecimal monto = s.getMontoTotal() != null ? BigDecimal.valueOf(s.getMontoTotal()) : BigDecimal.ZERO;
+            BigDecimal monto = s.getMontoTotal() != null ? s.getMontoTotal() : BigDecimal.ZERO;
             boolean cancelada = s.getEstado() == SolicitudPagoEstado.CANCELADO;
             filas.add(new Fila(
                     s.getNumeroSolicitud() != null ? s.getNumeroSolicitud() : "-",

@@ -79,13 +79,13 @@ public interface ChequeRepository extends HelperRepository<Cheque, Long> {
                                 org.springframework.data.domain.Pageable tope);
 
     /**
-     * El tablero paginado: el mismo filtro, el Nº exacto primero y después el {@code Sort} del {@code Pageable}, que
-     * Spring agrega a continuación de este {@code order by} (por eso el desempate por id va en el Sort y no acá: un
-     * {@code c.id desc} antes dejaría sin efecto la columna elegida). Los joins son para ordenar por chequera y
-     * beneficiario (alias {@code ch} y {@code pe}); son N a 1 y {@code left}: no duplican ni pierden cheques.
+     * El tablero paginado: el mismo filtro, sin {@code order by}: todo el orden (Nº exacto primero, columna, id) lo pone
+     * el {@code Sort} del {@code Pageable}. Spring no reconoce un {@code order by case …} ya escrito y agregaba otro.
+     * Los joins son para ordenar por chequera y beneficiario (alias {@code ch} y {@code pe}); son N a 1 y {@code left}:
+     * no duplican ni pierden cheques.
      */
     @Query(value = "select c from Cheque c left join c.chequera ch left join c.proveedor pr left join pr.persona pe "
-            + WHERE_TABLERO + EXACTO_PRIMERO,
+            + WHERE_TABLERO,
             countQuery = "select count(c) from Cheque c " + WHERE_TABLERO)
     org.springframework.data.domain.Page<Cheque> paginarTablero(@Param("tipoFecha") String tipoFecha,
                                                                @Param("desde") java.time.LocalDateTime desde,
@@ -96,7 +96,6 @@ public interface ChequeRepository extends HelperRepository<Cheque, Long> {
                                                                @Param("estados") java.util.Collection<com.franco.dev.domain.financiero.enums.EstadoCheque> estados,
                                                                @Param("proveedorId") Long proveedorId,
                                                                @Param("texto") String texto,
-                                                               @Param("exacto") String exacto,
                                                                org.springframework.data.domain.Pageable pagina);
 
     /** Números con cheque de una chequera desde {@code desde} (un cheque renumerado puede ocupar uno futuro). */

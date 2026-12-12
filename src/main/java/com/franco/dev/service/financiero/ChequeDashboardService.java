@@ -70,18 +70,19 @@ public class ChequeDashboardService {
     static final LocalDateTime HASTA_SIN_TOPE = LocalDateTime.of(9999, 12, 31, 23, 59);
 
     /**
-     * Columnas por las que ordena el tablero, a su expresión en {@code paginarTablero} (alias c, ch, pe). Lista cerrada:
-     * va a la query sin validar ({@code JpaSort.unsafe}), así que nunca recibe texto del cliente.
+     * Columnas por las que ordena el tablero, a su expresión en {@code paginarTablero}. Lista cerrada: va a la query sin
+     * validar ({@code JpaSort.unsafe}), así que nunca recibe texto del cliente. Spring antepone {@code c.} a lo que no
+     * tiene paréntesis ni alias de join ({@code ch}, {@code pe}): las propiedades de Cheque van sin alias.
      */
     private static final Map<String, String> ORDEN_TABLERO = new HashMap<>();
     static {
-        ORDEN_TABLERO.put("numero", "c.numero");
+        ORDEN_TABLERO.put("numero", "numero");
         ORDEN_TABLERO.put("chequera", "ch.nombre");
         ORDEN_TABLERO.put("beneficiario", "upper(coalesce(c.beneficiario, pe.nombre))");
         ORDEN_TABLERO.put("fechaEmision", "coalesce(c.fechaEntrega, c.creadoEn)");
-        ORDEN_TABLERO.put("fechaPago", "c.fechaPago");
-        ORDEN_TABLERO.put("estado", "c.estado");
-        ORDEN_TABLERO.put("monto", "c.total");
+        ORDEN_TABLERO.put("fechaPago", "fechaPago");
+        ORDEN_TABLERO.put("estado", "estado");
+        ORDEN_TABLERO.put("monto", "total");
     }
 
     public List<Cheque> filtrar(Filtro f) {
@@ -102,20 +103,28 @@ public class ChequeDashboardService {
         Consulta q = new Consulta(f);
         return chequeRepository.paginarTablero(f.getTipoFecha().name(),
                 f.getDesde() != null ? f.getDesde() : DESDE_SIN_TOPE, f.getHasta() != null ? f.getHasta() : HASTA_SIN_TOPE,
-                f.getCuentaId(), f.getChequeraId(), q.todos, q.estados, f.getProveedorId(), q.texto, q.exacto,
+                f.getCuentaId(), f.getChequeraId(), q.todos, q.estados, f.getProveedorId(), q.texto,
                 org.springframework.data.domain.PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), TOPE_PAGINA),
-                        ordenTablero(orden, direccion)));
+                        ordenTablero(orden, direccion, q.exacto)));
     }
 
-    /** La columna elegida y después el id, del más nuevo al más viejo (desempate: el id es único). */
-    static org.springframework.data.domain.Sort ordenTablero(String orden, String direccion) {
-        org.springframework.data.domain.Sort porId = org.springframework.data.jpa.domain.JpaSort.unsafe(
-                org.springframework.data.domain.Sort.Direction.DESC, "c.id");
+    /**
+     * El Nº exacto primero (si el texto es un número), la columna elegida y el id del más nuevo al más viejo (desempate:
+     * el id es único). {@code exacto} va escrito en la expresión: solo llega con dígitos ({@link Consulta}).
+     */
+    static org.springframework.data.domain.Sort ordenTablero(String orden, String direccion, String exacto) {
+        org.springframework.data.domain.Sort sort = org.springframework.data.domain.Sort.unsorted();
+        if (exacto != null && exacto.matches("\\d+")) {
+            sort = org.springframework.data.jpa.domain.JpaSort.unsafe(org.springframework.data.domain.Sort.Direction.ASC,
+                    "case when str(c.numero) = '" + exacto + "' then 0 else 1 end");
+        }
         String expresion = orden != null ? ORDEN_TABLERO.get(orden) : null;
-        if (expresion == null) return porId;
-        org.springframework.data.domain.Sort.Direction dir = "desc".equalsIgnoreCase(direccion)
-                ? org.springframework.data.domain.Sort.Direction.DESC : org.springframework.data.domain.Sort.Direction.ASC;
-        return org.springframework.data.jpa.domain.JpaSort.unsafe(dir, expresion).and(porId);
+        if (expresion != null) {
+            org.springframework.data.domain.Sort.Direction dir = "desc".equalsIgnoreCase(direccion)
+                    ? org.springframework.data.domain.Sort.Direction.DESC : org.springframework.data.domain.Sort.Direction.ASC;
+            sort = sort.and(org.springframework.data.jpa.domain.JpaSort.unsafe(dir, expresion));
+        }
+        return sort.and(org.springframework.data.jpa.domain.JpaSort.unsafe(org.springframework.data.domain.Sort.Direction.DESC, "id"));
     }
 
     /** Los parámetros del filtro como los compara el repositorio. */
@@ -160,7 +169,11 @@ public class ChequeDashboardService {
         return resumenPorDia(f);
     }
 
-    /** Sin tope: el KPI suma todo el filtro (con el tope de la lista, más de 500 cheques sumaban de menos). Una punta nula no limita. */
+    /**
+     * Sin tope: el KPI suma todo el filtro (con el tope de la lista, más de 500 cheques sumaban de menos). Una punta nula
+     * no limita. shortcut: carga las entidades del filtro para sumar (hoy cientos); si pasan de decenas de miles,
+     * agregar por día en SQL.
+     */
     public List<ResumenDia> resumenPorDia(Filtro filtro) {
         if (filtro.getDesde() == null) filtro.setDesde(DESDE_SIN_TOPE);
         if (filtro.getHasta() == null) filtro.setHasta(HASTA_SIN_TOPE);

@@ -98,7 +98,7 @@ class ChequeDashboardServiceTest {
         org.mockito.ArgumentCaptor<org.springframework.data.domain.Pageable> pag =
                 org.mockito.ArgumentCaptor.forClass(org.springframework.data.domain.Pageable.class);
         service.paginar(f, page, size, orden, direccion);
-        verify(chequeRepository).paginarTablero(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any(), any(),
+        verify(chequeRepository).paginarTablero(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any(),
                 pag.capture());
         return pag.getValue();
     }
@@ -112,26 +112,58 @@ class ChequeDashboardServiceTest {
     @Test
     void la_columna_elegida_ordena_y_el_id_desempata() {
         // El Sort va después del «exacto primero» de la query: si el id fuera antes, la columna no ordenaría nada.
-        assertEquals("c.total DESC, c.id DESC", orden(paginaPedida("monto", "desc", 0, 25, new ChequeDashboardService.Filtro()).getSort()));
+        assertEquals("total DESC, id DESC", orden(paginaPedida("monto", "desc", 0, 25, new ChequeDashboardService.Filtro()).getSort()));
     }
 
     @Test
     void cada_columna_del_tablero_tiene_su_expresion() {
-        assertEquals("ch.nombre ASC, c.id DESC", orden(ChequeDashboardService.ordenTablero("chequera", "asc")));
-        assertEquals("upper(coalesce(c.beneficiario, pe.nombre)) ASC, c.id DESC",
-                orden(ChequeDashboardService.ordenTablero("beneficiario", null)));
-        assertEquals("coalesce(c.fechaEntrega, c.creadoEn) DESC, c.id DESC",
-                orden(ChequeDashboardService.ordenTablero("fechaEmision", "DESC")));
-        assertEquals("c.numero ASC, c.id DESC", orden(ChequeDashboardService.ordenTablero("numero", "asc")));
-        assertEquals("c.fechaPago ASC, c.id DESC", orden(ChequeDashboardService.ordenTablero("fechaPago", "asc")));
-        assertEquals("c.estado ASC, c.id DESC", orden(ChequeDashboardService.ordenTablero("estado", "asc")));
+        assertEquals("ch.nombre ASC, id DESC", orden(ChequeDashboardService.ordenTablero("chequera", "asc", "")));
+        assertEquals("upper(coalesce(c.beneficiario, pe.nombre)) ASC, id DESC",
+                orden(ChequeDashboardService.ordenTablero("beneficiario", null, "")));
+        assertEquals("coalesce(c.fechaEntrega, c.creadoEn) DESC, id DESC",
+                orden(ChequeDashboardService.ordenTablero("fechaEmision", "DESC", "")));
+        assertEquals("numero ASC, id DESC", orden(ChequeDashboardService.ordenTablero("numero", "asc", "")));
+        assertEquals("fechaPago ASC, id DESC", orden(ChequeDashboardService.ordenTablero("fechaPago", "asc", "")));
+        assertEquals("estado ASC, id DESC", orden(ChequeDashboardService.ordenTablero("estado", "asc", "")));
+    }
+
+    /** El JPQL que arma Spring con la query real de paginarTablero y el Sort del servicio (sin base: lo que llega a Hibernate). */
+    private static String jpqlOrdenado(String orden, String direccion, String exacto) {
+        String query = "select c from Cheque c left join c.chequera ch left join c.proveedor pr left join pr.persona pe "
+                + ChequeRepository.WHERE_TABLERO;
+        String jpql = org.springframework.data.jpa.repository.query.QueryUtils.applySorting(query,
+                ChequeDashboardService.ordenTablero(orden, direccion, exacto), "c");
+        return jpql.substring(jpql.lastIndexOf(" like :texto) ") + " like :texto) ".length()).trim();
+    }
+
+    @Test
+    void el_orden_llega_a_la_query_con_un_solo_order_by_y_un_solo_alias() {
+        // Spring antepone el alias a las propiedades sin paréntesis ni alias de join («c.id» quedaba «c.c.id»), y no ve
+        // un «order by case …» ya escrito en la query (agregaba un segundo order by).
+        assertEquals("order by c.total desc, c.id desc", jpqlOrdenado("monto", "desc", ""));
+        assertEquals("order by c.id desc", jpqlOrdenado(null, null, ""));
+        assertEquals("order by ch.nombre asc, c.id desc", jpqlOrdenado("chequera", "asc", ""));
+        assertEquals("order by upper(coalesce(c.beneficiario, pe.nombre)) asc, c.id desc",
+                jpqlOrdenado("beneficiario", "asc", ""));
+        assertEquals("order by coalesce(c.fechaEntrega, c.creadoEn) desc, c.id desc", jpqlOrdenado("fechaEmision", "desc", ""));
+        assertEquals("order by c.numero asc, c.id desc", jpqlOrdenado("numero", "asc", ""));
+        assertEquals("order by c.fechaPago asc, c.id desc", jpqlOrdenado("fechaPago", "asc", ""));
+        assertEquals("order by c.estado asc, c.id desc", jpqlOrdenado("estado", "asc", ""));
+    }
+
+    @Test
+    void un_numero_va_primero_aunque_se_ordene_por_otra_columna() {
+        assertEquals("order by case when str(c.numero) = '303644' then 0 else 1 end asc, c.total desc, c.id desc",
+                jpqlOrdenado("monto", "desc", "303644"));
+        // Solo dígitos: cualquier otra cosa no entra a la expresión.
+        assertEquals("order by c.id desc", jpqlOrdenado(null, null, "1' or '1'='1"));
     }
 
     @Test
     void sin_columna_o_desconocida_va_del_mas_nuevo_al_mas_viejo() {
         // La columna va a la query sin validar: lo que no está en la lista no llega.
-        assertEquals("c.id DESC", orden(ChequeDashboardService.ordenTablero(null, "asc")));
-        assertEquals("c.id DESC", orden(ChequeDashboardService.ordenTablero("c.id; drop table x", "asc")));
+        assertEquals("id DESC", orden(ChequeDashboardService.ordenTablero(null, "asc", "")));
+        assertEquals("id DESC", orden(ChequeDashboardService.ordenTablero("c.id; drop table x", "asc", "")));
     }
 
     @Test
@@ -148,7 +180,7 @@ class ChequeDashboardServiceTest {
         // Las puntas nulas se reemplazan por topes: un LocalDateTime nulo en «between» no trae nada.
         service.paginar(new ChequeDashboardService.Filtro(), 0, 25, null, null);
         verify(chequeRepository).paginarTablero(any(), argThat(d -> d.getYear() == 1900), argThat(h -> h.getYear() == 9999),
-                any(), any(), anyBoolean(), any(), any(), any(), any(), any());
+                any(), any(), anyBoolean(), any(), any(), any(), any());
     }
 
     @Test

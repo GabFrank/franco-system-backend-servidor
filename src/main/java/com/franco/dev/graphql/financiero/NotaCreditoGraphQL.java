@@ -145,8 +145,10 @@ public class NotaCreditoGraphQL implements GraphQLQueryResolver, GraphQLMutation
         DocumentoElectronico de = documentoElectronicoService.findByNotaCreditoId(id, sucursalId)
                 .orElseThrow(() -> new GraphQLException("La nota de crédito todavía no tiene documento electrónico"));
         de = refrescarSiEnLote(de, id, sucursalId);
+        // Aprobada (al consultar su lote o desde antes): no se reenvia, se devuelve para que la
+        // pantalla avise que quedo aprobada. Antes era un error y el aviso nunca llegaba.
         if (de.getEstado() == EstadoDE.APROBADO) {
-            throw new GraphQLException("La nota de crédito ya fue aprobada por SIFEN");
+            return de;
         }
         // Un segundo lote con el mismo CDC mientras el primero sigue vivo.
         if (envioSincronoService.sigueEnProceso(de)) {

@@ -48,7 +48,7 @@ class SolicitudPagoServiceAgregarNotaTest {
         solicitud.setId(7L);
         solicitud.setNumeroSolicitud("SP-000007");
         solicitud.setMoneda(moneda(1L, "GUARANI", 0));
-        solicitud.setMontoTotal(100.0);
+        solicitud.setMontoTotal(new java.math.BigDecimal("100.0"));
         when(repository.lockById(7L)).thenReturn(Optional.of(solicitud));
         when(repository.findById(7L)).thenReturn(Optional.of(solicitud));
         when(relacionRepository.save(any())).thenAnswer(i -> i.getArgument(0));
@@ -82,7 +82,7 @@ class SolicitudPagoServiceAgregarNotaTest {
 
         // 123.45 USD * 7310.5 = 902481.225 Gs, no 123.45
         assertEquals(902481.0, r.getMontoIncluido());
-        assertEquals(902581.0, solicitud.getMontoTotal());
+        assertEquals(902581.0, solicitud.getMontoTotal().doubleValue());
     }
 
     @Test
@@ -103,6 +103,6 @@ class SolicitudPagoServiceAgregarNotaTest {
 
         assertEquals("No se puede agregar notas: la solicitud SP-000007 está en SOLICITADO.", e.getMessage());
         verify(relacionRepository, never()).save(any());
-        assertEquals(100.0, solicitud.getMontoTotal());
+        assertEquals(100.0, solicitud.getMontoTotal().doubleValue());
     }
 }

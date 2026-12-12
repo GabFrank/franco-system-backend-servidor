@@ -26,6 +26,8 @@ enum TipoSolicitudPago {
     COMPRA
     GASTO
     RRHH
+    PRESTAMO
+    CONVENIO
 }
 
 type SolicitudPagoDetalle {

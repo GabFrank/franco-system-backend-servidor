@@ -42,4 +42,12 @@ class ChequeDashboardFiltroTest {
         assertThrows(GraphQLException.class, () -> ChequeDashboardGraphQL.filtro("2026-11-01 00:00:00",
                 "2026-11-30 23:59:59", null, null, null, "VENCIMIENTO", null, null, null));
     }
+
+    @Test
+    void sin_fechas_el_filtro_queda_sin_rango() {
+        // El tablero abre sin rango: el servicio decide qué hacer con las puntas nulas.
+        ChequeDashboardService.Filtro f = ChequeDashboardGraphQL.filtro(null, "", null, null, null, "EMISION", null, null, null);
+        assertNull(f.getDesde());
+        assertNull(f.getHasta());
+    }
 }

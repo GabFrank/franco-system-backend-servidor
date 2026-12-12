@@ -162,7 +162,7 @@ public class PagoProveedorService {
                 i.setDecimales(sp.getMoneda().getDecimales());
             }
             i.setMontoImputado(e.getValue());
-            i.setMontoTotal(sp.getMontoTotal() != null ? java.math.BigDecimal.valueOf(sp.getMontoTotal()) : null);
+            i.setMontoTotal(sp.getMontoTotal());
             i.setMontoPagado(sp.getMontoPagado());
             i.setEstado(sp.getEstado() != null ? sp.getEstado().name() : null);
             out.add(i);
@@ -388,6 +388,11 @@ public class PagoProveedorService {
         // Con lock, el mismo que toma el pago: asignar mientras otro la está pagando no puede pisar su save.
         SolicitudPago sp = solicitudPagoService.getRepository().lockById(solicitudId)
                 .orElseThrow(() -> new GraphQLException("Solicitud de pago no encontrada: " + solicitudId));
+        try {
+            SolicitudPagoService.exigirNoConvenio(sp);
+        } catch (IllegalStateException ex) {
+            throw new GraphQLException(ex.getMessage());
+        }
         if (sp.getTipo() == com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.RRHH) {
             throw new GraphQLException("Una obligación de RRHH no se asigna a una caja: la paga tesorería.");
         }
@@ -638,6 +643,11 @@ public class PagoProveedorService {
         for (SolicitudConLineas p : pagos) {
             SolicitudPago sp = solicitudPagoService.getRepository().lockById(p.getSolicitudId()).orElse(null);
             if (sp == null) throw new GraphQLException("Solicitud de pago no encontrada: " + p.getSolicitudId());
+            try {
+                SolicitudPagoService.exigirNoConvenio(sp);
+            } catch (IllegalStateException ex) {
+                throw new GraphQLException(ex.getMessage());
+            }
             if (sp.getEstado() == SolicitudPagoEstado.CONCLUIDO || sp.getEstado() == SolicitudPagoEstado.CANCELADO) {
                 throw new GraphQLException("La solicitud #" + sp.getId() + " ya está " + sp.getEstado());
             }
@@ -648,7 +658,7 @@ public class PagoProveedorService {
             }
             if (p.getLineas() == null || p.getLineas().isEmpty()) throw new GraphQLException("Debe indicar al menos una línea de pago");
 
-            BigDecimal total = BigDecimal.valueOf(sp.getMontoTotal() != null ? sp.getMontoTotal() : 0.0);
+            BigDecimal total = (sp.getMontoTotal() != null ? sp.getMontoTotal() : BigDecimal.ZERO);
             BigDecimal pagado = sp.getMontoPagado() != null ? sp.getMontoPagado() : BigDecimal.ZERO;
             BigDecimal restante = total.subtract(pagado);
             BigDecimal aplicado = BigDecimal.ZERO;
@@ -807,7 +817,7 @@ public class PagoProveedorService {
                 detalleRepository.save(det);
             }
 
-            BigDecimal total = BigDecimal.valueOf(sp.getMontoTotal() != null ? sp.getMontoTotal() : 0.0);
+            BigDecimal total = (sp.getMontoTotal() != null ? sp.getMontoTotal() : BigDecimal.ZERO);
             BigDecimal pagado = sp.getMontoPagado() != null ? sp.getMontoPagado() : BigDecimal.ZERO;
             BigDecimal nuevoPagado = pagado.add(aplicadoById.get(sp.getId()));
             sp.setMontoPagado(nuevoPagado);

@@ -21,6 +21,7 @@ import org.mockito.MockitoAnnotations;
 
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -99,9 +100,19 @@ class NotasEnLoteReenvioAnulacionTest {
                 .thenReturn(Optional.of(de(EstadoDE.EN_LOTE)))
                 .thenReturn(Optional.of(de(EstadoDE.APROBADO)));
 
-        GraphQLException e = assertThrows(GraphQLException.class, () -> ncResolver.reenviarNotaCredito(10L, 20L));
+        assertEquals(EstadoDE.APROBADO, ncResolver.reenviarNotaCredito(10L, 20L).getEstado());
 
-        assertTrue(e.getMessage().contains("aprobada"), e.getMessage());
+        verify(envioSincronoService, never()).generarYEnviarSincrono(any());
+    }
+
+    @Test
+    void nrQueSaleAprobadaAlConsultarNoSeReenviaYSeDevuelve() throws Exception {
+        when(documentoElectronicoService.findByNotaRemisionId(10L, 20L))
+                .thenReturn(Optional.of(de(EstadoDE.EN_LOTE)))
+                .thenReturn(Optional.of(de(EstadoDE.APROBADO)));
+
+        assertEquals(EstadoDE.APROBADO, nrResolver.reenviarNotaRemision(10L, 20L).getEstado());
+
         verify(envioSincronoService, never()).generarYEnviarSincrono(any());
     }
 

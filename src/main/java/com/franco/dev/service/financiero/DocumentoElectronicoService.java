@@ -109,6 +109,11 @@ public class DocumentoElectronicoService extends CrudService<DocumentoElectronic
         return documentoElectronico;
     }
 
+    /** @return true si este llamado paso el DE de RECHAZADO a PENDIENTE; false si otro se adelanto. */
+    public boolean reclamarRechazado(Long id, Long sucursalId) {
+        return repository.reclamarRechazado(id, sucursalId) == 1;
+    }
+
     public Optional<DocumentoElectronico> findByNotaCreditoId(Long notaCreditoId, Long sucursalId) {
         return repository.findByNotaCreditoId(notaCreditoId, sucursalId);
     }

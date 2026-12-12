@@ -33,6 +33,13 @@ public class CreditoConvenioService {
     @Autowired private ClienteService clienteService;
     @Autowired private LiquidacionItemRepository mensualItemRepository;
     @Autowired private LiquidacionFinalItemRepository finalItemRepository;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @Autowired(required = false) private com.franco.dev.convenio.ConvenioLoteDescuentos lotesRed;
+
+    /** Descuentos por lotes de la red de convenios (#746 F4); null en tests con mocks. */
+    public com.franco.dev.convenio.ConvenioLoteDescuentos lotesRed() {
+        return lotesRed;
+    }
 
     /** Una cuota a cobrar en la liquidacion, con el monto (posiblemente parcial). */
     public static class CobroCuota {
@@ -77,13 +84,23 @@ public class CreditoConvenioService {
         return plan;
     }
 
-    /** Remanente de una cuota = valor − ya cobrado (mensual + finiquito, no anulados). */
+    /**
+     * Remanente de una cuota = valor − ya cobrado (mensual + finiquito, no anulados) − lo que está en un lote vigente
+     * de la red de convenios (#746 F4: esa cuota la cobra la empresa del funcionario; la planilla propia no la toma).
+     */
     public BigDecimal remanenteCuota(VentaCreditoCuota c, Long exMensualId, Long exFinalId) {
         if (c == null) return BigDecimal.ZERO;
         BigDecimal valor = c.getValor() != null ? BigDecimal.valueOf(c.getValor()) : BigDecimal.ZERO;
         BigDecimal cobrado = nz(mensualItemRepository.sumConvenioCobrado(c.getId(), c.getSucursalId(), exMensualId))
-                .add(nz(finalItemRepository.sumConvenioCobrado(c.getId(), c.getSucursalId(), exFinalId)));
+                .add(nz(finalItemRepository.sumConvenioCobrado(c.getId(), c.getSucursalId(), exFinalId)))
+                .add(enLoteDeConvenio(c));
         return valor.subtract(cobrado);
+    }
+
+    private BigDecimal enLoteDeConvenio(VentaCreditoCuota c) {
+        if (jdbc == null || c.getId() == null) return BigDecimal.ZERO;
+        return nz(jdbc.queryForObject("select sum(i.monto) from convenio.lote_item i where i.cuota_id = ? and i.cuota_sucursal_id = ?"
+                + " and i.vigente and i.tipo = 'CONSUMO'", BigDecimal.class, c.getId(), c.getSucursalId()));
     }
 
     /**

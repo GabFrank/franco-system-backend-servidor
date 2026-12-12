@@ -23,9 +23,17 @@ public class SecurityConfig extends WebSecurityConfigurerAdapter {
     @Autowired
     private JwtAuthenticationEntryPoint entryPoint;
 
+    /** Opcional: los tests de seguridad arman el contexto sin la red de convenios. */
+    @Autowired(required = false)
+    private com.franco.dev.convenio.ConvenioTokenAuthenticationProvider convenioTokenAuthenticationProvider;
+
     @Bean
     public AuthenticationManager authenticationManager() {
-        return new ProviderManager(Collections.singletonList(authenticationProvider));
+        // El de convenio solo atiende ConvenioParAuthentication (cabecera X-Convenio-Token, #746).
+        java.util.List<org.springframework.security.authentication.AuthenticationProvider> providers =
+                new java.util.ArrayList<>(Collections.singletonList(authenticationProvider));
+        if (convenioTokenAuthenticationProvider != null) providers.add(convenioTokenAuthenticationProvider);
+        return new ProviderManager(providers);
     }
 
     @Bean

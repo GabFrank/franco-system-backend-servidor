@@ -407,6 +407,19 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
             it.setReferenciaEstadoPrevio(cc.ventaCredito != null && cc.ventaCredito.getEstado() != null
                     ? cc.ventaCredito.getEstado().name() : null);
             out.add(it);
+            disponible = disponible.subtract(cc.monto);
+        }
+        // #746 F4: consumos en otras empresas de la red (lotes APLICADO), después de las cuotas propias.
+        com.franco.dev.convenio.ConvenioLoteDescuentos loteDescuentos = creditoConvenioService == null ? null : creditoConvenioService.lotesRed();
+            if (loteDescuentos != null) {
+            for (com.franco.dev.convenio.ConvenioLoteDescuentos.Linea l :
+                    loteDescuentos.planificar(f.getId(), liq.getPeriodo(), disponible, liq.getId(), null)) {
+                LiquidacionItem it = item(m, monedaService.guarani(), liq,
+                        l.reintegro ? com.franco.dev.convenio.ConvenioLoteDescuentos.CODIGO_REINTEGRO : com.franco.dev.convenio.ConvenioLoteDescuentos.CODIGO,
+                        l.descripcion, l.monto, l.reintegro ? LiquidacionItemTipo.HABER : LiquidacionItemTipo.DESCUENTO,
+                        l.loteItemId, com.franco.dev.convenio.ConvenioLoteDescuentos.REF_TIPO);
+                out.add(it);
+            }
         }
         return out;
     }
@@ -419,7 +432,8 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
     private void rearmarConvenio(MonedaItemRrhh m, LiquidacionSueldo liq) {
         List<LiquidacionItem> resto = new ArrayList<>();
         for (LiquidacionItem it : itemRepository.findByLiquidacionIdOrderByIdAsc(liq.getId())) {
-            if ("CREDITO_CONVENIO_CUOTA".equals(it.getReferenciaTipo())) itemRepository.deleteById(it.getId());
+            if ("CREDITO_CONVENIO_CUOTA".equals(it.getReferenciaTipo())
+                    || com.franco.dev.convenio.ConvenioLoteDescuentos.REF_TIPO.equals(it.getReferenciaTipo())) itemRepository.deleteById(it.getId());
             else resto.add(it);
         }
         if (liq.getFuncionario() == null || liq.getFechaFin() == null) return;
@@ -429,6 +443,17 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
     }
 
     /** Neto disponible para cobrar convenio = Σ HABER − Σ DESCUENTO de los items ya armados. */
+    /** #746 F4 (B1): no se aprueba ni paga descontando un lote de la red que está en anulación. */
+    private void exigirLotesConvenio(Long liqId) {
+        com.franco.dev.convenio.ConvenioLoteDescuentos loteDescuentos = creditoConvenioService == null ? null : creditoConvenioService.lotesRed();
+        if (loteDescuentos == null) return;
+        try {
+            loteDescuentos.exigirLotesAplicados("liquidacion_item", "liquidacion_id", liqId);
+        } catch (IllegalStateException e) {
+            throw new GraphQLException(e.getMessage());
+        }
+    }
+
     private BigDecimal disponibleParaConvenio(List<LiquidacionItem> items) {
         BigDecimal haberes = BigDecimal.ZERO;
         BigDecimal descuentos = BigDecimal.ZERO;
@@ -694,6 +719,7 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
     public LiquidacionSueldo aprobar(Long id, Long aprobadoPorId) {
         LiquidacionSueldo liq = repository.findById(id).orElseThrow(() -> new GraphQLException("Liquidacion no encontrada"));
         if (liq.getEstado() != LiquidacionSueldoEstado.BORRADOR) throw new GraphQLException("Solo se aprueba desde BORRADOR");
+        exigirLotesConvenio(liq.getId());
         // Aprobada con neto negativo no se puede pagar ni cerrar: sus vales no se marcan
         // DESCONTADO y el borrador del mes siguiente los vuelve a descontar (issue #515).
         exigirNetoNoNegativo(liq);
@@ -735,6 +761,7 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
     public LiquidacionSueldo pagar(Long id, Long cajaVirtualId) {
         LiquidacionSueldo liq = repository.findById(id).orElseThrow(() -> new GraphQLException("Liquidacion no encontrada"));
         if (liq.getEstado() != LiquidacionSueldoEstado.APROBADA) throw new GraphQLException("Solo se paga una liquidacion APROBADA");
+        exigirLotesConvenio(liq.getId());
         // Sin este corte el egreso se postea con la cantidad negada (EGRESO entra por
         // abs().negate()) y termina sacando de la caja justamente la plata que habria que cobrar.
         exigirNetoNoNegativo(liq);

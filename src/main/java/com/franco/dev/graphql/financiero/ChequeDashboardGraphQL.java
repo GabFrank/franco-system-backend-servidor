@@ -6,6 +6,7 @@ import com.franco.dev.service.financiero.ChequeDashboardService;
 import com.franco.dev.service.financiero.TesoreriaSecurityService;
 import graphql.kickstart.tools.GraphQLQueryResolver;
 import lombok.AllArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
@@ -25,6 +26,15 @@ public class ChequeDashboardGraphQL implements GraphQLQueryResolver {
                                          String tipoFecha, List<EstadoCheque> estados, String texto, Long proveedorId) {
         seg.requireVer();
         return service.filtrar(filtro(desde, hasta, cuentaBancariaId, chequeraId, estado, tipoFecha, estados, texto, proveedorId));
+    }
+
+    /** El tablero paginado (sin el tope de 500): las fechas son opcionales y el orden lo pide el desktop. */
+    public Page<Cheque> chequesDashboardPage(String desde, String hasta, Long cuentaBancariaId, Long chequeraId,
+                                             String tipoFecha, List<EstadoCheque> estados, String texto, Long proveedorId,
+                                             Integer page, Integer size, String orden, String direccion) {
+        seg.requireVer();
+        return service.paginar(filtro(desde, hasta, cuentaBancariaId, chequeraId, null, tipoFecha, estados, texto, proveedorId),
+                page != null ? page : 0, size != null ? size : 25, orden, direccion);
     }
 
     public List<ChequeDashboardService.ResumenDia> chequesResumenPorDia(String desde, String hasta, Long cuentaBancariaId,

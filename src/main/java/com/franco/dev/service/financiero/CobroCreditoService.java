@@ -86,6 +86,7 @@ public class CobroCreditoService {
         if (vc != null && vc.getCliente() != null) {
             MovimientoCliente plantilla = new MovimientoCliente();
             plantilla.setVentaCreditoId(vc.getId());
+            plantilla.setVentaCreditoSucursalId(vc.getSucursalId());
             plantilla.setVentaCreditoCuotaId(cuota.getId());
             plantilla.setMovimientoBancarioId(movBanco != null ? movBanco.getId() : null);
             plantilla.setCotizacion(cotizacion);

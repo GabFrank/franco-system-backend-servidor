@@ -41,6 +41,16 @@ public class JwtAuthenticationTokenFilter extends AbstractAuthenticationProcessi
             new AntPathRequestMatcher("/api/**"),
             new AntPathRequestMatcher("/notification/**"));
 
+    public static final String CABECERA_CONVENIO = "X-Convenio-Token";
+
+    /** IP del que llama: detrás del nginx local, la que él informa en X-Real-IP. */
+    static String ipDe(HttpServletRequest r) {
+        String remota = r.getRemoteAddr();
+        String real = r.getHeader("X-Real-IP");
+        boolean local = "127.0.0.1".equals(remota) || "0:0:0:0:0:0:0:1".equals(remota) || "::1".equals(remota);
+        return local && real != null && !real.trim().isEmpty() ? real.trim() : remota;
+    }
+
     public JwtAuthenticationTokenFilter() {
         super(RUTAS);
     }
@@ -48,6 +58,18 @@ public class JwtAuthenticationTokenFilter extends AbstractAuthenticationProcessi
     @Override
     public Authentication attemptAuthentication(HttpServletRequest httpServletRequest,
             HttpServletResponse httpServletResponse) throws AuthenticationException, IOException, ServletException {
+
+        // Red de convenios (#746): una empresa par entra con su clave técnica, solo por /graphql. Lo que puede
+        // llamar lo limita ConvenioParAspect (lista blanca @ConvenioPar). Sin esta cabecera, todo sigue igual.
+        String convenio = httpServletRequest.getHeader(CABECERA_CONVENIO);
+        if (convenio != null) {
+            if (!new AntPathRequestMatcher("/graphql/**").matches(httpServletRequest)
+                    && !new AntPathRequestMatcher("/graphql").matches(httpServletRequest)) {
+                throw new InsufficientAuthenticationException("La clave de convenio solo vale en /graphql");
+            }
+            return getAuthenticationManager().authenticate(
+                    new com.franco.dev.convenio.ConvenioParAuthentication(convenio.trim(), ipDe(httpServletRequest)));
+        }
 
         String header = httpServletRequest.getHeader("Authorization");
 

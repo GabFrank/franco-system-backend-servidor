@@ -78,9 +78,10 @@ class SolicitudPagoAtomicidadIT {
                         + " join operaciones.nota_recepcion nr on nr.pedido_id = e.pedido_id"
                         + " where nr.id = :n and cast(e.tipo_etapa as text) = 'SOLICITUD_PAGO'")
                 .setParameter("n", notaId).getResultList());
-        // SecurityGraphQLAspect exige un usuario autenticado en cada mutation.
+        // SecurityGraphQLAspect exige un usuario autenticado en cada mutation, y desde el control de rol de compras
+        // (exigirRolCompras) tiene que poder gestionar solicitudes: entra como el superusuario ADMIN.
         SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken("it-solicitud-pago", "n/a", Collections.emptyList()));
+                new UsernamePasswordAuthenticationToken("ADMIN", "n/a", Collections.emptyList()));
     }
 
     @AfterEach

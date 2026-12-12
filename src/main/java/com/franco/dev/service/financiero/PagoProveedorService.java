@@ -162,7 +162,7 @@ public class PagoProveedorService {
                 i.setDecimales(sp.getMoneda().getDecimales());
             }
             i.setMontoImputado(e.getValue());
-            i.setMontoTotal(sp.getMontoTotal() != null ? java.math.BigDecimal.valueOf(sp.getMontoTotal()) : null);
+            i.setMontoTotal(sp.getMontoTotal());
             i.setMontoPagado(sp.getMontoPagado());
             i.setEstado(sp.getEstado() != null ? sp.getEstado().name() : null);
             out.add(i);
@@ -388,6 +388,11 @@ public class PagoProveedorService {
         // Con lock, el mismo que toma el pago: asignar mientras otro la está pagando no puede pisar su save.
         SolicitudPago sp = solicitudPagoService.getRepository().lockById(solicitudId)
                 .orElseThrow(() -> new GraphQLException("Solicitud de pago no encontrada: " + solicitudId));
+        try {
+            SolicitudPagoService.exigirNoConvenio(sp);
+        } catch (IllegalStateException ex) {
+            throw new GraphQLException(ex.getMessage());
+        }
         if (sp.getTipo() == com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.RRHH) {
             throw new GraphQLException("Una obligación de RRHH no se asigna a una caja: la paga tesorería.");
         }
@@ -587,8 +592,11 @@ public class PagoProveedorService {
             list = solicitudPagoService.getRepository()
                     .findByEstadoIn(List.of(SolicitudPagoEstado.SOLICITADO, SolicitudPagoEstado.PARCIAL))
                     .stream()
+                    // Las deudas de la red de convenios (PRESTAMO, CONVENIO) se pagan desde la red (#746), no acá.
                     .filter(s -> s.getTipo() != com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.GASTO
-                            && s.getTipo() != com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.RRHH)
+                            && s.getTipo() != com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.RRHH
+                            && s.getTipo() != com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.PRESTAMO
+                            && s.getTipo() != com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.CONVENIO)
                     .collect(Collectors.toList());
         }
         if (proveedorId != null) {
@@ -629,6 +637,29 @@ public class PagoProveedorService {
     // ── Núcleo: procesar un evento de pago consolidado ──
 
     private Pago procesarEvento(List<SolicitudConLineas> pagos, Usuario usuario) {
+        return procesarEvento(pagos, usuario, false);
+    }
+
+    /**
+     * Pago de una deuda con otra empresa de la red de convenios (#746 F2b). Es la única entrada que pasa el bloqueo
+     * {@link SolicitudPagoService#exigirNoConvenio}: la llama solo el módulo de convenios, en la misma transacción en
+     * la que registra el movimiento y encola el aviso a la otra empresa. Solo acepta solicitudes PRESTAMO o CONVENIO.
+     */
+    @Transactional
+    public Pago pagarDeudaConvenio(Long solicitudId, List<LineaPago> lineas, Usuario usuario) {
+        com.franco.dev.domain.operaciones.enums.TipoSolicitudPago tipo = solicitudPagoService.getRepository()
+                .findTipoById(solicitudId).orElse(null);
+        if (tipo != com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.PRESTAMO
+                && tipo != com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.CONVENIO) {
+            throw new GraphQLException("La solicitud #" + solicitudId + " no es una deuda de la red de convenios");
+        }
+        SolicitudConLineas s = new SolicitudConLineas();
+        s.setSolicitudId(solicitudId);
+        s.setLineas(lineas);
+        return procesarEvento(List.of(s), usuario, true);
+    }
+
+    private Pago procesarEvento(List<SolicitudConLineas> pagos, Usuario usuario, boolean desdeConvenio) {
         if (pagos == null || pagos.isEmpty()) throw new GraphQLException("Seleccione al menos una solicitud a pagar");
 
         // 1) Lock + validación + tope por solicitud (serializa pagos parciales concurrentes).
@@ -638,6 +669,13 @@ public class PagoProveedorService {
         for (SolicitudConLineas p : pagos) {
             SolicitudPago sp = solicitudPagoService.getRepository().lockById(p.getSolicitudId()).orElse(null);
             if (sp == null) throw new GraphQLException("Solicitud de pago no encontrada: " + p.getSolicitudId());
+            if (!desdeConvenio) {
+                try {
+                    SolicitudPagoService.exigirNoConvenio(sp);
+                } catch (IllegalStateException ex) {
+                    throw new GraphQLException(ex.getMessage());
+                }
+            }
             if (sp.getEstado() == SolicitudPagoEstado.CONCLUIDO || sp.getEstado() == SolicitudPagoEstado.CANCELADO) {
                 throw new GraphQLException("La solicitud #" + sp.getId() + " ya está " + sp.getEstado());
             }
@@ -648,7 +686,7 @@ public class PagoProveedorService {
             }
             if (p.getLineas() == null || p.getLineas().isEmpty()) throw new GraphQLException("Debe indicar al menos una línea de pago");
 
-            BigDecimal total = BigDecimal.valueOf(sp.getMontoTotal() != null ? sp.getMontoTotal() : 0.0);
+            BigDecimal total = (sp.getMontoTotal() != null ? sp.getMontoTotal() : BigDecimal.ZERO);
             BigDecimal pagado = sp.getMontoPagado() != null ? sp.getMontoPagado() : BigDecimal.ZERO;
             BigDecimal restante = total.subtract(pagado);
             BigDecimal aplicado = BigDecimal.ZERO;
@@ -807,14 +845,18 @@ public class PagoProveedorService {
                 detalleRepository.save(det);
             }
 
-            BigDecimal total = BigDecimal.valueOf(sp.getMontoTotal() != null ? sp.getMontoTotal() : 0.0);
+            BigDecimal total = (sp.getMontoTotal() != null ? sp.getMontoTotal() : BigDecimal.ZERO);
             BigDecimal pagado = sp.getMontoPagado() != null ? sp.getMontoPagado() : BigDecimal.ZERO;
             BigDecimal nuevoPagado = pagado.add(aplicadoById.get(sp.getId()));
             sp.setMontoPagado(nuevoPagado);
             sp.setPago(pago);
             boolean concluido = nuevoPagado.subtract(total).abs().compareTo(TOLERANCIA) <= 0
                     || nuevoPagado.compareTo(total) >= 0;
-            if (concluido) {
+            if (concluido && desdeConvenio) {
+                // Una deuda de la red no tiene notas de recepción, y actualizarEstado la rechaza (exigirNoConvenio).
+                sp.setEstado(SolicitudPagoEstado.CONCLUIDO);
+                solicitudPagoService.save(sp);
+            } else if (concluido) {
                 // Persistir monto/pago y delegar la transición a CONCLUIDO en el servicio, que
                 // además marca las notas de recepción como pagadas (marcarNotasComoPagadas).
                 // La rama PARCIAL NO pasa por actualizarEstado: PARCIAL→PARCIAL no es transición válida.
@@ -881,6 +923,22 @@ public class PagoProveedorService {
     @Transactional
     public Pago anularPagoCpp(Long pagoId, String motivo,
                               com.franco.dev.graphql.financiero.input.AnulacionChequeInput anulacionCheque, Usuario usuario) {
+        return anularPago(pagoId, motivo, anulacionCheque, usuario, false);
+    }
+
+    /**
+     * Anula el pago de una deuda de la red de convenios (#746 F2b). Solo la llama el módulo de convenios cuando la
+     * otra empresa confirmó la anulación: por las pantallas comunes ese pago no se anula, porque la otra empresa
+     * quedaría con el cobro y acá volvería la plata.
+     */
+    @Transactional
+    public Pago anularPagoConvenio(Long pagoId, String motivo) {
+        return anularPago(pagoId, motivo, null, null, true);
+    }
+
+    private Pago anularPago(Long pagoId, String motivo,
+                            com.franco.dev.graphql.financiero.input.AnulacionChequeInput anulacionCheque, Usuario usuario,
+                            boolean desdeConvenio) {
         ChequeGestionService.validarAnulacionCheque(anulacionCheque);
         // Con lock: el pago se puede anular desde su fila de caja y desde su fila de banco. Sin el,
         // dos anulaciones simultaneas pasan las dos el chequeo de CANCELADO y cada una postea su
@@ -916,7 +974,16 @@ public class PagoProveedorService {
             throw new GraphQLException("El gasto " + canceladas.get(0) + " de este pago está cancelado y el pago"
                     + " sigue vigente: avisá a sistemas antes de anularlo.");
         }
-        exigirAnulacionPermitidaEnModoAcotado(detalles);
+        java.util.Set<Long> idsSolicitudes = detalles.stream().map(PagoSolicitudDetalle::getSolicitudPagoId)
+                .collect(Collectors.toSet());
+        boolean deConvenio = !solicitudPagoService.getRepository().findNumerosByIdInAndTipoIn(idsSolicitudes,
+                List.of(com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.PRESTAMO,
+                        com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.CONVENIO)).isEmpty();
+        if (deConvenio && !desdeConvenio) {
+            throw new GraphQLException("Este pago es de una deuda con otra empresa de la red de convenios: se anula"
+                    + " desde la red, para que las dos empresas queden iguales.");
+        }
+        if (!desdeConvenio) exigirAnulacionPermitidaEnModoAcotado(detalles);
         String razon = (motivo != null && !motivo.trim().isEmpty()) ? motivo : "Anulación pago #" + pagoId;
 
         // Revertir cada movimiento consolidado una sola vez (varios detalles comparten el mismo movimiento).

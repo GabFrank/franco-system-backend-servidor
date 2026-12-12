@@ -426,7 +426,10 @@ public class SolicitudPagoGraphQL implements GraphQLQueryResolver, GraphQLMutati
     private void exigirLectura(Long solicitudPagoId) {
         if (solicitudPagoId == null) return;
         TipoSolicitudPago tipo = solicitudPagoService.getRepository().findTipoById(solicitudPagoId).orElse(null);
+        // Las deudas con otra empresa de la red de convenios (#746) son de tesorería, no de caja chica.
+        boolean convenio = tipo == TipoSolicitudPago.PRESTAMO || tipo == TipoSolicitudPago.CONVENIO;
         boolean permitido = tipo == TipoSolicitudPago.RRHH ? puedeVerObligacionesRrhh()
+                : convenio ? tesoreriaSecurityService.hasAnyRole(TesoreriaSecurityService.TODOS)
                 : tipo != TipoSolicitudPago.COMPRA || tesoreriaSecurityService.hasAnyRole(ROLES_COMPRAS);
         if (!permitido) {
             // Sin nombrar el tipo: el mensaje no debe revelar de qué tipo es el id.
@@ -600,7 +603,7 @@ public class SolicitudPagoGraphQL implements GraphQLQueryResolver, GraphQLMutati
             List<SolicitudPagoNotaRecepcion> solicitudNotas = solicitudPagoNotaRecepcionService
                     .getNotasDeSolicitudWithNotaRecepcion(solicitudPagoId);
             String numerosFactura = "";
-            Double valorTotal = solicitudPago.getMontoTotal() != null ? solicitudPago.getMontoTotal() : 0.0;
+            Double valorTotal = solicitudPago.getMontoTotal() != null ? solicitudPago.getMontoTotal().doubleValue() : 0.0;
             java.util.List<ImpresionService.SolicitudPagoNotaRowDto> notasRows = new java.util.ArrayList<>();
             if (!solicitudNotas.isEmpty()) {
                 valorTotal = 0.0;

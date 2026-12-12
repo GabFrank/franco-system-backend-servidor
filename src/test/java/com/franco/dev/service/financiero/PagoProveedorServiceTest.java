@@ -86,7 +86,7 @@ class PagoProveedorServiceTest {
 
         com.franco.dev.domain.personas.Persona persona = new com.franco.dev.domain.personas.Persona(); persona.setNombre("PROV X");
         Proveedor prov = new Proveedor(); prov.setId(7L); prov.setPersona(persona);
-        sp = new SolicitudPago(); sp.setId(1L); sp.setMontoTotal(100000.0);
+        sp = new SolicitudPago(); sp.setId(1L); sp.setMontoTotal(new java.math.BigDecimal("100000.0"));
         sp.setMontoPagado(BigDecimal.ZERO); sp.setEstado(SolicitudPagoEstado.PENDIENTE); sp.setProveedor(prov);
 
         com.franco.dev.repository.operaciones.SolicitudPagoRepository spRepo =
@@ -180,7 +180,7 @@ class PagoProveedorServiceTest {
 
     @Test
     void pago_dos_solicitudes_misma_fuente_consolida_un_movimiento() {
-        SolicitudPago sp2 = new SolicitudPago(); sp2.setId(2L); sp2.setMontoTotal(50000.0);
+        SolicitudPago sp2 = new SolicitudPago(); sp2.setId(2L); sp2.setMontoTotal(new java.math.BigDecimal("50000.0"));
         sp2.setMontoPagado(BigDecimal.ZERO); sp2.setEstado(SolicitudPagoEstado.PENDIENTE); sp2.setProveedor(sp.getProveedor());
         com.franco.dev.repository.operaciones.SolicitudPagoRepository spRepo = solicitudPagoService.getRepository();
         when(spRepo.lockById(2L)).thenReturn(Optional.of(sp2));

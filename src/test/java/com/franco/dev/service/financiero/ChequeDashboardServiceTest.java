@@ -93,6 +93,75 @@ class ChequeDashboardServiceTest {
                 isNull(), eq(""), any());
     }
 
+    private org.springframework.data.domain.Pageable paginaPedida(String orden, String direccion, int page, int size,
+                                                                ChequeDashboardService.Filtro f) {
+        org.mockito.ArgumentCaptor<org.springframework.data.domain.Pageable> pag =
+                org.mockito.ArgumentCaptor.forClass(org.springframework.data.domain.Pageable.class);
+        service.paginar(f, page, size, orden, direccion);
+        verify(chequeRepository).paginarTablero(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any(), any(),
+                pag.capture());
+        return pag.getValue();
+    }
+
+    private static String orden(org.springframework.data.domain.Sort sort) {
+        StringBuilder sb = new StringBuilder();
+        sort.forEach(o -> sb.append(sb.length() > 0 ? ", " : "").append(o.getProperty()).append(' ').append(o.getDirection()));
+        return sb.toString();
+    }
+
+    @Test
+    void la_columna_elegida_ordena_y_el_id_desempata() {
+        // El Sort va después del «exacto primero» de la query: si el id fuera antes, la columna no ordenaría nada.
+        assertEquals("c.total DESC, c.id DESC", orden(paginaPedida("monto", "desc", 0, 25, new ChequeDashboardService.Filtro()).getSort()));
+    }
+
+    @Test
+    void cada_columna_del_tablero_tiene_su_expresion() {
+        assertEquals("ch.nombre ASC, c.id DESC", orden(ChequeDashboardService.ordenTablero("chequera", "asc")));
+        assertEquals("upper(coalesce(c.beneficiario, pe.nombre)) ASC, c.id DESC",
+                orden(ChequeDashboardService.ordenTablero("beneficiario", null)));
+        assertEquals("coalesce(c.fechaEntrega, c.creadoEn) DESC, c.id DESC",
+                orden(ChequeDashboardService.ordenTablero("fechaEmision", "DESC")));
+        assertEquals("c.numero ASC, c.id DESC", orden(ChequeDashboardService.ordenTablero("numero", "asc")));
+        assertEquals("c.fechaPago ASC, c.id DESC", orden(ChequeDashboardService.ordenTablero("fechaPago", "asc")));
+        assertEquals("c.estado ASC, c.id DESC", orden(ChequeDashboardService.ordenTablero("estado", "asc")));
+    }
+
+    @Test
+    void sin_columna_o_desconocida_va_del_mas_nuevo_al_mas_viejo() {
+        // La columna va a la query sin validar: lo que no está en la lista no llega.
+        assertEquals("c.id DESC", orden(ChequeDashboardService.ordenTablero(null, "asc")));
+        assertEquals("c.id DESC", orden(ChequeDashboardService.ordenTablero("c.id; drop table x", "asc")));
+    }
+
+    @Test
+    void pagina_y_tamano_fuera_de_rango_se_recortan() {
+        org.springframework.data.domain.Pageable p = paginaPedida(null, null, -3, 999999, new ChequeDashboardService.Filtro());
+        assertEquals(0, p.getPageNumber());
+        assertEquals(5000, p.getPageSize());
+        org.mockito.Mockito.reset(chequeRepository);
+        assertEquals(1, paginaPedida(null, null, 2, 0, new ChequeDashboardService.Filtro()).getPageSize());
+    }
+
+    @Test
+    void sin_rango_la_pagina_no_limita_por_fecha() {
+        // Las puntas nulas se reemplazan por topes: un LocalDateTime nulo en «between» no trae nada.
+        service.paginar(new ChequeDashboardService.Filtro(), 0, 25, null, null);
+        verify(chequeRepository).paginarTablero(any(), argThat(d -> d.getYear() == 1900), argThat(h -> h.getYear() == 9999),
+                any(), any(), anyBoolean(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void el_resumen_suma_todo_el_filtro_y_la_lista_sigue_con_tope() {
+        // Con el tope de la lista, más de 500 cheques en el filtro hacían que el KPI sumara de menos.
+        service.resumenPorDia(new ChequeDashboardService.Filtro());
+        verify(chequeRepository).filtrarTablero(any(), argThat(d -> d.getYear() == 1900), argThat(h -> h.getYear() == 9999),
+                any(), any(), anyBoolean(), any(), any(), any(), any(), argThat(p -> p.isUnpaged()));
+        filtrarConTexto(null);
+        verify(chequeRepository).filtrarTablero(any(), any(), any(), any(), any(), anyBoolean(), any(), any(), any(), any(),
+                argThat(p -> p.isPaged() && p.getPageSize() == 500));
+    }
+
     private static Chequera chequera(long id, EstadoChequera estado) {
         Chequera ch = new Chequera();
         ch.setId(id);

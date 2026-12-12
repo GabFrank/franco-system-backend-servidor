@@ -63,17 +63,77 @@ public class ChequeDashboardService {
         return chequeRepository.filtrarPorFechaPago(desde, hasta, cuentaId, chequeraId, estado);
     }
 
+    /** Lo más grande que se pide de una vez: exportar a Excel todo el filtro. */
+    static final int TOPE_PAGINA = 5000;
+    /** Puntas de un rango abierto: sin fecha no se filtra por ese lado (el where compara con las dos). */
+    static final LocalDateTime DESDE_SIN_TOPE = LocalDateTime.of(1900, 1, 1, 0, 0);
+    static final LocalDateTime HASTA_SIN_TOPE = LocalDateTime.of(9999, 12, 31, 23, 59);
+
+    /**
+     * Columnas por las que ordena el tablero, a su expresión en {@code paginarTablero} (alias c, ch, pe). Lista cerrada:
+     * va a la query sin validar ({@code JpaSort.unsafe}), así que nunca recibe texto del cliente.
+     */
+    private static final Map<String, String> ORDEN_TABLERO = new HashMap<>();
+    static {
+        ORDEN_TABLERO.put("numero", "c.numero");
+        ORDEN_TABLERO.put("chequera", "ch.nombre");
+        ORDEN_TABLERO.put("beneficiario", "upper(coalesce(c.beneficiario, pe.nombre))");
+        ORDEN_TABLERO.put("fechaEmision", "coalesce(c.fechaEntrega, c.creadoEn)");
+        ORDEN_TABLERO.put("fechaPago", "c.fechaPago");
+        ORDEN_TABLERO.put("estado", "c.estado");
+        ORDEN_TABLERO.put("monto", "c.total");
+    }
+
     public List<Cheque> filtrar(Filtro f) {
-        boolean todos = f.getEstados() == null || f.getEstados().isEmpty();
-        // Una lista vacía en un IN no es SQL válido: con «todos» el parámetro no se mira, pero tiene que tener algo.
-        java.util.List<EstadoCheque> estados = todos ? java.util.Collections.singletonList(EstadoCheque.DIFERIDO) : f.getEstados();
-        String limpio = sinAcentos(f.getTexto());
-        String texto = limpio.isEmpty() ? null : "%" + limpio + "%";
-        // El cheque con ese número exacto va primero: con «contiene» sobre todas las fechas el tope lo podía dejar afuera.
-        String exacto = limpio.matches("\\d+") ? limpio.replaceFirst("^0+(?=\\d)", "") : "";
+        return filtrar(f, org.springframework.data.domain.PageRequest.of(0, TOPE_TABLERO));
+    }
+
+    private List<Cheque> filtrar(Filtro f, org.springframework.data.domain.Pageable pagina) {
+        Consulta q = new Consulta(f);
         return chequeRepository.filtrarTablero(f.getTipoFecha().name(), f.getDesde(), f.getHasta(), f.getCuentaId(),
-                f.getChequeraId(), todos, estados, f.getProveedorId(), texto, exacto,
-                org.springframework.data.domain.PageRequest.of(0, TOPE_TABLERO));
+                f.getChequeraId(), q.todos, q.estados, f.getProveedorId(), q.texto, q.exacto, pagina);
+    }
+
+    /**
+     * Una página del tablero, sin rango obligatorio: una punta nula no limita ese lado. {@code orden} es una columna de
+     * {@link #ORDEN_TABLERO} (otra o nula = del más nuevo al más viejo) y {@code direccion} «asc» o «desc».
+     */
+    public org.springframework.data.domain.Page<Cheque> paginar(Filtro f, int page, int size, String orden, String direccion) {
+        Consulta q = new Consulta(f);
+        return chequeRepository.paginarTablero(f.getTipoFecha().name(),
+                f.getDesde() != null ? f.getDesde() : DESDE_SIN_TOPE, f.getHasta() != null ? f.getHasta() : HASTA_SIN_TOPE,
+                f.getCuentaId(), f.getChequeraId(), q.todos, q.estados, f.getProveedorId(), q.texto, q.exacto,
+                org.springframework.data.domain.PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), TOPE_PAGINA),
+                        ordenTablero(orden, direccion)));
+    }
+
+    /** La columna elegida y después el id, del más nuevo al más viejo (desempate: el id es único). */
+    static org.springframework.data.domain.Sort ordenTablero(String orden, String direccion) {
+        org.springframework.data.domain.Sort porId = org.springframework.data.jpa.domain.JpaSort.unsafe(
+                org.springframework.data.domain.Sort.Direction.DESC, "c.id");
+        String expresion = orden != null ? ORDEN_TABLERO.get(orden) : null;
+        if (expresion == null) return porId;
+        org.springframework.data.domain.Sort.Direction dir = "desc".equalsIgnoreCase(direccion)
+                ? org.springframework.data.domain.Sort.Direction.DESC : org.springframework.data.domain.Sort.Direction.ASC;
+        return org.springframework.data.jpa.domain.JpaSort.unsafe(dir, expresion).and(porId);
+    }
+
+    /** Los parámetros del filtro como los compara el repositorio. */
+    private static class Consulta {
+        final boolean todos;
+        final List<EstadoCheque> estados;
+        final String texto;
+        final String exacto;
+
+        Consulta(Filtro f) {
+            todos = f.getEstados() == null || f.getEstados().isEmpty();
+            // Una lista vacía en un IN no es SQL válido: con «todos» el parámetro no se mira, pero tiene que tener algo.
+            estados = todos ? java.util.Collections.singletonList(EstadoCheque.DIFERIDO) : f.getEstados();
+            String limpio = sinAcentos(f.getTexto());
+            texto = limpio.isEmpty() ? null : "%" + limpio + "%";
+            // El cheque con ese número exacto va primero: con «contiene» sobre todas las fechas el tope lo podía dejar afuera.
+            exacto = limpio.matches("\\d+") ? limpio.replaceFirst("^0+(?=\\d)", "") : "";
+        }
     }
 
     /** Recortado, sin acentos y en mayúsculas, como lo compara {@code filtrarTablero} (desk #767). */
@@ -100,9 +160,12 @@ public class ChequeDashboardService {
         return resumenPorDia(f);
     }
 
+    /** Sin tope: el KPI suma todo el filtro (con el tope de la lista, más de 500 cheques sumaban de menos). Una punta nula no limita. */
     public List<ResumenDia> resumenPorDia(Filtro filtro) {
+        if (filtro.getDesde() == null) filtro.setDesde(DESDE_SIN_TOPE);
+        if (filtro.getHasta() == null) filtro.setHasta(HASTA_SIN_TOPE);
         Map<LocalDate, ResumenDia> map = new TreeMap<>();
-        for (Cheque c : filtrar(filtro)) {
+        for (Cheque c : filtrar(filtro, org.springframework.data.domain.Pageable.unpaged())) {
             LocalDateTime fecha = fechaDe(c, filtro.getTipoFecha());
             if (fecha == null) continue;
             LocalDate d = fecha.toLocalDate();

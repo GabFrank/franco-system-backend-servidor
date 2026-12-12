@@ -276,8 +276,8 @@ public class SifenService {
      * numero (un DE rechazado no queda registrado ni consume numero), CDC, XML y QR nuevos, sin lote.
      * Reenviar el XML rechazado lo hace rechazar de nuevo, siempre.
      *
-     * Bloquea la fila y recien ahi comprueba que se pueda: dos reenvios a la vez armarian dos CDC
-     * para el mismo numero.
+     * Antes reclama la fila (RECHAZADO → PENDIENTE en un solo UPDATE): de dos reenvios a la vez solo uno
+     * la consigue, y el otro no arma un segundo CDC para el mismo numero.
      */
     @Transactional
     public com.franco.dev.domain.financiero.DocumentoElectronico regenerarDocumentoElectronicoNotaCredito(
@@ -288,10 +288,8 @@ public class SifenService {
             com.franco.dev.domain.empresarial.Sucursal sucursal,
             String cdcFactura) throws SifenException {
 
-        com.franco.dev.domain.financiero.DocumentoElectronico de = documentoElectronicoService
-                .lockById(rechazado.getId(), rechazado.getSucursalId())
-                .orElseThrow(() -> new IllegalStateException("El documento electrónico de la nota ya no existe"));
-        if (!esRegenerable(de)) {
+        com.franco.dev.domain.financiero.DocumentoElectronico de = rechazado;
+        if (!esRegenerable(de) || !documentoElectronicoService.reclamarRechazado(de.getId(), de.getSucursalId())) {
             throw new IllegalStateException("La nota de crédito ya se está reenviando: actualizá la lista");
         }
         log.info("📝 Regenerando el DE {} de la nota de crédito {} (rechazado {}: {}, CDC {})",
@@ -300,18 +298,19 @@ public class SifenService {
         de.setFechaRecepcionSifen(null);
         de.setCodigoRespuestaSifen(null);
         de.setMensajeRespuestaSifen(null);
+        de.setUrlQr(null);
         return armarDocumentoNotaCredito(de, nota, items, timbradoDetalle, sucursal, cdcFactura);
     }
 
     /**
-     * Rechazado por SIFEN al procesar el lote. No: 1001 (la SET ya tiene ese CDC), ni 0420/0421, que
+     * Rechazado por SIFEN al procesar el lote. No: 1001 y 1002 (la SET ya tiene ese CDC o ese numero), ni 0420/0421, que
      * pone {@link #consultarDE} cuando una consulta por CDC dice «no existe»: mientras el lote se
      * procesa eso puede ser transitorio, y regenerar dejaria dos notas aprobadas con el mismo numero.
      */
     public static boolean esRegenerable(com.franco.dev.domain.financiero.DocumentoElectronico de) {
         if (de == null || de.getEstado() != EstadoDE.RECHAZADO) return false;
         String codigo = de.getCodigoRespuestaSifen();
-        return codigo != null && !java.util.Arrays.asList("1001", "0420", "0421").contains(codigo.trim());
+        return codigo != null && !java.util.Arrays.asList("1001", "1002", "0420", "0421").contains(codigo.trim());
     }
 
     /** CDC, XML y QR de la nota sobre {@code de}, que queda PENDIENTE. */

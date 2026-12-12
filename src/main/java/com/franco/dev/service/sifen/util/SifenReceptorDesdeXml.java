@@ -53,7 +53,8 @@ public final class SifenReceptorDesdeXml {
             }
             return r;
         } catch (Exception e) {
-            log("No se pudo leer el receptor del XML de la factura: " + e);
+            // solo la clase: el mensaje del parser puede citar el XML, con nombre y RUC del receptor
+            log("No se pudo leer el receptor del XML de la factura: " + e.getClass().getSimpleName());
             return null;
         }
     }

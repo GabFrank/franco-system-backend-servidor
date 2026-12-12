@@ -99,7 +99,7 @@ class NotaCreditoReenvioRegeneraTest {
 
     @Test
     void sinPruebaDeQueLaSetNoLoTieneSeReenviaElMismo() throws Exception {
-        for (String codigo : new String[]{"1001", "0420", "0421", null}) {
+        for (String codigo : new String[]{"1001", "1002", "0420", "0421", null}) {
             DocumentoElectronico de = deDeLaNota(EstadoDE.RECHAZADO, codigo);
 
             resolver.reenviarNotaCredito(3L, 1L);
@@ -135,10 +135,10 @@ class NotaCreditoReenvioRegeneraTest {
 
     // ---- SifenService.regenerarDocumentoElectronicoNotaCredito ----
 
-    private SifenService sifen(DocumentoElectronico bloqueado, SifenNotaCreditoBuilder builder) {
+    private SifenService sifen(boolean reclamado, SifenNotaCreditoBuilder builder) {
         SifenService s = new ObjenesisStd().newInstance(SifenService.class);
         DocumentoElectronicoService des = mock(DocumentoElectronicoService.class);
-        when(des.lockById(195927L, 1L)).thenReturn(Optional.ofNullable(bloqueado));
+        when(des.reclamarRechazado(195927L, 1L)).thenReturn(reclamado);
         ReflectionTestUtils.setField(s, "documentoElectronicoService", des);
         ReflectionTestUtils.setField(s, "notaCreditoBuilder", builder);
         return s;
@@ -152,6 +152,7 @@ class NotaCreditoReenvioRegeneraTest {
         de.setCodigoRespuestaSifen("2441");
         de.setMensajeRespuestaSifen("El CDC asociado no corresponde al receptor");
         de.setFechaRecepcionSifen(java.time.LocalDateTime.now());
+        de.setUrlQr("https://ekuatia.set.gov.py/consultas/qr?viejo");
         LoteDE lote = new LoteDE();
         lote.setId(70019L);
         de.setLoteDe(lote);
@@ -164,7 +165,7 @@ class NotaCreditoReenvioRegeneraTest {
         SifenNotaCreditoBuilder builder = mock(SifenNotaCreditoBuilder.class);
         // corta justo despues de limpiar: lo que se mira es el estado de la fila
         when(builder.construir(any(), anyList(), any(), any(), any(), any())).thenThrow(new RuntimeException("corte"));
-        SifenService s = sifen(bloqueado, builder);
+        SifenService s = sifen(true, builder);
 
         assertThrows(RuntimeException.class, () -> s.regenerarDocumentoElectronicoNotaCredito(
                 bloqueado, nota, Collections.singletonList(new NotaCreditoItem()), new TimbradoDetalle(), new Sucursal(), "CDC"));
@@ -174,13 +175,18 @@ class NotaCreditoReenvioRegeneraTest {
         assertNull(bloqueado.getFechaRecepcionSifen());
         assertNull(bloqueado.getCodigoRespuestaSifen());
         assertNull(bloqueado.getMensajeRespuestaSifen());
+        assertNull(bloqueado.getUrlQr());
     }
 
+    /**
+     * Dos clics en Reenviar: los dos cargaron el DE RECHAZADO (y con open-in-view lo siguen viendo asi), pero
+     * solo uno consigue pasarlo a PENDIENTE en la base. El otro no arma un segundo CDC.
+     */
     @Test
-    void siAlBloquearYaNoEstaRechazadoNoSeToca() {
-        DocumentoElectronico bloqueado = rechazadoConLote(EstadoDE.PENDIENTE); // otro reenvio gano la carrera
+    void siOtroReenvioYaLoReclamoNoSeToca() {
+        DocumentoElectronico bloqueado = rechazadoConLote(EstadoDE.RECHAZADO);
         SifenNotaCreditoBuilder builder = mock(SifenNotaCreditoBuilder.class);
-        SifenService s = sifen(bloqueado, builder);
+        SifenService s = sifen(false, builder);
 
         IllegalStateException e = assertThrows(IllegalStateException.class, () -> s.regenerarDocumentoElectronicoNotaCredito(
                 bloqueado, nota, Collections.singletonList(new NotaCreditoItem()), new TimbradoDetalle(), new Sucursal(), "CDC"));

@@ -268,4 +268,24 @@ class NotaCreditoKudeJrxmlTest {
         de.setUrlQr("https://ekuatia.set.gov.py/consultas-test/qr?nVersion=150&Id=" + CDC_NOTA);
         return de;
     }
+
+    /** El KuDE muestra el receptor que la nota declaro a SIFEN (el de su factura), con el DV del RUC. */
+    @Test
+    void elReceptorSaleDelDocumentoElectronicoNoDelSnapshot() {
+        com.franco.dev.domain.financiero.NotaCredito nota = nota(null, null);
+        nota.setNombre("VENTURIO SOCIEDAD ANONIMA");
+        nota.setRuc("80162932");
+        com.franco.dev.domain.financiero.DocumentoElectronico de = documentoElectronico();
+        de.setXmlOriginal(com.franco.dev.service.sifen.util.SifenReceptorDesdeXmlTest.FACTURA_VENTURIO);
+
+        var p = new KudeNotaCreditoService().parametros(nota, timbrado(), de, CDC_FACTURA);
+
+        assertEquals("80162932-2", p.get("rucCliente"));
+        assertEquals("VENTURIO SOCIEDAD ANONIMA", p.get("nombreCliente"));
+
+        // sin XML legible, el snapshot de la nota, como antes
+        de.setXmlOriginal(null);
+        assertEquals("80162932", new KudeNotaCreditoService().parametros(nota, timbrado(), de, CDC_FACTURA).get("rucCliente"));
+    }
+
 }

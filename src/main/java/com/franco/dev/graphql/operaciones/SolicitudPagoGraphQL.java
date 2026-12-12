@@ -600,7 +600,7 @@ public class SolicitudPagoGraphQL implements GraphQLQueryResolver, GraphQLMutati
             List<SolicitudPagoNotaRecepcion> solicitudNotas = solicitudPagoNotaRecepcionService
                     .getNotasDeSolicitudWithNotaRecepcion(solicitudPagoId);
             String numerosFactura = "";
-            Double valorTotal = solicitudPago.getMontoTotal() != null ? solicitudPago.getMontoTotal() : 0.0;
+            Double valorTotal = solicitudPago.getMontoTotal() != null ? solicitudPago.getMontoTotal().doubleValue() : 0.0;
             java.util.List<ImpresionService.SolicitudPagoNotaRowDto> notasRows = new java.util.ArrayList<>();
             if (!solicitudNotas.isEmpty()) {
                 valorTotal = 0.0;

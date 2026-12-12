@@ -371,7 +371,7 @@ public class PagoRrhhTesoreriaService {
         SolicitudPago sp = solicitudPagoService.findById(vigente).orElse(null);
         if (sp == null) return null;
         BigDecimal actual = totalActual != null ? totalActual : BigDecimal.ZERO;
-        BigDecimal montoSolicitud = BigDecimal.valueOf(sp.getMontoTotal() != null ? sp.getMontoTotal() : 0.0);
+        BigDecimal montoSolicitud = (sp.getMontoTotal() != null ? sp.getMontoTotal() : BigDecimal.ZERO);
         if (montoSolicitud.subtract(actual).abs().compareTo(TOLERANCIA) <= 0) return vigente;
         BigDecimal pagado = sp.getMontoPagado() != null ? sp.getMontoPagado() : BigDecimal.ZERO;
         if (pagado.signum() > 0) {
@@ -385,7 +385,7 @@ public class PagoRrhhTesoreriaService {
                 + " -> " + actual.toPlainString() + " (" + java.time.LocalDateTime.now().withNano(0) + ")";
         sp.setObservaciones(sp.getObservaciones() != null && !sp.getObservaciones().isEmpty()
                 ? sp.getObservaciones() + "\n" + nota : nota);
-        sp.setMontoTotal(actual.doubleValue());
+        sp.setMontoTotal(actual);
         solicitudPagoService.save(sp);
         return vigente;
     }

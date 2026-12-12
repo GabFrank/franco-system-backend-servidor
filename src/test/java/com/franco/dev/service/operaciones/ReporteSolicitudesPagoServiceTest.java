@@ -189,7 +189,7 @@ class ReporteSolicitudesPagoServiceTest {
     private SolicitudPago solicitud(String numero, Double monto, Moneda moneda, SolicitudPagoEstado estado) {
         SolicitudPago s = new SolicitudPago();
         s.setNumeroSolicitud(numero);
-        s.setMontoTotal(monto);
+        s.setMontoTotal(monto == null ? null : java.math.BigDecimal.valueOf(monto));
         s.setMoneda(moneda);
         s.setEstado(estado);
         s.setFechaSolicitud(FECHA);

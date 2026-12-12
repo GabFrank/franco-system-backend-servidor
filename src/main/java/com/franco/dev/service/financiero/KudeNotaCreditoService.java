@@ -110,9 +110,14 @@ public class KudeNotaCreditoService {
         p.put("motivoEmision", nota.getMotivoEmision() != null ? legible(nota.getMotivoEmision().name()) : "");
         p.put("descripcionMotivo", texto(nota.getDescripcionMotivo()));
 
-        p.put("nombreCliente", texto(nota.getNombre()));
-        p.put("rucCliente", texto(nota.getRuc()));
-        p.put("direccionCliente", texto(nota.getDireccion()));
+        // El receptor que la nota declaro a SIFEN (el de su factura), no el snapshot: pueden diferir en el
+        // DV del RUC o en el documento de un extranjero.
+        com.roshka.sifen.core.fields.request.de.TgDatRec receptor = de != null
+                ? com.franco.dev.service.sifen.util.SifenReceptorDesdeXml.receptor(de.getXmlOriginal()) : null;
+        p.put("nombreCliente", texto(receptor != null ? receptor.getdNomRec() : nota.getNombre()));
+        p.put("rucCliente", texto(receptor != null ? documento(receptor) : nota.getRuc()));
+        p.put("direccionCliente", texto(receptor != null && receptor.getdDirRec() != null
+                ? receptor.getdDirRec() : nota.getDireccion()));
 
         boolean extranjera = nota.getMonedaExtranjera() != null
                 && !nota.getMonedaExtranjera().trim().isEmpty()
@@ -195,6 +200,11 @@ public class KudeNotaCreditoService {
             sb.append(detalle.getDepartamento());
         }
         return sb.toString();
+    }
+
+    private static String documento(com.roshka.sifen.core.fields.request.de.TgDatRec r) {
+        return r.getiNatRec() == com.roshka.sifen.core.types.TiNatRec.CONTRIBUYENTE
+                ? r.getdRucRec() + "-" + r.getdDVRec() : r.getdNumIDRec();
     }
 
     private static BigDecimal suma(BigDecimal uno, BigDecimal dos) {

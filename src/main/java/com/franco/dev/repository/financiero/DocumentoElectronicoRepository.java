@@ -37,6 +37,16 @@ public interface DocumentoElectronicoRepository extends HelperRepository<Documen
     @Query(value = "SELECT nextval('financiero.documento_electronico_id_seq')", nativeQuery = true)
     Long siguienteId();
 
+    /**
+     * Pasa a PENDIENTE un DE que sigue RECHAZADO y devuelve cuantas filas cambio (0 o 1): solo un reenvio
+     * a la vez lo consigue. Un SELECT ... FOR UPDATE no alcanza: con open-in-view devuelve la entidad ya
+     * cargada en el request, con el estado de antes de esperar el lock.
+     */
+    @org.springframework.data.jpa.repository.Modifying
+    @Query(value = "UPDATE financiero.documento_electronico SET estado = 'PENDIENTE' "
+            + "WHERE id = :id AND sucursal_id = :sucursalId AND estado = 'RECHAZADO'", nativeQuery = true)
+    int reclamarRechazado(@Param("id") Long id, @Param("sucursalId") Long sucursalId);
+
     @Query("SELECT d FROM DocumentoElectronico d WHERE d.notaCreditoId = :notaCreditoId "
            + "AND d.sucursalId = :sucursalId")
     Optional<DocumentoElectronico> findByNotaCreditoId(@Param("notaCreditoId") Long notaCreditoId,

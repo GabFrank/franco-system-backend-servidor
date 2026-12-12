@@ -133,7 +133,11 @@ public class NotaCreditoGraphQL implements GraphQLQueryResolver, GraphQLMutation
         return documentoElectronicoService.findByNotaCreditoId(id, sucursalId).orElse(de);
     }
 
-    /** Reenvía el mismo DE, con su CDC: no genera otro ni consume otro número. */
+    /**
+     * Reenvía el DE de la nota sin consumir otro número. Con su mismo CDC, salvo que SIFEN lo haya
+     * rechazado al procesar el lote: ese XML lo rechazaría otra vez, así que se arma de nuevo sobre la
+     * misma fila (ver {@link SifenService#esRegenerable}).
+     */
     public DocumentoElectronico reenviarNotaCredito(Long id, Long sucursalId) {
         seg.requireEmitir();
         exigirSifenHabilitado();
@@ -147,6 +151,11 @@ public class NotaCreditoGraphQL implements GraphQLQueryResolver, GraphQLMutation
         // Un segundo lote con el mismo CDC mientras el primero sigue vivo.
         if (envioSincronoService.sigueEnProceso(de)) {
             throw new GraphQLException("SIFEN todavía está procesando la nota de crédito: probá en unos minutos");
+        }
+        if (SifenService.esRegenerable(de)) {
+            NotaCredito nota = service.findByIdAndSucursalId(id, sucursalId)
+                    .orElseThrow(() -> new GraphQLException("No existe la nota de crédito"));
+            de = armarDocumento(nota, sucursalId, de);
         }
         try {
             envioSincronoService.generarYEnviarSincrono(de);
@@ -206,6 +215,11 @@ public class NotaCreditoGraphQL implements GraphQLQueryResolver, GraphQLMutation
     // ===================== INTERNO =====================
 
     private DocumentoElectronico crearDocumento(NotaCredito nota, Long sucursalId) {
+        return armarDocumento(nota, sucursalId, null);
+    }
+
+    /** Un DE nuevo para la nota, o el {@code rechazado} armado de nuevo sobre su fila. */
+    private DocumentoElectronico armarDocumento(NotaCredito nota, Long sucursalId, DocumentoElectronico rechazado) {
         List<NotaCreditoItem> items = service.findItems(nota.getId(), sucursalId);
         TimbradoDetalle timbrado = timbradoDetalleService
                 .findByIdAndSucursalId(nota.getTimbradoDetalleId(), sucursalId)
@@ -218,7 +232,9 @@ public class NotaCreditoGraphQL implements GraphQLQueryResolver, GraphQLMutation
                 .orElseThrow(() -> new GraphQLException("La factura asociada no tiene CDC"));
 
         try {
-            return sifenService.crearDocumentoElectronicoNotaCredito(nota, items, timbrado, sucursal, cdcFactura);
+            return rechazado == null
+                    ? sifenService.crearDocumentoElectronicoNotaCredito(nota, items, timbrado, sucursal, cdcFactura)
+                    : sifenService.regenerarDocumentoElectronicoNotaCredito(rechazado, nota, items, timbrado, sucursal, cdcFactura);
         } catch (Exception e) {
             throw new GraphQLException("No se pudo generar el documento electrónico: " + e.getMessage());
         }

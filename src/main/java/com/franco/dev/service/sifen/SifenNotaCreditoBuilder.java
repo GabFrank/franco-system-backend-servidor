@@ -46,7 +46,7 @@ public class SifenNotaCreditoBuilder {
         return construir(nota, items, timbradoDetalle, sucursal, cdcFactura, null);
     }
 
-    /** @param receptorFactura gDatRec B2F de la factura (#666); null = el snapshot de la nota, como siempre. */
+    /** @param receptorFactura gDatRec que SIFEN aprobo en la factura; null = el snapshot de la nota. */
     public DocumentoElectronico construir(NotaCredito nota, List<NotaCreditoItem> items,
                                           TimbradoDetalle timbradoDetalle, Sucursal sucursal,
                                           String cdcFactura, TgDatRec receptorFactura) {
@@ -138,7 +138,10 @@ public class SifenNotaCreditoBuilder {
         return gEmis;
     }
 
-    /** Receptor: el snapshot que la nota copió de la factura. Una NC nunca es innominada. */
+    /**
+     * Receptor desde el snapshot de la nota: solo si la factura no da uno (sin XML, nominada o incompleto).
+     * No calcula el DV ni distingue persona fisica: puede no coincidir con la factura (rechazo 2441).
+     */
     private TgDatRec construirReceptor(NotaCredito nota) {
         TgDatRec gDatRec = new TgDatRec();
         gDatRec.setdNomRec(nota.getNombre() != null ? nota.getNombre() : "SIN NOMBRE");

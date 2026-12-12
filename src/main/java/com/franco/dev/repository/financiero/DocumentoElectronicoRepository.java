@@ -37,6 +37,11 @@ public interface DocumentoElectronicoRepository extends HelperRepository<Documen
     @Query(value = "SELECT nextval('financiero.documento_electronico_id_seq')", nativeQuery = true)
     Long siguienteId();
 
+    /** La fila bloqueada hasta el fin de la transaccion: regenerar el DE de una nota rechazada. */
+    @org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT d FROM DocumentoElectronico d WHERE d.id = :id AND d.sucursalId = :sucursalId")
+    Optional<DocumentoElectronico> lockById(@Param("id") Long id, @Param("sucursalId") Long sucursalId);
+
     @Query("SELECT d FROM DocumentoElectronico d WHERE d.notaCreditoId = :notaCreditoId "
            + "AND d.sucursalId = :sucursalId")
     Optional<DocumentoElectronico> findByNotaCreditoId(@Param("notaCreditoId") Long notaCreditoId,

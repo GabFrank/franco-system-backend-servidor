@@ -240,16 +240,17 @@ public class SifenService {
     }
 
     /**
-     * Receptor B2F de la factura que acredita la nota (#666), tal como SIFEN lo aprobo. Null si la factura no
-     * es B2F o tiene una nominacion aprobada (el receptor cambio: va el snapshot de la nota, como siempre).
+     * Receptor de la factura que acredita la nota, tal como SIFEN lo aprobo: la nota tiene que declarar
+     * el mismo (rechazo 2441). Null si la factura tiene una nominacion aprobada (el receptor cambio) o su
+     * XML no da un receptor completo: va el snapshot de la nota.
      */
-    com.roshka.sifen.core.fields.request.de.TgDatRec receptorB2FDeLaFactura(
+    com.roshka.sifen.core.fields.request.de.TgDatRec receptorDeLaFactura(
             com.franco.dev.domain.financiero.NotaCredito nota, String cdcFactura) {
         boolean nominada = cdcFactura != null && eventoNominacionDEService.findActivosByCdcDocumento(cdcFactura).stream()
                 .anyMatch(e -> e.getEstado() == com.franco.dev.domain.financiero.enums.EstadoEvento.APROBADO);
         if (nominada || nota.getFacturaLegalId() == null) return null;
         return documentoElectronicoService.findByFacturaLegalId(nota.getFacturaLegalId(), nota.getSucursalId())
-                .map(de -> SifenReceptorDesdeXml.receptorB2F(de.getXmlOriginal()))
+                .map(de -> SifenReceptorDesdeXml.receptor(de.getXmlOriginal()))
                 .orElse(null);
     }
 
@@ -266,17 +267,69 @@ public class SifenService {
             String cdcFactura) throws SifenException {
 
         log.info("📝 Creando DE para la nota de crédito ID: {}", nota.getId());
+        return armarDocumentoNotaCredito(documentoElectronicoService.createFromNotaCredito(nota),
+                nota, items, timbradoDetalle, sucursal, cdcFactura);
+    }
+
+    /**
+     * Vuelve a armar, sobre la misma fila, el DE de una nota que SIFEN rechazo al procesar su lote: mismo
+     * numero (un DE rechazado no queda registrado ni consume numero), CDC, XML y QR nuevos, sin lote.
+     * Reenviar el XML rechazado lo hace rechazar de nuevo, siempre.
+     *
+     * Bloquea la fila y recien ahi comprueba que se pueda: dos reenvios a la vez armarian dos CDC
+     * para el mismo numero.
+     */
+    @Transactional
+    public com.franco.dev.domain.financiero.DocumentoElectronico regenerarDocumentoElectronicoNotaCredito(
+            com.franco.dev.domain.financiero.DocumentoElectronico rechazado,
+            com.franco.dev.domain.financiero.NotaCredito nota,
+            List<com.franco.dev.domain.financiero.NotaCreditoItem> items,
+            com.franco.dev.domain.financiero.TimbradoDetalle timbradoDetalle,
+            com.franco.dev.domain.empresarial.Sucursal sucursal,
+            String cdcFactura) throws SifenException {
+
+        com.franco.dev.domain.financiero.DocumentoElectronico de = documentoElectronicoService
+                .lockById(rechazado.getId(), rechazado.getSucursalId())
+                .orElseThrow(() -> new IllegalStateException("El documento electrónico de la nota ya no existe"));
+        if (!esRegenerable(de)) {
+            throw new IllegalStateException("La nota de crédito ya se está reenviando: actualizá la lista");
+        }
+        log.info("📝 Regenerando el DE {} de la nota de crédito {} (rechazado {}: {}, CDC {})",
+                de.getId(), nota.getId(), de.getCodigoRespuestaSifen(), de.getMensajeRespuestaSifen(), de.getCdc());
+        de.setLoteDe(null);
+        de.setFechaRecepcionSifen(null);
+        de.setCodigoRespuestaSifen(null);
+        de.setMensajeRespuestaSifen(null);
+        return armarDocumentoNotaCredito(de, nota, items, timbradoDetalle, sucursal, cdcFactura);
+    }
+
+    /**
+     * Rechazado por SIFEN al procesar el lote. No: 1001 (la SET ya tiene ese CDC), ni 0420/0421, que
+     * pone {@link #consultarDE} cuando una consulta por CDC dice «no existe»: mientras el lote se
+     * procesa eso puede ser transitorio, y regenerar dejaria dos notas aprobadas con el mismo numero.
+     */
+    public static boolean esRegenerable(com.franco.dev.domain.financiero.DocumentoElectronico de) {
+        if (de == null || de.getEstado() != EstadoDE.RECHAZADO) return false;
+        String codigo = de.getCodigoRespuestaSifen();
+        return codigo != null && !java.util.Arrays.asList("1001", "0420", "0421").contains(codigo.trim());
+    }
+
+    /** CDC, XML y QR de la nota sobre {@code de}, que queda PENDIENTE. */
+    private com.franco.dev.domain.financiero.DocumentoElectronico armarDocumentoNotaCredito(
+            com.franco.dev.domain.financiero.DocumentoElectronico de,
+            com.franco.dev.domain.financiero.NotaCredito nota,
+            List<com.franco.dev.domain.financiero.NotaCreditoItem> items,
+            com.franco.dev.domain.financiero.TimbradoDetalle timbradoDetalle,
+            com.franco.dev.domain.empresarial.Sucursal sucursal,
+            String cdcFactura) throws SifenException {
 
         if (items == null || items.isEmpty()) {
             throw new IllegalArgumentException("La nota de crédito no tiene ítems");
         }
 
-        com.franco.dev.domain.financiero.DocumentoElectronico de =
-            documentoElectronicoService.createFromNotaCredito(nota);
-
         com.roshka.sifen.core.beans.DocumentoElectronico deSifen =
             notaCreditoBuilder.construir(nota, items, timbradoDetalle, sucursal, cdcFactura,
-                    receptorB2FDeLaFactura(nota, cdcFactura));
+                    receptorDeLaFactura(nota, cdcFactura));
         SifenNotasValidator.validarNCE(deSifen);
         aplicarFixTotalesIVA(deSifen.getgTotSub());
 

@@ -109,6 +109,10 @@ public class DocumentoElectronicoService extends CrudService<DocumentoElectronic
         return documentoElectronico;
     }
 
+    public Optional<DocumentoElectronico> lockById(Long id, Long sucursalId) {
+        return repository.lockById(id, sucursalId);
+    }
+
     public Optional<DocumentoElectronico> findByNotaCreditoId(Long notaCreditoId, Long sucursalId) {
         return repository.findByNotaCreditoId(notaCreditoId, sucursalId);
     }

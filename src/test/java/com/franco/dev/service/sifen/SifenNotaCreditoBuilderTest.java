@@ -132,7 +132,7 @@ class SifenNotaCreditoBuilderTest {
     @Test
     void conElReceptorB2FDeLaFacturaElXmlSaleB2F() throws Exception {
         com.roshka.sifen.core.fields.request.de.TgDatRec receptor =
-                com.franco.dev.service.sifen.util.SifenReceptorDesdeXml.receptorB2F(ReceptorExtranjeroCentralTest.xmlFactura(4));
+                com.franco.dev.service.sifen.util.SifenReceptorDesdeXml.receptor(ReceptorExtranjeroCentralTest.xmlFactura(4));
         NotaCredito nota = nota(null, null);
         nota.setNombre("JOAO DA SILVA");
         nota.setRuc("FX987654");
@@ -155,10 +155,43 @@ class SifenNotaCreditoBuilderTest {
         assertTrue(xml.contains("SignatureValue"));
         // ida y vuelta: el lector entiende el XML que genera la libreria (no solo uno escrito a mano)
         com.roshka.sifen.core.fields.request.de.TgDatRec leido =
-                com.franco.dev.service.sifen.util.SifenReceptorDesdeXml.receptorB2F(xml);
+                com.franco.dev.service.sifen.util.SifenReceptorDesdeXml.receptor(xml);
         assertNotNull(leido, "el XML real de la libreria tiene que leerse");
         assertEquals(PaisType.BRA, leido.getcPaisRec());
         assertEquals(TiTipDocRec.PASAPORTE, leido.getiTipIDRec());
+    }
+
+    /**
+     * Produccion 2026-12-12 (rechazo 2441): la factura declaro RUC 80162932-2 de una persona juridica y la
+     * nota, con el RUC guardado sin guion, salia como cedula. Con el receptor de la factura sale igual.
+     */
+    @Test
+    void conElReceptorDeUnaFacturaContribuyenteLaNotaDeclaraElMismoRuc() throws Exception {
+        com.roshka.sifen.core.fields.request.de.TgDatRec receptor = com.franco.dev.service.sifen.util.SifenReceptorDesdeXml
+                .receptor(com.franco.dev.service.sifen.util.SifenReceptorDesdeXmlTest.FACTURA_VENTURIO);
+        NotaCredito nota = nota(null, null);
+        nota.setNombre("VENTURIO SOCIEDAD ANONIMA");
+        nota.setRuc("80162932");
+        DocumentoElectronico de = builder.construir(nota, items(), timbrado(), sucursal(), CDC_FACTURA, receptor);
+
+        com.roshka.sifen.core.SifenConfig config = new com.roshka.sifen.core.SifenConfig();
+        config.setUsarCertificadoCliente(true);
+        config.setTipoCertificadoCliente(com.roshka.sifen.core.SifenConfig.TipoCertificadoCliente.PFX);
+        config.setCertificadoCliente(certificadoDescartable());
+        config.setContrasenaCertificadoCliente("prueba");
+        config.setHabilitarNotaTecnica13(true);
+        String xml = de.generarXml(com.roshka.sifen.internal.ctx.GenerationCtx.getDefaultFromConfig(config));
+        String gDatRec = xml.substring(xml.indexOf("<gDatRec>"), xml.indexOf("</gDatRec>"));
+        assertTrue(gDatRec.contains("<iNatRec>1</iNatRec>"), gDatRec);
+        assertTrue(gDatRec.contains("<iTiContRec>2</iTiContRec>"), gDatRec);
+        assertTrue(gDatRec.contains("<dRucRec>80162932</dRucRec>"), gDatRec);
+        assertTrue(gDatRec.contains("<dDVRec>2</dDVRec>"), gDatRec);
+        assertFalse(gDatRec.contains("dNumIDRec"), gDatRec);
+        // el XML que arma la libreria se vuelve a leer igual
+        com.roshka.sifen.core.fields.request.de.TgDatRec leido =
+                com.franco.dev.service.sifen.util.SifenReceptorDesdeXml.receptor(xml);
+        assertEquals("80162932", leido.getdRucRec());
+        assertEquals(2, leido.getdDVRec());
     }
 
     /** Autofirmado, solo para firmar en el test: lo crea keytool del JDK que corre los tests. */

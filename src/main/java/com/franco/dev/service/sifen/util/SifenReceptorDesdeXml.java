@@ -1,12 +1,9 @@
 package com.franco.dev.service.sifen.util;
 
 import com.roshka.sifen.core.fields.request.de.TgDatRec;
-import com.roshka.sifen.core.types.PaisType;
 import com.roshka.sifen.core.types.TiNatRec;
-import com.roshka.sifen.core.types.TiTiOpe;
-import com.roshka.sifen.core.types.TiTipDocRec;
 import org.w3c.dom.Document;
-import org.w3c.dom.Element;
+import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
 import javax.xml.XMLConstants;
@@ -15,49 +12,68 @@ import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Receptor de una nota de credito sobre una factura B2F (#666): el mismo gDatRec que SIFEN aprobo en la
- * factura. El snapshot de la nota (nombre, ruc, direccion) no trae el pais ni el tipo de documento.
+ * Receptor de una nota de credito: el mismo gDatRec que SIFEN aprobo en la factura que acredita.
+ *
+ * SIFEN exige que el receptor de la nota sea el de la factura (rechazo 2441). Armarlo de nuevo desde
+ * el snapshot de la nota no alcanza: la factura decide contribuyente o no con `cliente.tributa` y
+ * calcula el DV cuando el RUC se guardo sin guion, y el snapshot solo trae el texto del RUC
+ * (produccion 2026-12-12: RUC `80162932` declarado como cedula, la factura lo tenia como RUC con DV).
+ * Tampoco trae el pais ni el tipo de documento de un receptor extranjero (#666).
  */
 public final class SifenReceptorDesdeXml {
 
     private SifenReceptorDesdeXml() {
     }
 
-    /** gDatRec de la factura si es B2F (iTiOpe=4); null si no lo es o no se puede leer. */
-    public static TgDatRec receptorB2F(String xmlFactura) {
+    /**
+     * gDatRec de la factura, con todos los campos que declaro; null si no hay XML, no se puede leer o
+     * le falta la identificacion obligatoria de su naturaleza (quien llama cae al snapshot).
+     */
+    public static TgDatRec receptor(String xmlFactura) {
         if (xmlFactura == null || xmlFactura.isEmpty()) return null;
         try {
             DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
+            f.setNamespaceAware(true); // la libreria lee cada campo por getLocalName
             f.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
             f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
             Document doc = f.newDocumentBuilder().parse(new ByteArrayInputStream(xmlFactura.getBytes(StandardCharsets.UTF_8)));
-            NodeList l = doc.getElementsByTagName("gDatRec");
+            NodeList l = doc.getElementsByTagNameNS("*", "gDatRec");
             if (l.getLength() == 0) return null;
-            Element g = (Element) l.item(0);
-            if (!"4".equals(texto(g, "iTiOpe"))) return null;
 
             TgDatRec r = new TgDatRec();
-            r.setiNatRec(TiNatRec.getByVal(Short.parseShort(texto(g, "iNatRec"))));
-            r.setiTiOpe(TiTiOpe.B2F);
-            r.setcPaisRec(PaisType.valueOf(texto(g, "cPaisRec")));
-            r.setdNomRec(texto(g, "dNomRec"));
-            r.setdDirRec(texto(g, "dDirRec"));
-            String casa = texto(g, "dNumCasRec");
-            if (casa != null) r.setdNumCasRec(Integer.parseInt(casa));
-            String tipo = texto(g, "iTipIDRec");
-            if (tipo != null) r.setiTipIDRec(TiTipDocRec.getByVal(Short.parseShort(tipo)));
-            r.setdNumIDRec(texto(g, "dNumIDRec"));
+            NodeList campos = l.item(0).getChildNodes();
+            for (int i = 0; i < campos.getLength(); i++) {
+                if (campos.item(i).getNodeType() == Node.ELEMENT_NODE) {
+                    r.setValueFromChildNode(campos.item(i));
+                }
+            }
+            if (!identificado(r)) {
+                log("El receptor de la factura no trae su identificacion completa: va el de la nota");
+                return null;
+            }
             return r;
         } catch (Exception e) {
-            // La NC sale con el snapshot de la nota (sin pais): que quede por que.
-            org.slf4j.LoggerFactory.getLogger(SifenReceptorDesdeXml.class)
-                    .warn("No se pudo leer el receptor del XML de la factura: {}", e.toString());
+            log("No se pudo leer el receptor del XML de la factura: " + e);
             return null;
         }
     }
 
-    private static String texto(Element padre, String tag) {
-        NodeList l = padre.getElementsByTagName(tag);
-        return l.getLength() == 0 ? null : l.item(0).getTextContent().trim();
+    /** Los campos sin los que SIFEN rechaza el receptor, segun su naturaleza. */
+    private static boolean identificado(TgDatRec r) {
+        if (r.getiNatRec() == null || r.getiTiOpe() == null || r.getcPaisRec() == null || vacio(r.getdNomRec())) {
+            return false;
+        }
+        if (r.getiNatRec() == TiNatRec.CONTRIBUYENTE) {
+            return r.getiTiContRec() != null && !vacio(r.getdRucRec());
+        }
+        return r.getiTipIDRec() != null && !vacio(r.getdNumIDRec());
+    }
+
+    private static boolean vacio(String s) {
+        return s == null || s.trim().isEmpty();
+    }
+
+    private static void log(String mensaje) {
+        org.slf4j.LoggerFactory.getLogger(SifenReceptorDesdeXml.class).warn(mensaje);
     }
 }

@@ -117,7 +117,8 @@ class RolTesoreriaCajaMatrizTest {
                 "cuentaBancariasSearch", "countCuentaBancaria", "saveCuentaBancaria", "deleteCuentaBancaria",
                 "ajustarSaldoCuentaBancaria");
         rechaza(ChequeGraphQL.class, "cheque", "cheques", "chequesSearch");
-        rechaza(ChequeDashboardGraphQL.class, "chequesDashboard", "chequesResumenPorDia", "chequesSaldosPorChequera");
+        rechaza(ChequeDashboardGraphQL.class, "chequesDashboard", "chequesDashboardPage", "chequesResumenPorDia",
+                "chequesSaldosPorChequera");
         rechaza(CajaVirtualGraphQL.class, "cajaVirtualResumenBancario", "saveCajaVirtual", "deleteCajaVirtual",
                 "marcarCajaRecibeEnvios");
         rechaza(CajaVirtualConfiguracionGraphQL.class, "cajaVirtualConfiguracion", "saveCajaVirtualConfiguracion");

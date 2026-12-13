@@ -149,5 +149,23 @@ public class CreditoConvenioService {
         reconciliarEstado(c.getVentaCredito(), estadoPrevio, exMensualId, exFinalId);
     }
 
+    /**
+     * Lo que ya no ocupa credito de esta venta (#746 F4 v2, decision 4b): por cada cuota activa sin cobro en el POS,
+     * lo tomado por liquidaciones no anuladas (mensual y finiquito, desde el borrador) mas lo descontado por la red.
+     * Nunca mas que el valor de la cuota.
+     */
+    public BigDecimal tomadoPorDescuentos(VentaCredito vc) {
+        BigDecimal tomado = BigDecimal.ZERO;
+        if (vc == null || vc.getId() == null) return tomado;
+        for (VentaCreditoCuota c : ventaCreditoService.cuotasDeVenta(vc)) {
+            if (c.getCobro() != null) continue;                 // pagada en el POS: sin cambios
+            if (Boolean.FALSE.equals(c.getActivo())) continue;
+            BigDecimal valor = c.getValor() != null ? BigDecimal.valueOf(c.getValor()) : BigDecimal.ZERO;
+            BigDecimal remanente = remanenteCuota(c, null, null).max(BigDecimal.ZERO);
+            tomado = tomado.add(valor.subtract(remanente).max(BigDecimal.ZERO));
+        }
+        return tomado;
+    }
+
     private static BigDecimal nz(BigDecimal v) { return v != null ? v : BigDecimal.ZERO; }
 }

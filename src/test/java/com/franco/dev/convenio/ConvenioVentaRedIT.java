@@ -271,6 +271,7 @@ class ConvenioVentaRedIT {
         venta(a[1], LocalDateTime.of(2026, 11, 20, 10, 0), 50000);
         emitir();
         assertEquals(2, farmaciaEnvia());
+        assertEquals(350000.0, saldoEnFarmacia(a[1]), 0.001); // 500.000 − 150.000 en compras abiertas
         // Tope parcial: entra 120.000 de 150.000, prioridad por fecha.
         List<VentaRedDescuentos.Linea> plan = bDescuentos.planificar(a[0], "2026-11", new BigDecimal("120000"), "MENSUAL", -1L);
         assertEquals(1, plan.size());
@@ -289,6 +290,8 @@ class ConvenioVentaRedIT {
         assertEquals(0, bJdbc.queryForObject("select count(*) from convenio.bandeja_salida where empresa_par_id = ? and estado <> 'ENVIADO'",
                 Integer.class, PAR_EN_BODEGA));
         monto(120000, fJdbc.queryForObject("select sum(monto_descontado) from convenio.venta_red_descuento where rol = 'VENDEDORA' and vigente", BigDecimal.class));
+        // Decisión 4b: el crédito en la vendedora se repone al generar el borrador, por lo que entró en el descuento.
+        assertEquals(470000.0, saldoEnFarmacia(a[1]), 0.001);
         // Anexo del recibo: una fila por venta con lo descontado y el remanente (prioridad por fecha).
         List<Map<String, Object>> anexo = bDescuentos.anexo("MENSUAL", -1L);
         assertEquals(2, anexo.size());
@@ -317,6 +320,13 @@ class ConvenioVentaRedIT {
                 "select tipo from convenio.bandeja_salida where empresa_par_id = ? and estado = 'PENDIENTE' order by id", String.class, PAR_EN_BODEGA));
         bodegaEnvia();
         assertEquals(0, fJdbc.queryForObject("select count(*) from convenio.venta_red_descuento where rol = 'VENDEDORA' and vigente", Integer.class));
+        assertEquals(350000.0, saldoEnFarmacia(a[1]), 0.001);
+    }
+
+    /** Crédito disponible del cliente en Farmacia, como lo ve el POS (ClienteResolver.saldo). */
+    private double saldoEnFarmacia(long clienteId) {
+        return enFarmacia(() -> farmacia.getBean(com.franco.dev.graphql.personas.resolver.ClienteResolver.class).saldo(
+                farmacia.getBean(com.franco.dev.service.personas.ClienteService.class).findById(clienteId).get()));
     }
 
     // ---- 8 + 9: venta en tránsito al cierre → el cierre la trae; venta emitida después del cierre → fuera de término ----

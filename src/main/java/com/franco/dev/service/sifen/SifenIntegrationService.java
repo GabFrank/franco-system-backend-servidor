@@ -110,7 +110,7 @@ public class SifenIntegrationService {
         List<LoteDE> lotesPendientes = loteDEService.findByEstado(EstadoLoteDE.PENDIENTE_ENVIO);
         return lotesPendientes.stream()
                 .filter(lote -> {
-                    List<DocumentoElectronico> des = documentoElectronicoService.findByLoteDeIdList(lote.getId());
+                    List<DocumentoElectronico> des = documentoElectronicoService.findByLoteDeIdAndSucursalId(lote.getId(), lote.getSucursalId());
                     return des.size() < loteSize;
                 })
                 .findFirst();

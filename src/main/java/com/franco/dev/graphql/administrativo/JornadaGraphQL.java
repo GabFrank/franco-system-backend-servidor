@@ -33,11 +33,19 @@ public class JornadaGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
     @Autowired
     private UsuarioService usuarioService;
 
+    /*
+     * Lecturas (#714): las propias sin rol; las de otro o de todos, con un rol RRHH o ADMIN. Marcar sigue abierto
+     * a cualquier sesion, y estadoMarcacionUsuario tambien: lo usa «Marcar horario» del desktop.
+     */
+
     public Optional<Jornada> jornada(Long id, Long sucursalId) {
-        return service.findById(new EmbebedPrimaryKey(id, sucursalId));
+        Optional<Jornada> j = service.findById(new EmbebedPrimaryKey(id, sucursalId));
+        seg.requireVerOPropio(j.map(Jornada::getUsuario).map(u -> u.getId()).orElse(null));
+        return j;
     }
 
     public List<Jornada> jornadas(String fechaInicio, String fechaFin, Integer page, Integer size) {
+        seg.requireVer();
         if (fechaInicio != null && fechaFin != null) {
             return service.findByFechaRange(fechaInicio, fechaFin);
         }
@@ -51,11 +59,13 @@ public class JornadaGraphQL implements GraphQLQueryResolver, GraphQLMutationReso
 
     public JornadaHistorial jornadasHistorial(Long usuarioId, String fechaInicio, String fechaFin, Turno turno,
             Long sucursalEntradaId, Long sucursalSalidaId, Integer page, Integer size) {
+        seg.requireVerOPropio(usuarioId);
         return service.findHistorial(usuarioId, fechaInicio, fechaFin, turno, sucursalEntradaId, sucursalSalidaId,
                 page, size);
     }
 
     public List<Jornada> jornadasPorUsuario(Long usuarioId, String fechaInicio, String fechaFin) {
+        seg.requireVerOPropio(usuarioId);
         if (fechaInicio != null && fechaFin != null) {
             return service.findByUsuarioIdAndFechaRange(usuarioId, fechaInicio, fechaFin);
         }

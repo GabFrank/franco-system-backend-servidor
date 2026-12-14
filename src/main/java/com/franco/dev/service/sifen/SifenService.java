@@ -203,16 +203,57 @@ public class SifenService {
             String cdcFacturaAsociada) throws SifenException {
 
         log.info("📝 Creando DE para la nota de remisión ID: {}", nota.getId());
-
         if (items == null || items.isEmpty()) {
             throw new IllegalArgumentException("La nota de remisión no tiene ítems");
         }
+        return armarDocumentoNotaRemision(documentoElectronicoService.createFromNotaRemision(nota),
+                nota, items, timbradoDetalle, sucursal, cdcFacturaAsociada);
+    }
 
-        com.franco.dev.domain.financiero.DocumentoElectronico de =
-            documentoElectronicoService.createFromNotaRemision(nota);
+    /**
+     * Vuelve a armar, sobre la misma fila, el DE de una remision que SIFEN rechazo al procesar su lote, como
+     * {@link #regenerarDocumentoElectronicoNotaCredito}: mismo numero, CDC, XML y QR nuevos, sin lote (#770).
+     * Reenviar el XML rechazado lo hace rechazar de nuevo, siempre.
+     */
+    @Transactional
+    public com.franco.dev.domain.financiero.DocumentoElectronico regenerarDocumentoElectronicoNotaRemision(
+            com.franco.dev.domain.financiero.DocumentoElectronico rechazado,
+            com.franco.dev.domain.financiero.NotaRemision nota,
+            List<com.franco.dev.domain.financiero.NotaRemisionItem> items,
+            com.franco.dev.domain.financiero.TimbradoDetalle timbradoDetalle,
+            com.franco.dev.domain.empresarial.Sucursal sucursal,
+            String cdcFacturaAsociada) throws SifenException {
+
+        com.franco.dev.domain.financiero.DocumentoElectronico de = rechazado;
+        if (!esRegenerable(de) || !documentoElectronicoService.reclamarRechazado(de.getId(), de.getSucursalId())) {
+            throw new IllegalStateException("La nota de remisión ya se está reenviando: actualizá la lista");
+        }
+        log.info("📝 Regenerando el DE {} de la nota de remisión {} (rechazado {}: {}, CDC {})",
+                de.getId(), nota.getId(), de.getCodigoRespuestaSifen(), de.getMensajeRespuestaSifen(), de.getCdc());
+        if (items == null || items.isEmpty()) {
+            throw new IllegalArgumentException("La nota de remisión no tiene ítems");
+        }
+        de.setLoteDe(null);
+        de.setFechaRecepcionSifen(null);
+        de.setCodigoRespuestaSifen(null);
+        de.setMensajeRespuestaSifen(null);
+        de.setUrlQr(null);
+        return armarDocumentoNotaRemision(de, nota, items, timbradoDetalle, sucursal, cdcFacturaAsociada);
+    }
+
+    /** CDC, XML y QR de la remision sobre {@code de}, que queda PENDIENTE. */
+    private com.franco.dev.domain.financiero.DocumentoElectronico armarDocumentoNotaRemision(
+            com.franco.dev.domain.financiero.DocumentoElectronico de,
+            com.franco.dev.domain.financiero.NotaRemision nota,
+            List<com.franco.dev.domain.financiero.NotaRemisionItem> items,
+            com.franco.dev.domain.financiero.TimbradoDetalle timbradoDetalle,
+            com.franco.dev.domain.empresarial.Sucursal sucursal,
+            String cdcFacturaAsociada) throws SifenException {
 
         com.roshka.sifen.core.beans.DocumentoElectronico deSifen =
-            notaRemisionBuilder.construir(nota, items, timbradoDetalle, sucursal, cdcFacturaAsociada);
+            notaRemisionBuilder.construir(nota, items, timbradoDetalle, sucursal, cdcFacturaAsociada,
+                    receptorDeLaFacturaDeRemision(nota, cdcFacturaAsociada),
+                    nota.getClienteId() != null ? clienteService.findById(nota.getClienteId()).orElse(null) : null);
         SifenNotasValidator.validarNRE(deSifen);
 
         de.setCdc(deSifen.obtenerCDC());
@@ -240,18 +281,29 @@ public class SifenService {
     }
 
     /**
-     * Receptor de la factura que acredita la nota, tal como SIFEN lo aprobo: la nota tiene que declarar
-     * el mismo (rechazo 2441). Null si la factura tiene una nominacion aprobada (el receptor cambio) o su
-     * XML no da un receptor completo: va el snapshot de la nota.
+     * Receptor de la factura asociada a una nota, tal como SIFEN lo aprobo: la nota tiene que declarar
+     * el mismo (rechazo 2441). Null si no hay factura, si tiene una nominacion aprobada (el receptor cambio)
+     * o si su XML no da un receptor completo: va el snapshot de la nota.
      */
     com.roshka.sifen.core.fields.request.de.TgDatRec receptorDeLaFactura(
-            com.franco.dev.domain.financiero.NotaCredito nota, String cdcFactura) {
+            Long facturaLegalId, Long sucursalId, String cdcFactura) {
         boolean nominada = cdcFactura != null && eventoNominacionDEService.findActivosByCdcDocumento(cdcFactura).stream()
                 .anyMatch(e -> e.getEstado() == com.franco.dev.domain.financiero.enums.EstadoEvento.APROBADO);
-        if (nominada || nota.getFacturaLegalId() == null) return null;
-        return documentoElectronicoService.findByFacturaLegalId(nota.getFacturaLegalId(), nota.getSucursalId())
+        if (nominada || facturaLegalId == null) return null;
+        return documentoElectronicoService.findByFacturaLegalId(facturaLegalId, sucursalId)
                 .map(de -> SifenReceptorDesdeXml.receptor(de.getXmlOriginal()))
                 .orElse(null);
+    }
+
+    /**
+     * Receptor de la factura de una remision, salvo que sea innominado: una NRE no lo admite y entonces va el
+     * que el usuario cargo en la nota.
+     */
+    com.roshka.sifen.core.fields.request.de.TgDatRec receptorDeLaFacturaDeRemision(
+            com.franco.dev.domain.financiero.NotaRemision nota, String cdcFactura) {
+        com.roshka.sifen.core.fields.request.de.TgDatRec r =
+                receptorDeLaFactura(nota.getFacturaLegalId(), nota.getSucursalId(), cdcFactura);
+        return r != null && r.getiTipIDRec() != TiTipDocRec.INNOMINADO ? r : null;
     }
 
     /**
@@ -328,7 +380,7 @@ public class SifenService {
 
         com.roshka.sifen.core.beans.DocumentoElectronico deSifen =
             notaCreditoBuilder.construir(nota, items, timbradoDetalle, sucursal, cdcFactura,
-                    receptorDeLaFactura(nota, cdcFactura));
+                    receptorDeLaFactura(nota.getFacturaLegalId(), nota.getSucursalId(), cdcFactura));
         SifenNotasValidator.validarNCE(deSifen);
         aplicarFixTotalesIVA(deSifen.getgTotSub());
 
@@ -1701,13 +1753,12 @@ public class SifenService {
      * Construye los datos del receptor usando SifenReceptorHelper.
      */
     private TgDatRec construirDatosReceptor(FacturaLegal factura) {
-        // Usar SifenReceptorHelper para determinar configuración correcta
-        SifenReceptorHelper.ConfiguracionReceptor config = 
-            SifenReceptorHelper.determinarConfiguracionReceptor(
-                factura.getCliente(), 
-                factura.getTotalFinal()
-            );
-        
+        return receptorSifen(SifenReceptorHelper.determinarConfiguracionReceptor(
+                factura.getCliente(), factura.getTotalFinal()));
+    }
+
+    /** El gDatRec de una configuracion del helper, tal como lo declara la factura. Lo usa tambien la remision (#770). */
+    public static TgDatRec receptorSifen(SifenReceptorHelper.ConfiguracionReceptor config) {
         // Mapear configuración a TgDatRec
         TgDatRec gDatRec = new TgDatRec();
         gDatRec.setiNatRec(config.iNatRec);

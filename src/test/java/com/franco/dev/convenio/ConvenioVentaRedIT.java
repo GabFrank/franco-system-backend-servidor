@@ -134,6 +134,7 @@ class ConvenioVentaRedIT {
             j.update("delete from convenio.bandeja_salida where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
             j.update("delete from convenio.auditoria_llamada where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
             j.update("delete from convenio.token_tecnico where empresa_par_id in (?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA);
+            j.update("delete from convenio.venta_red_descuento_revertido where empresa_par_id in (?,?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA, OTRO_PAR);
             j.update("delete from convenio.empresa_par where id in (?,?,?)", PAR_EN_BODEGA, PAR_EN_FARMACIA, OTRO_PAR);
             j.update("delete from personas.funcionario where persona_id in (select id from personas.persona where documento like '7788994%')");
             j.update("delete from personas.cliente where persona_id in (select id from personas.persona where documento like '7788994%')");
@@ -583,6 +584,39 @@ class ConvenioVentaRedIT {
     }
 
     // ---- 15b: mensajes desordenados (la corrección llega antes que la venta) y duplicados ----
+    // ---- La reversión de un descuento llega antes que el descuento: el descuento entra ya revertido ----
+    @Test
+    void reversionAntesQueElDescuentoNoLoDejaVigente() throws Exception {
+        long[] a = conveniado("778899434", "IT RED ORDEN");
+        venta(a[1], LocalDateTime.of(2026, 11, 12, 10, 0), 150000);
+        emitir();
+        farmaciaEnvia();
+        String u = String.valueOf(ventaRed(fJdbc, "VENDEDORA").get("u"));
+        Long vId = ((Number) ventaRed(fJdbc, "VENDEDORA").get("id")).longValue();
+        double saldo = saldoEnFarmacia(a[1]);
+        String desc = java.util.UUID.randomUUID().toString();
+        com.fasterxml.jackson.databind.JsonNode rev = objectMapper.readTree(
+                "{\"descuentoUuid\":\"" + desc + "\",\"motivo\":\"LIQUIDACION_ANULADA\"}");
+        com.fasterxml.jackson.databind.JsonNode apl = objectMapper.readTree("{\"descuentoUuid\":\"" + desc + "\",\"ventaUuid\":\"" + u
+                + "\",\"periodo\":\"2026-11\",\"montoDescontado\":\"150000\",\"remanente\":\"0\",\"descontadoAlFuncionario\":true}");
+        enFarmacia(() -> { fVentas.recibir(PAR_EN_FARMACIA, java.util.UUID.randomUUID(), VentaRedDescuentos.DESCUENTO_REVERTIDO, rev); return null; });
+        enFarmacia(() -> { fVentas.recibir(PAR_EN_FARMACIA, java.util.UUID.randomUUID(), VentaRedDescuentos.DESCUENTO_APLICADO, apl); return null; });
+        assertEquals(1, fJdbc.queryForObject("select count(*) from convenio.venta_red_descuento where venta_red_id = ?", Integer.class, vId));
+        assertFalse(fJdbc.queryForObject("select vigente from convenio.venta_red_descuento where uuid = cast(? as uuid)", Boolean.class, desc),
+                "el descuento revertido antes de llegar no puede quedar vigente");
+        assertEquals(saldo, saldoEnFarmacia(a[1]), 0.001);
+        // Orden normal con otro descuento: aplicado y después revertido.
+        String desc2 = java.util.UUID.randomUUID().toString();
+        com.fasterxml.jackson.databind.JsonNode apl2 = objectMapper.readTree(apl.toString().replace(desc, desc2));
+        com.fasterxml.jackson.databind.JsonNode rev2 = objectMapper.readTree(rev.toString().replace(desc, desc2));
+        enFarmacia(() -> { fVentas.recibir(PAR_EN_FARMACIA, java.util.UUID.randomUUID(), VentaRedDescuentos.DESCUENTO_APLICADO, apl2); return null; });
+        assertTrue(fJdbc.queryForObject("select vigente from convenio.venta_red_descuento where uuid = cast(? as uuid)", Boolean.class, desc2));
+        enFarmacia(() -> { fVentas.recibir(PAR_EN_FARMACIA, java.util.UUID.randomUUID(), VentaRedDescuentos.DESCUENTO_REVERTIDO, rev2); return null; });
+        assertFalse(fJdbc.queryForObject("select vigente from convenio.venta_red_descuento where uuid = cast(? as uuid)", Boolean.class, desc2));
+        assertEquals(1, fJdbc.queryForObject("select count(*) from convenio.venta_red_descuento_revertido where empresa_par_id = ?",
+                Integer.class, PAR_EN_FARMACIA), "solo la reversión adelantada deja marca");
+    }
+
     @Test
     void mensajesDesordenadosYDuplicadosNoRompenLaCopia() {
         long[] a = conveniado("778899414", "IT RED NICO");

@@ -85,16 +85,16 @@ class ReceptorExtranjeroCentralTest {
 
     @Test
     void laNotaDeCreditoUsaElReceptorB2FDeLaFactura() {
-        TgDatRec r = service(null, xmlFactura(4)).receptorDeLaFactura(nota(), CDC);
+        TgDatRec r = service(null, xmlFactura(4)).receptorDeLaFactura(nota().getFacturaLegalId(), nota().getSucursalId(), CDC);
         assertEquals(PaisType.BRA, r.getcPaisRec());
         assertEquals(TiTiOpe.B2F, r.getiTiOpe());
         // una nominacion rechazada no cambio el receptor
-        assertNotNull(service(EstadoEvento.RECHAZADO, xmlFactura(4)).receptorDeLaFactura(nota(), CDC));
+        assertNotNull(service(EstadoEvento.RECHAZADO, xmlFactura(4)).receptorDeLaFactura(nota().getFacturaLegalId(), nota().getSucursalId(), CDC));
     }
 
     @Test
     void conUnaNominacionAprobadaVaElSnapshotDeLaNota() {
-        assertNull(service(EstadoEvento.APROBADO, xmlFactura(4)).receptorDeLaFactura(nota(), CDC));
+        assertNull(service(EstadoEvento.APROBADO, xmlFactura(4)).receptorDeLaFactura(nota().getFacturaLegalId(), nota().getSucursalId(), CDC));
     }
 
     private ClienteGraphQL resolver(ClienteService clientes) {

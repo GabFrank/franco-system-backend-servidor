@@ -234,13 +234,13 @@ class SifenNotaRemisionBuilderTest {
         return builder.construir(nota, items, timbrado(), sucursal(), null);
     }
 
-    private static Sucursal sucursal() {
+    static Sucursal sucursal() {
         Sucursal sucursal = new Sucursal();
         sucursal.setCodigoEstablecimientoFactura("1");
         return sucursal;
     }
 
-    private static TimbradoDetalle timbrado() {
+    static TimbradoDetalle timbrado() {
         Timbrado timbrado = new Timbrado();
         timbrado.setNumero("12345678");
         timbrado.setRuc("80012345-6");
@@ -264,7 +264,7 @@ class SifenNotaRemisionBuilderTest {
         return detalle;
     }
 
-    private static NotaRemision notaManual() {
+    static NotaRemision notaManual() {
         NotaRemision nota = new NotaRemision();
         nota.setId(1L);
         nota.setSucursalId(1L);
@@ -300,7 +300,7 @@ class SifenNotaRemisionBuilderTest {
         return nota;
     }
 
-    private static List<NotaRemisionItem> items() {
+    static List<NotaRemisionItem> items() {
         NotaRemisionItem item = new NotaRemisionItem();
         item.setDescripcion("CAJA DE GASEOSAS");
         item.setCantidad(new BigDecimal("3"));

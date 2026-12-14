@@ -100,7 +100,7 @@ public class SifenNotaRemisionBuilder {
         datGralOpe.setgOpeCom(gOpeCom);
 
         datGralOpe.setgEmis(construirEmisor(timbradoDetalle));
-        datGralOpe.setgDatRec(receptorFactura != null ? receptorFactura : construirReceptor(nota, cliente));
+        datGralOpe.setgDatRec(receptorFactura != null ? conUbicacion(receptorFactura, nota) : construirReceptor(nota, cliente));
         de.setgDatGralOpe(datGralOpe);
 
         // Grupo E: gCamNRE + ítems sin valores + transporte
@@ -150,7 +150,8 @@ public class SifenNotaRemisionBuilder {
      * Un receptor sin nombre o sin documento sale innominado, y eso lo rechaza {@link SifenNotasValidator}.
      */
     static TgDatRec construirReceptor(NotaRemision nota, Cliente cliente) {
-        String documento = nota.getReceptorRuc() != null ? nota.getReceptorRuc().trim() : "";
+        // sin espacios: «80099482 - 5» es un RUC con su DV
+        String documento = nota.getReceptorRuc() != null ? nota.getReceptorRuc().replaceAll("\\s", "") : "";
         Persona persona = new Persona();
         persona.setNombre(nota.getReceptorNombre());
         persona.setDocumento(documento);
@@ -170,7 +171,15 @@ public class SifenNotaRemisionBuilder {
             throw new IllegalArgumentException("Receptor de la nota de remisión (documento " + documento + "): "
                     + e.getMessage(), e);
         }
-        if (gDatRec.getdDirRec() == null) {   // el extranjero ya la trae
+        return conUbicacion(gDatRec, nota);
+    }
+
+    /**
+     * Direccion, departamento y ciudad del receptor que se cargaron en la nota. La NRE los informa siempre, y el
+     * gDatRec de una factura a un receptor nacional no trae direccion. La que ya trae (extranjero) se respeta.
+     */
+    private static TgDatRec conUbicacion(TgDatRec gDatRec, NotaRemision nota) {
+        if (gDatRec.getdDirRec() == null) {
             gDatRec.setdDirRec(nota.getReceptorDireccion());
         }
         gDatRec.setcDepRec(SifenGeografiaHelper.departamento(nota.getReceptorDepartamento()));

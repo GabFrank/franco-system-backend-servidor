@@ -7,6 +7,7 @@ import com.franco.dev.domain.personas.Cliente;
 import com.franco.dev.domain.personas.Persona;
 import com.franco.dev.service.financiero.DocumentoElectronicoService;
 import com.franco.dev.service.financiero.EventoNominacionDEService;
+import com.franco.dev.service.sifen.util.SifenReceptorDesdeXml;
 import com.franco.dev.service.sifen.util.SifenReceptorHelper;
 import com.franco.dev.utilitarios.CalcularVerificadorRuc;
 import com.roshka.sifen.core.fields.request.de.TgDatRec;
@@ -89,6 +90,14 @@ class SifenNotaRemisionReceptorTest {
 
         assertEquals(TiNatRec.CONTRIBUYENTE, r.getiNatRec());
         assertEquals(TiTipCont.PERSONA_JURIDICA, r.getiTiContRec());
+    }
+
+    @Test
+    void unRucConEspaciosAlrededorDelGuionSigueSiendoRuc() {
+        TgDatRec r = SifenNotaRemisionBuilder.construirReceptor(nota("FRANCO SA", " 80099482 - 5 "), null);
+
+        assertEquals(TiNatRec.CONTRIBUYENTE, r.getiNatRec());
+        assertEquals("80099482", r.getdRucRec());
     }
 
     @Test
@@ -185,6 +194,26 @@ class SifenNotaRemisionReceptorTest {
         assertEquals("80162932", r.getdRucRec());
         assertEquals(Short.valueOf((short) 2), r.getdDVRec());
         assertEquals("EMPRESA SA", r.getdNomRec());
+    }
+
+    @Test
+    void elReceptorDeLaFacturaLlevaLaUbicacionDeLaNota() {
+        // la factura a un nacional no declara direccion; la NRE la informa siempre
+        TgDatRec deLaFactura = SifenReceptorDesdeXml.receptor(xmlFactura(
+                "<iNatRec>1</iNatRec><iTiOpe>1</iTiOpe><cPaisRec>PRY</cPaisRec><dDesPaisRe>Paraguay</dDesPaisRe>"
+                + "<iTiContRec>2</iTiContRec><dRucRec>80162932</dRucRec><dDVRec>2</dDVRec><dNomRec>EMPRESA SA</dNomRec>"));
+        SifenNotaRemisionBuilder builder = new SifenNotaRemisionBuilder();
+        builder.configurar(2, true, "info");
+        NotaRemision n = SifenNotaRemisionBuilderTest.notaManual();
+
+        TgDatRec r = builder.construir(n, SifenNotaRemisionBuilderTest.items(), SifenNotaRemisionBuilderTest.timbrado(),
+                SifenNotaRemisionBuilderTest.sucursal(), CDC, deLaFactura, null).getgDatGralOpe().getgDatRec();
+
+        assertEquals("80162932", r.getdRucRec());
+        assertEquals(n.getReceptorDireccion(), r.getdDirRec());
+        assertEquals(n.getReceptorCodigoCiudad(), r.getcCiuRec());
+        assertEquals(n.getReceptorCiudad(), r.getdDesCiuRec());
+        assertNotNull(r.getcDepRec());
     }
 
     @Test

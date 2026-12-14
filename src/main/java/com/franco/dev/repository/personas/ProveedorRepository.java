@@ -1,5 +1,6 @@
 package com.franco.dev.repository.personas;
 
+import java.util.Collection;
 import com.franco.dev.domain.personas.Cliente;
 import com.franco.dev.domain.personas.Proveedor;
 import com.franco.dev.repository.HelperRepository;
@@ -60,4 +61,8 @@ public interface ProveedorRepository extends HelperRepository<Proveedor, Long> {
     Page<Proveedor> findByTextoAndActivo(String pattern, Boolean activo, Pageable pageable);
 
     Page<Proveedor> findByActivo(Boolean activo, Pageable pageable);
+
+    /** Vista de entes (#652): los proveedores de varias personas, en una consulta. */
+    @Query("select p from Proveedor p where p.persona.id in :ids order by p.id")
+    List<Proveedor> findParaResumenByPersonaIds(@Param("ids") Collection<Long> personaIds);
 }

@@ -1,5 +1,7 @@
 package com.franco.dev.repository.equipos;
 
+import java.util.Collection;
+import org.springframework.data.repository.query.Param;
 import com.franco.dev.domain.equipos.Equipo;
 import com.franco.dev.repository.HelperRepository;
 import org.springframework.data.domain.Page;
@@ -40,4 +42,9 @@ public interface EquipoRepository extends HelperRepository<Equipo, Long> {
     List<Equipo> findByPropietarioId(Long propietarioId);
 
     List<Equipo> findByModeloId(Long modeloId);
+
+    /** Vista de entes (#652): los equipos de una pagina con su financiero, como lo resuelve EquipoService. */
+    @Query("select distinct e from Equipo e left join fetch e.financiero f left join fetch f.proveedor p "
+            + "left join fetch p.persona left join fetch f.moneda where e.id in :ids")
+    List<Equipo> findParaResumen(@Param("ids") Collection<Long> ids);
 }

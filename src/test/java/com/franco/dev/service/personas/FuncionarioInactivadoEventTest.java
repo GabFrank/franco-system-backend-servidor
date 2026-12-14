@@ -74,13 +74,18 @@ class FuncionarioInactivadoEventTest {
     }
 
     @Test
-    void noPublicaNadaAlReactivarAlFuncionario() {
+    void alReactivarPublicaSoloElReingresoYNoLaBaja() {
+        // #746 F3: la red de convenios escucha el reingreso para avisar el alta a las empresas par.
         when(repository.findActivoById(FUNC_ID)).thenReturn(false);
         funcionario.setActivo(true);
 
         service.save(funcionario);
 
-        verify(publisher, never()).publishEvent(any(ApplicationEvent.class));
+        ArgumentCaptor<ApplicationEvent> captor = ArgumentCaptor.forClass(ApplicationEvent.class);
+        verify(publisher).publishEvent(captor.capture());
+        assertTrue(captor.getValue() instanceof com.franco.dev.service.personas.event.FuncionarioReactivadoEvent,
+                "al reactivar se publica FuncionarioReactivadoEvent, nunca FuncionarioInactivadoEvent");
+        assertEquals(FUNC_ID, ((com.franco.dev.service.personas.event.FuncionarioReactivadoEvent) captor.getValue()).getFuncionarioId());
     }
 
     @Test

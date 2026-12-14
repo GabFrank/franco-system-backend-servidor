@@ -1,0 +1,80 @@
+# Red de convenios (#746) F4 v2: venta por venta. Ver docs/convenios/contrato-venta.md.
+type ConvenioVentaRed {
+    uuid: String!
+    rol: String
+    empresa: String
+    empresa_par_id: Int
+    funcionario_id: Int
+    nombre: String
+    documento: String
+    fecha: String
+    periodo: String
+    fuera_termino: Boolean
+    monto: String
+    monto_original: String
+    descontado: String
+    estado: String
+    motivo: String
+    nota: String
+    evidencia: String
+    numero_comprobante: String
+    sucursal_id: Int
+    version: Int
+}
+
+type ConvenioCierrePeriodo {
+    uuid: String!
+    rol: String
+    empresa_par_id: Int
+    periodo: String
+    version: Int
+    total: String
+    estado: String
+    detalle_descuadre: String
+    deuda_uuid: String
+    saldo_anterior: String
+    cierre_anterior_uuid: String
+    arrastrado_en: String
+    saldo_cancelado_deuda: String
+}
+
+type ConvenioAnexoLinea {
+    empresa: String
+    fecha: String
+    sucursal_id: Int
+    numero_comprobante: String
+    monto_venta: String
+    monto_descontado: String
+    remanente: String
+}
+
+type ConvenioReportePeriodoLinea {
+    funcionario_id: ID
+    documento: String
+    nombre: String
+    descontado: String
+    reintegro: String
+    neto: String
+}
+
+extend type Query {
+    convenioVentasRed(rol: String!, empresaParId: ID, estado: String, periodo: String, funcionarioId: ID, limite: Int, offset: Int): [ConvenioVentaRed]
+    convenioCierresPeriodo(empresaParId: ID, periodo: String): [ConvenioCierrePeriodo]
+    convenioAnexoLiquidacion(liquidacionTipo: String!, liquidacionId: ID!): [ConvenioAnexoLinea]
+    convenioReportePeriodo(empresaParId: ID!, periodo: String!): [ConvenioReportePeriodoLinea]
+    convenioReportePeriodoExcel(empresaParId: ID!, periodo: String!): String
+}
+
+extend type Mutation {
+    convenioVentaReclamar(uuid: String!, motivo: String!, nota: String): ConvenioVentaRed
+    convenioVentaRetirarReclamo(uuid: String!): ConvenioVentaRed
+    convenioVentaNoDescontar(uuid: String!, motivo: String!): ConvenioVentaRed
+    convenioVentaVincular(uuid: String!, funcionarioId: ID!): ConvenioVentaRed
+    convenioVentaCorregir(uuid: String!, monto: String!, motivo: String!): ConvenioVentaRed
+    convenioVentaRechazarReclamo(uuid: String!, evidencia: String!): ConvenioVentaRed
+    convenioLimiteAsignar(empresaParId: ID!, funcionarioId: ID!, limite: String!, descontable: String): Boolean
+    convenioDescuentoManual(empresaParId: ID!, periodo: String!, excepciones: [String]): Int
+    convenioCerrarPeriodo(empresaParId: ID!, periodo: String!): String
+    convenioCierreCancelarSaldo(empresaParId: ID!, periodo: String!): String
+    convenioEmpresaParRed(empresaParId: ID!, liquidaEnSistema: Boolean, inicioRed: String, motivo: String!): Int
+}

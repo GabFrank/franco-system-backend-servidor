@@ -39,12 +39,8 @@ public class DocumentoElectronicoService extends CrudService<DocumentoElectronic
         return repository.findByEstado(estado);
     }
 
-    public List<DocumentoElectronico> findByLoteDeIdAndSucursalIdAndEstado(Long loteId, Long sucursalId, EstadoDE estado) {
-        return repository.findByLoteDeIdAndSucursalIdAndEstado(loteId, sucursalId, estado);
-    }
-
-    public List<DocumentoElectronico> findByLoteDeIdList(Long loteId) {
-        return repository.findByLoteDeIdAndSucursalIdAndEstado(loteId, null, null);
+    public List<DocumentoElectronico> findByLoteDeIdAndSucursalId(Long loteId, Long sucursalId) {
+        return repository.findByLoteDeIdAndSucursalId(loteId, sucursalId);
     }
 
     public List<DocumentoElectronico> findByIdIn(List<Long> ids) {

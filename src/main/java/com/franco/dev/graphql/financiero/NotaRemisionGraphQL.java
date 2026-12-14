@@ -147,7 +147,7 @@ public class NotaRemisionGraphQL implements GraphQLQueryResolver, GraphQLMutatio
 
     /**
      * Genera el DE y lo manda a SIFEN. Si el DE ya existe (un reintento después de un envío fallido)
-     * no se regenera: se reenvía el mismo, con su CDC.
+     * se reenvía el mismo, con su CDC, salvo que SIFEN lo haya rechazado: ese se arma de nuevo (#770).
      */
     public DocumentoElectronico generarYEnviarNotaRemision(Long id, Long sucursalId) {
         seg.requireEmitirAlgunaRemision();
@@ -171,7 +171,9 @@ public class NotaRemisionGraphQL implements GraphQLQueryResolver, GraphQLMutatio
             existente = documentoElectronicoService.findByNotaRemisionId(id, sucursalId);
         }
 
-        DocumentoElectronico de = existente.orElseGet(() -> crearDocumento(nota, sucursalId));
+        DocumentoElectronico de = existente
+                .map(previo -> SifenService.esRegenerable(previo) ? armarDocumento(nota, sucursalId, previo) : previo)
+                .orElseGet(() -> crearDocumento(nota, sucursalId));
 
         try {
             envioSincronoService.generarYEnviarSincrono(de);
@@ -183,7 +185,11 @@ public class NotaRemisionGraphQL implements GraphQLQueryResolver, GraphQLMutatio
         return documentoElectronicoService.findByNotaRemisionId(id, sucursalId).orElse(de);
     }
 
-    /** Reenvía un DE que quedó sin llegar a SIFEN. No genera un documento nuevo. */
+    /**
+     * Reenvía el DE de la nota sin consumir otro número. Con su mismo CDC, salvo que SIFEN lo haya
+     * rechazado al procesar el lote: ese XML lo rechazaría otra vez, así que se arma de nuevo sobre la
+     * misma fila (ver {@link SifenService#esRegenerable}), como la nota de crédito.
+     */
     public DocumentoElectronico reenviarNotaRemision(Long id, Long sucursalId) {
         seg.requireEmitir();
         exigirSifenHabilitado();
@@ -199,6 +205,11 @@ public class NotaRemisionGraphQL implements GraphQLQueryResolver, GraphQLMutatio
         // Un segundo lote con el mismo CDC mientras el primero sigue vivo.
         if (envioSincronoService.sigueEnProceso(de)) {
             throw new GraphQLException("SIFEN todavía está procesando la nota de remisión: probá en unos minutos");
+        }
+        if (SifenService.esRegenerable(de)) {
+            NotaRemision nota = service.findByIdAndSucursalId(id, sucursalId)
+                    .orElseThrow(() -> new GraphQLException("No existe la nota de remisión"));
+            de = armarDocumento(nota, sucursalId, de);
         }
         try {
             envioSincronoService.generarYEnviarSincrono(de);
@@ -258,6 +269,11 @@ public class NotaRemisionGraphQL implements GraphQLQueryResolver, GraphQLMutatio
     // ===================== INTERNO =====================
 
     private DocumentoElectronico crearDocumento(NotaRemision nota, Long sucursalId) {
+        return armarDocumento(nota, sucursalId, null);
+    }
+
+    /** Un DE nuevo para la nota, o el {@code rechazado} armado de nuevo sobre su fila. */
+    private DocumentoElectronico armarDocumento(NotaRemision nota, Long sucursalId, DocumentoElectronico rechazado) {
         List<NotaRemisionItem> items = service.findItems(nota.getId(), sucursalId);
         TimbradoDetalle timbrado = timbradoDetalleService
                 .findByIdAndSucursalId(nota.getTimbradoDetalleId(), sucursalId)
@@ -272,7 +288,9 @@ public class NotaRemisionGraphQL implements GraphQLQueryResolver, GraphQLMutatio
                     .orElse(null);
         }
         try {
-            return sifenService.crearDocumentoElectronicoNotaRemision(nota, items, timbrado, sucursal, cdcAsociado);
+            return rechazado == null
+                    ? sifenService.crearDocumentoElectronicoNotaRemision(nota, items, timbrado, sucursal, cdcAsociado)
+                    : sifenService.regenerarDocumentoElectronicoNotaRemision(rechazado, nota, items, timbrado, sucursal, cdcAsociado);
         } catch (Exception e) {
             throw new GraphQLException("No se pudo generar el documento electrónico: " + e.getMessage());
         }

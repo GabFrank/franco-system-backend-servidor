@@ -1413,3 +1413,25 @@ Consecuencia: ante la SET existe una nota de remisión válida de FRANCO AREVALO
 `financiero.nota_remision` de producción nace vacía y `MAX(numero)+1` daría 1; al llegar a 9
 chocaría con el documento ya registrado. Alcanza con insertar una fila inactiva con el número 9, o
 equivalente, antes de emitir la primera nota real.
+
+### 13.17 · Receptor de la remisión y regeneración al reenviar (#770, 2026-12-14)
+
+- **Receptor.** Con factura que tiene DE y receptor no innominado, el `gDatRec` sale del XML de la factura
+  (`SifenService.receptorDeLaFacturaDeRemision`, como la NC desde #768): con CDC asociado SIFEN exige el mismo
+  receptor (2441). Si no, `SifenNotaRemisionBuilder.construirReceptor` arma un `Cliente` transitorio con el
+  snapshot de la nota y lo pasa por `SifenReceptorHelper`, igual que la factura: el DV se calcula (o se valida si
+  vino con guion), PF/PJ sale del RUC. Contribuyente si el documento trae guion o el cliente de la nota tributa;
+  país de la persona del cliente (extranjero, #666). La conversión a `TgDatRec` es
+  `SifenService.receptorSifen`, compartida con la factura.
+- **Ubicación.** Dirección, departamento y ciudad del receptor salen siempre de la nota (`conUbicacion`); el
+  `gDatRec` de una factura nacional no trae dirección.
+- **Reenviar** (y `generarYEnviarNotaRemision` sobre un DE existente): si `SifenService.esRegenerable(de)`
+  (RECHAZADO, código distinto de 1001/1002/0420/0421) se regenera sobre la misma fila y el mismo número, con CDC,
+  XML y QR nuevos y el lote limpio; si no, se reenvía el mismo XML como antes.
+- **KuDE.** Nombre y documento del destinatario salen del `gDatRec` del DE (con DV), con el snapshot de respaldo.
+- **Probado contra SIFEN de pruebas (14/12):** cédula, factura PJ y PF, transferencia → `1101 timbrado inválido`
+  (techo de test). SIFEN test devuelve `0160 XML Mal Formado.` sin detalle al azar para el mismo XML (también
+  para una remisión aprobada en producción): repetir antes de culpar al XML.
+- ⚠️ **Pendiente fuera de #770:** el diálogo MANUAL/FACTURA del desktop no carga ciudad ni departamento del
+  receptor; la nota sale con `cCiuRec=0` y SIFEN la rechaza `0160` (`cCiuRec es invalido`). Las de
+  TRANSFERENCIA los trae el prellenado del central y no se ven afectadas.

@@ -275,7 +275,7 @@ class SifenNotaRemisionBuilderTest {
         nota.setMotivoEmision(MotivoEmisionNotaRemision.TRASLADO_POR_CONSIGNACION);
         nota.setResponsableEmision(ResponsableEmisionNr.EMISOR_FACTURA);
         nota.setReceptorNombre("CLIENTE SA");
-        nota.setReceptorRuc("80012345-6");
+        nota.setReceptorRuc("80012345-0");
         nota.setReceptorDireccion("RUTA 1 KM 20");
         nota.setReceptorDepartamento("CENTRAL");
         nota.setReceptorCodigoCiudad(12);

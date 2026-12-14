@@ -178,6 +178,26 @@ class NotaRemisionKudeJrxmlTest {
     }
 
     @Test
+    void elDestinatarioEsElQueLaNotaDeclaroASifen() {
+        // #770: el snapshot guarda el RUC sin DV; el KuDE muestra el receptor del XML, con su DV.
+        NotaRemision nota = nota();
+        nota.setReceptorNombre("CLIENTE");
+        nota.setReceptorRuc("80162932");
+        DocumentoElectronico de = documentoElectronico();
+        de.setXmlOriginal("<rDE xmlns=\"http://ekuatia.set.gov.py/sifen/xsd\"><DE><gDatGralOpe><gDatRec>"
+                + "<iNatRec>1</iNatRec><iTiOpe>1</iTiOpe><cPaisRec>PRY</cPaisRec><dDesPaisRe>Paraguay</dDesPaisRe>"
+                + "<iTiContRec>2</iTiContRec><dRucRec>80162932</dRucRec><dDVRec>2</dDVRec><dNomRec>EMPRESA SA</dNomRec>"
+                + "</gDatRec></gDatGralOpe></DE></rDE>");
+
+        var p = new KudeNotaRemisionService().parametros(nota, timbrado(), de);
+
+        assertEquals("EMPRESA SA", p.get("nombreDestinatario"));
+        assertEquals("80162932-2", p.get("rucDestinatario"));
+        // sin XML, el snapshot
+        assertEquals("80162932", new KudeNotaRemisionService().parametros(nota, timbrado(), documentoElectronico()).get("rucDestinatario"));
+    }
+
+    @Test
     void sinDocumentoElectronicoTodaviaGeneraElPdf() throws Exception {
         // Una nota recién creada, antes de mandarla a SIFEN, también se puede imprimir.
         KudeNotaRemisionService service = new KudeNotaRemisionService();

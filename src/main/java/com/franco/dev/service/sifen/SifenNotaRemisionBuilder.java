@@ -5,7 +5,10 @@ import com.franco.dev.domain.financiero.NotaRemision;
 import com.franco.dev.domain.financiero.NotaRemisionItem;
 import com.franco.dev.domain.financiero.TimbradoDetalle;
 import com.franco.dev.domain.financiero.enums.TipoTransporteNr;
+import com.franco.dev.domain.personas.Cliente;
+import com.franco.dev.domain.personas.Persona;
 import com.franco.dev.service.sifen.util.SifenGeografiaHelper;
+import com.franco.dev.service.sifen.util.SifenReceptorHelper;
 import com.franco.dev.service.sifen.util.SifenTimbradoHelper;
 import com.roshka.sifen.core.beans.DocumentoElectronico;
 import com.roshka.sifen.core.fields.request.de.*;
@@ -47,12 +50,21 @@ public class SifenNotaRemisionBuilder {
     @Value("${sifen.nre.info-fiscal:Documento emitido como Nota de Remision Electronica conforme RG 41/2014.}")
     private String infoFiscal;
 
-    /**
-     * @param cdcFacturaAsociada CDC de la factura que ampara el traslado, o null si no hay.
-     */
+    /** Con el receptor que el usuario cargo en la nota y sin cliente. */
     public DocumentoElectronico construir(NotaRemision nota, List<NotaRemisionItem> items,
                                           TimbradoDetalle timbradoDetalle, Sucursal sucursal,
                                           String cdcFacturaAsociada) {
+        return construir(nota, items, timbradoDetalle, sucursal, cdcFacturaAsociada, null, null);
+    }
+
+    /**
+     * @param cdcFacturaAsociada CDC de la factura que ampara el traslado, o null si no hay.
+     * @param receptorFactura    gDatRec que SIFEN aprobo en esa factura; null = el de la nota.
+     * @param cliente            cliente de la nota, o null: decide si un documento sin guion tributa.
+     */
+    public DocumentoElectronico construir(NotaRemision nota, List<NotaRemisionItem> items,
+                                          TimbradoDetalle timbradoDetalle, Sucursal sucursal,
+                                          String cdcFacturaAsociada, TgDatRec receptorFactura, Cliente cliente) {
         DocumentoElectronico de = new DocumentoElectronico();
 
         // Grupo A
@@ -88,7 +100,7 @@ public class SifenNotaRemisionBuilder {
         datGralOpe.setgOpeCom(gOpeCom);
 
         datGralOpe.setgEmis(construirEmisor(timbradoDetalle));
-        datGralOpe.setgDatRec(construirReceptor(nota));
+        datGralOpe.setgDatRec(receptorFactura != null ? receptorFactura : construirReceptor(nota, cliente));
         de.setgDatGralOpe(datGralOpe);
 
         // Grupo E: gCamNRE + ítems sin valores + transporte
@@ -131,38 +143,41 @@ public class SifenNotaRemisionBuilder {
         return gEmis;
     }
 
-    /** El receptor de una NRE nunca es innominado: sale del snapshot que guarda la nota. */
-    private TgDatRec construirReceptor(NotaRemision nota) {
-        TgDatRec gDatRec = new TgDatRec();
-        gDatRec.setdNomRec(nota.getReceptorNombre());
-        gDatRec.setcPaisRec(PaisType.PRY);
-        gDatRec.setdDirRec(nota.getReceptorDireccion());
+    /**
+     * El receptor que el usuario cargo en la nota, con las reglas de la factura ({@link SifenReceptorHelper}):
+     * DV calculado (o validado, si vino escrito) y persona fisica o juridica segun el RUC. Antes un RUC sin
+     * guion salia como cedula y todo RUC como persona juridica (#770, mismo origen que el 2441 de la NC).
+     * Un receptor sin nombre o sin documento sale innominado, y eso lo rechaza {@link SifenNotasValidator}.
+     */
+    static TgDatRec construirReceptor(NotaRemision nota, Cliente cliente) {
+        String documento = nota.getReceptorRuc() != null ? nota.getReceptorRuc().trim() : "";
+        Persona persona = new Persona();
+        persona.setNombre(nota.getReceptorNombre());
+        persona.setDocumento(documento);
+        persona.setDireccion(nota.getReceptorDireccion());
+        if (cliente != null && cliente.getPersona() != null) {
+            persona.setPais(cliente.getPersona().getPais());   // extranjero (#666)
+        }
+        Cliente receptor = new Cliente();
+        receptor.setPersona(persona);
+        // Un RUC escrito con su DV es contribuyente, como hasta ahora; sin guion decide el cliente, como en su factura.
+        receptor.setTributa(documento.contains("-") || (cliente != null && Boolean.TRUE.equals(cliente.getTributa())));
+
+        TgDatRec gDatRec;
+        try {
+            gDatRec = SifenService.receptorSifen(SifenReceptorHelper.determinarConfiguracionReceptor(receptor, null));
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Receptor de la nota de remisión (documento " + documento + "): "
+                    + e.getMessage(), e);
+        }
+        if (gDatRec.getdDirRec() == null) {   // el extranjero ya la trae
+            gDatRec.setdDirRec(nota.getReceptorDireccion());
+        }
         gDatRec.setcDepRec(SifenGeografiaHelper.departamento(nota.getReceptorDepartamento()));
         if (nota.getReceptorCodigoCiudad() != null) {
             gDatRec.setcCiuRec(nota.getReceptorCodigoCiudad());
         }
         gDatRec.setdDesCiuRec(nota.getReceptorCiudad());
-
-        String documento = nota.getReceptorRuc() != null ? nota.getReceptorRuc().trim() : "";
-        if (documento.contains("-")) {   // RUC: contribuyente
-            String[] partes = documento.split("-");
-            gDatRec.setiNatRec(TiNatRec.CONTRIBUYENTE);
-            gDatRec.setiTiOpe(TiTiOpe.B2B);
-            gDatRec.setiTiContRec(TiTipCont.PERSONA_JURIDICA);
-            gDatRec.setdRucRec(partes[0]);
-            if (partes.length > 1) {
-                try {
-                    gDatRec.setdDVRec(Short.parseShort(partes[1].trim()));
-                } catch (NumberFormatException e) {
-                    log.warn("DV '{}' del receptor no es numérico: no se informa", partes[1]);
-                }
-            }
-        } else {                          // cédula: no contribuyente, pero identificado
-            gDatRec.setiNatRec(TiNatRec.NO_CONTRIBUYENTE);
-            gDatRec.setiTiOpe(TiTiOpe.B2C);
-            gDatRec.setiTipIDRec(TiTipDocRec.CEDULA_PARAGUAYA);
-            gDatRec.setdNumIDRec(documento);
-        }
         return gDatRec;
     }
 

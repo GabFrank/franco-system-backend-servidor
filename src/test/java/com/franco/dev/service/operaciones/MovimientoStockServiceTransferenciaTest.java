@@ -57,7 +57,8 @@ class MovimientoStockServiceTransferenciaTest {
                 mock(SucursalService.class),
                 movimientoStockLoteService,
                 mock(LoteFefoService.class),
-                mock(TransferenciaItemLoteService.class));
+                mock(TransferenciaItemLoteService.class),
+                mock(SaldoInventarioConsulta.class));
         when(repository.save(any())).thenAnswer(i -> i.getArgument(0));
         when(repository.siguienteId()).thenReturn(1L);
         producto = new Producto();

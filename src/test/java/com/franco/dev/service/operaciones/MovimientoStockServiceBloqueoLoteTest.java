@@ -47,7 +47,8 @@ class MovimientoStockServiceBloqueoLoteTest {
                 mock(SucursalService.class),
                 mock(MovimientoStockLoteService.class),
                 loteFefo,
-                mock(TransferenciaItemLoteService.class));
+                mock(TransferenciaItemLoteService.class),
+                mock(SaldoInventarioConsulta.class));
     }
 
     private TransferenciaItem item(boolean conLote) {

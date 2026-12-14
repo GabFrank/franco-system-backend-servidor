@@ -43,6 +43,7 @@ class TicketEscposGraphQLTest {
     @Mock private com.franco.dev.service.financiero.TesoreriaSecurityService seg;
     @Mock private com.franco.dev.graphql.operaciones.VentaGraphQL ventaGraphQL;
     @Mock private com.franco.dev.graphql.operaciones.VentaItemGraphQL ventaItemGraphQL;
+    @Mock private com.franco.dev.graphql.financiero.VentaCreditoGraphQL ventaCreditoGraphQL;
     @InjectMocks private TicketEscposGraphQL resolver;
 
     private static final byte[] TICKET = {0x1b, 0x40, 'O', 'K', 0x0a};
@@ -202,5 +203,22 @@ class TicketEscposGraphQLTest {
         when(ventaGraphQL.ventaParaReimprimir(any(), any())).thenThrow(new GraphQLException("No autorizado"));
         assertThrows(GraphQLException.class, () -> resolver.ticketEscpos(TicketEscposTipo.VENTA, 79270L, 24L, null));
         verifyNoInteractions(facturaLegalGraphQL, facturaLegalItemService, ventaItemGraphQL);
+    }
+
+    @Test
+    void ventaCreditoEsElMismoPagareQueImprimir() throws Exception {
+        doAnswer(escribeEnArgumento(2)).when(ventaCreditoGraphQL).ticketVentaCredito(anyLong(), anyLong(),
+                any(OutputStream.class));
+
+        assertEquals(TICKET_B64, resolver.ticketEscpos(TicketEscposTipo.VENTA_CREDITO, 5L, 24L, null));
+        verify(ventaCreditoGraphQL).ticketVentaCredito(eq(5L), eq(24L), any(OutputStream.class));
+    }
+
+    @Test
+    void ventaCreditoRechazadaNoDevuelveNada() throws Exception {
+        doThrow(new GraphQLException("No autorizado")).when(ventaCreditoGraphQL).ticketVentaCredito(anyLong(),
+                anyLong(), any(OutputStream.class));
+        assertThrows(GraphQLException.class,
+                () -> resolver.ticketEscpos(TicketEscposTipo.VENTA_CREDITO, 5L, 24L, null));
     }
 }

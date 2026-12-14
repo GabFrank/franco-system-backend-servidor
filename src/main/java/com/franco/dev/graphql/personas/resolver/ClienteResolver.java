@@ -61,12 +61,21 @@ public class ClienteResolver implements GraphQLResolver<Cliente> {
     @Autowired
     private com.franco.dev.service.personas.ReglasConvenioService reglasConvenio;
 
-    /** Limite efectivo (#735) menos las ventas a credito abiertas. */
+    @Autowired
+    private com.franco.dev.service.rrhh.CreditoConvenioService creditoConvenioService;
+
+    /**
+     * Limite efectivo (#735) menos lo que sigue debiendo de las ventas a credito abiertas.
+     * #746 F4 v2 (decision 4b): el credito se repone al generar el borrador, por lo que entra en el descuento:
+     * se resta de cada venta lo ya tomado por liquidaciones no anuladas (borrador, aprobada) y lo que la empresa
+     * del funcionario ya desconto por la red. Las cuotas cobradas en el POS siguen como antes (cuenta la venta entera).
+     */
     public Double saldo(Cliente e) {
         List<VentaCredito> ventaCreditoList = ventaCreditoService.findByClienteId(e.getId(), EstadoVentaCredito.ABIERTO);
         double movimiento = 0.0;
         for (VentaCredito vc : ventaCreditoList) {
             movimiento += vc.getValorTotal() != null ? vc.getValorTotal() : 0;
+            movimiento -= creditoConvenioService.tomadoPorDescuentos(vc).doubleValue();
         }
         return reglasConvenio.limiteEfectivo(e) - movimiento;
     }

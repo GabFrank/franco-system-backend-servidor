@@ -17,14 +17,9 @@ public class ConvenioVencidosScheduler {
     private final DeudaMovimientoService movimientos;
     private final CompensacionService compensaciones;
     private final ConvenioFuncionarioEmisor funcionarios;
-    private final CierreConvenioService cierres;
-    private final ConvenioLoteConciliador conciliador;
 
     public ConvenioVencidosScheduler(DeudaMovimientoService movimientos, CompensacionService compensaciones,
-                                     ConvenioFuncionarioEmisor funcionarios, CierreConvenioService cierres,
-                                     ConvenioLoteConciliador conciliador) {
-        this.cierres = cierres;
-        this.conciliador = conciliador;
+                                     ConvenioFuncionarioEmisor funcionarios) {
         this.movimientos = movimientos;
         this.compensaciones = compensaciones;
         this.funcionarios = funcionarios;
@@ -57,39 +52,6 @@ public class ConvenioVencidosScheduler {
         } catch (RuntimeException e) {
             log.error("Convenio: falló la revisión de altas y bajas de funcionarios", e);
         }
-        try {
-            cierres.alertar();
-        } catch (RuntimeException e) {
-            log.error("Convenio: falló la revisión de lotes de cierre", e);
-        }
     }
 
-    /**
-     * Cierre automático (#746 F4), 06:00 de Asunción: propone el lote MENSUAL de cada par cuyo corte ya pasó y los
-     * lotes EGRESO de las bajas. Cada uno en su transacción; si la réplica está atrasada queda para la próxima pasada
-     * (o un administrador lo fuerza con motivo). Antes, la conciliación diaria de lotes con cada par
-     * (CONVENIO_LOTE_DESCUADRE). Con la red apagada no hace nada.
-     */
-    @Scheduled(cron = "${convenio.lotes.cron:0 0 6 * * *}", zone = "America/Asuncion")
-    public void cierres() {
-        try {
-            conciliador.conciliarTodas();
-        } catch (RuntimeException e) {
-            log.error("Convenio: falló la conciliación de lotes", e);
-        }
-        for (Object[] c : cierres.cierresPendientes()) {
-            try {
-                cierres.proponer((Long) c[0], (String) c[1], false, null, null);
-            } catch (RuntimeException e) {
-                log.warn("CONVENIO_LOTE cierre {} de la par {} no propuesto: {}", c[1], c[0], e.getMessage());
-            }
-        }
-        for (Object[] e : cierres.egresosPendientes()) {
-            try {
-                cierres.proponerEgreso((Long) e[0], (String) e[1], null);
-            } catch (RuntimeException ex) {
-                log.warn("CONVENIO_LOTE egreso {} de la par {} no propuesto: {}", e[1], e[0], ex.getMessage());
-            }
-        }
-    }
 }

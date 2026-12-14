@@ -9,9 +9,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Configuración del cierre por empresa par (#746 F4): día de corte, si la empleadora liquida en FRC y la fecha de
- * inicio de la red. inicio_red se fija una vez; con algún lote creado solo se puede mover hacia adelante (B2). Cada
- * cambio exige motivo y queda en convenio.auditoria_llamada.
+ * Configuración de la red por empresa par (#746 F4 v2): si la empleadora liquida en FRC y la fecha de inicio de la red.
+ * Con alguna venta ya emitida o recibida, inicio_red solo se puede mover hacia adelante. Cada cambio exige motivo y
+ * queda en convenio.auditoria_llamada.
  */
 @Service
 public class CierreConfigService {
@@ -23,23 +23,22 @@ public class CierreConfigService {
     }
 
     @Transactional
-    public int configurar(Long parId, Integer diaCorte, Boolean liquidaEnSistema, LocalDate inicioRed, String motivo, Long usuarioId) {
+    public int configurar(Long parId, Boolean liquidaEnSistema, LocalDate inicioRed, String motivo, Long usuarioId) {
         if (motivo == null || motivo.trim().length() < 5) throw new IllegalArgumentException("Falta el motivo del cambio");
-        if (diaCorte != null && (diaCorte < 1 || diaCorte > 31)) throw new IllegalArgumentException("El día de corte va de 1 a 31");
         List<Map<String, Object>> l = jdbc.queryForList("select inicio_red from convenio.empresa_par where id = ? for update", parId);
         if (l.isEmpty()) throw new IllegalArgumentException("Empresa par inexistente: " + parId);
         java.sql.Date actual = (java.sql.Date) l.get(0).get("inicio_red");
         if (inicioRed != null && actual != null && inicioRed.isBefore(actual.toLocalDate())) {
-            Integer lotes = jdbc.queryForObject("select count(*) from convenio.lote where empresa_par_id = ?", Integer.class, parId);
-            if (lotes != null && lotes > 0)
-                throw new IllegalArgumentException("Ya hay lotes con esta empresa: la fecha de inicio de la red solo se puede mover hacia adelante");
+            Integer ventas = jdbc.queryForObject("select count(*) from convenio.venta_red where empresa_par_id = ?", Integer.class, parId);
+            if (ventas != null && ventas > 0)
+                throw new IllegalArgumentException("Ya hay ventas de la red con esta empresa: la fecha de inicio solo se puede mover hacia adelante");
         }
-        int n = jdbc.update("update convenio.empresa_par set dia_corte = coalesce(?, dia_corte), liquida_en_sistema = coalesce(?, liquida_en_sistema),"
-                + " inicio_red = coalesce(?, inicio_red) where id = ?", diaCorte, liquidaEnSistema,
+        int n = jdbc.update("update convenio.empresa_par set liquida_en_sistema = coalesce(?, liquida_en_sistema),"
+                + " inicio_red = coalesce(?, inicio_red) where id = ?", liquidaEnSistema,
                 inicioRed == null ? null : java.sql.Date.valueOf(inicioRed), parId);
-        String det = ("usuario " + usuarioId + ": dia_corte=" + diaCorte + " liquida=" + liquidaEnSistema + " inicio_red="
+        String det = ("usuario " + usuarioId + ": liquida=" + liquidaEnSistema + " inicio_red="
                 + (actual == null ? "-" : actual.toString()) + "→" + inicioRed + " — " + motivo.trim());
-        jdbc.update("insert into convenio.auditoria_llamada (empresa_par_id, operacion, ok, error) values (?, 'convenioEmpresaParCierre', true, ?)",
+        jdbc.update("insert into convenio.auditoria_llamada (empresa_par_id, operacion, ok, error) values (?, 'convenioEmpresaParRed', true, ?)",
                 parId, det.substring(0, Math.min(300, det.length())));
         return n;
     }

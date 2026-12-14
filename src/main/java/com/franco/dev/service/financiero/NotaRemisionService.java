@@ -287,7 +287,32 @@ public class NotaRemisionService extends CrudService<NotaRemision, NotaRemisionR
         // Lo que sigue lo rechaza SIFEN, y un rechazo quema el número de la serie: se corta acá,
         // antes de numerar. NRE 31, 41 y 42 de la sucursal 13 (2026-09-30).
         validarFechasTraslado(nota);
+        completarUbicacionDelReceptor(nota);
         validarCiudades(nota);
+    }
+
+    /**
+     * SIFEN exige la ciudad del receptor (0160 «El valor 0 del elemento: cCiuRec es invalido»), y el
+     * diálogo de las notas MANUAL y FACTURA no la pide: solo la de TRANSFERENCIA la trae del prellenado.
+     * Si le falta departamento, ciudad o código, el receptor toma la ubicación de entrega, que es donde
+     * recibe la mercadería. Los tres van juntos para que no queden desparejos.
+     */
+    static void completarUbicacionDelReceptor(NotaRemision nota) {
+        if (ubicacionCompleta(nota.getReceptorDepartamento(), nota.getReceptorCiudad(), nota.getReceptorCodigoCiudad())) {
+            return;
+        }
+        if (!ubicacionCompleta(nota.getEntregaDepartamento(), nota.getEntregaCiudad(), nota.getEntregaCodigoCiudad())) {
+            throw new GraphQLException("Falta el departamento, la ciudad o el código de ciudad de entrega: SIFEN exige"
+                    + " la ubicación del receptor y, si no se cargó, se toma la de entrega");
+        }
+        nota.setReceptorCiudad(nota.getEntregaCiudad());
+        nota.setReceptorCodigoCiudad(nota.getEntregaCodigoCiudad());
+        nota.setReceptorDepartamento(nota.getEntregaDepartamento());
+    }
+
+    /** Sin departamento el builder declara CAPITAL, que no corresponde a la ciudad: SIFEN rechaza (2203). */
+    private static boolean ubicacionCompleta(String departamento, String ciudad, Integer codigo) {
+        return codigo != null && codigo > 0 && !esVacio(ciudad) && !esVacio(departamento);
     }
 
     /**

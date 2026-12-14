@@ -65,4 +65,14 @@ class LucroEnMonedaSqlTest {
         reglasComunes(sql);
         assertTrue(sql.contains("GROUP BY u.id, per.nombre, u.nickname"));
     }
+
+    @Test
+    void costoPorItemDelDetalladoUsaLaMismaReglaQueElLucro() {
+        String sql = sql(VentaItemRepository.class, "findCostoEnMonedaPorItem");
+        assertTrue(sql.contains("WHERE v.id = :ventaId AND v.sucursal_id = :sucursalId"));
+        assertTrue(sql.contains("CAST(:cotiz AS double precision) AS cotiz"), "la cotización la pone el service");
+        assertTrue(sql.contains(("SELECT vi.id, " + LucroEnMonedaSql.COSTO_UNITARIO + " AS costo").replaceAll("\\s+", " ")));
+        assertTrue(LucroEnMonedaSql.COLUMNAS.startsWith(
+                "SUM(vi.cantidad * pre.cantidad * " + LucroEnMonedaSql.COSTO_UNITARIO + ") AS costo_total"));
+    }
 }

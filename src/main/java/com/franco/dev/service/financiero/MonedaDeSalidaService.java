@@ -3,6 +3,7 @@ package com.franco.dev.service.financiero;
 import com.franco.dev.domain.financiero.ConfiguracionMonedaModulo;
 import com.franco.dev.domain.financiero.Moneda;
 import com.franco.dev.domain.financiero.enums.ModuloMoneda;
+import com.franco.dev.repository.financiero.CambioRepository;
 import graphql.GraphQLException;
 import lombok.AllArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -21,6 +22,12 @@ public class MonedaDeSalidaService {
     private final MonedaService monedaService;
     private final MonedaModuloLector monedaModuloLector;
     private final CotizacionService cotizacionService;
+    private final CambioRepository cambioRepository;
+
+    /** El historial de cotizaciones del comercio de la moneda de salida, para convertir venta por venta. */
+    public CotizacionesDeVentas cotizaciones(MonedaDeSalida salida) {
+        return new CotizacionesDeVentas(salida, cambioRepository.findHistorialDelComercio(salida.getMonedaId()));
+    }
 
     public Optional<MonedaDeSalida> resolver(Long monedaSalidaId) {
         if (monedaSalidaId == null) return Optional.empty();

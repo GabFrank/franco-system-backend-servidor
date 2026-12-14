@@ -1,5 +1,6 @@
 package com.franco.dev.service.operaciones;
 
+import com.franco.dev.service.financiero.CotizacionesDeVentas;
 import com.franco.dev.service.financiero.MonedaDeSalida;
 import com.franco.dev.service.financiero.VentaTarjetaService;
 import com.franco.dev.domain.financiero.VentaTarjeta;
@@ -48,7 +49,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 
 import static com.franco.dev.utilitarios.DateUtils.ajustarFinRangoGrafico;
 import static com.franco.dev.utilitarios.DateUtils.stringToDate;
@@ -172,6 +175,15 @@ public class VentaService extends CrudService<Venta, VentaRepository, EmbebedPri
     }
 
     public List<VentaPorPeriodoV1Dto> ventaPorPeriodo(String inicio, String fin, Long sucId) {
+        return ventaPorPeriodo(inicio, fin, sucId, null);
+    }
+
+    /**
+     * @param cotizaciones con moneda de salida (#745), cada venta suma a {@code valorTotalSalida} con su
+     *                     propia cotización; null = en Gs, y {@code valorTotalSalida} es el mismo valorTotalGs.
+     */
+    public List<VentaPorPeriodoV1Dto> ventaPorPeriodo(String inicio, String fin, Long sucId,
+                                                      CotizacionesDeVentas cotizaciones) {
         LocalDateTime fechaInicio = stringToDate(inicio);
         LocalDateTime fechaFin = stringToDate(fin);
         if (fechaInicio == null || fechaFin == null)
@@ -210,15 +222,18 @@ public class VentaService extends CrudService<Venta, VentaRepository, EmbebedPri
         List<Venta> allVentas = em.createQuery(cq).getResultList();
 
         // Obtener todos los IDs de cobros para hacer una sola consulta de CobroDetalle
-        List<Long> cobroIds = new ArrayList<>();
+        // Sin repetir: el mismo id en dos lotes cargaba dos veces sus movimientos
+        Set<Long> idsSinRepetir = new LinkedHashSet<>();
         for (Venta v : allVentas) {
             if (v.getCobro() != null && v.getCobro().getId() != null) {
-                cobroIds.add(v.getCobro().getId());
+                idsSinRepetir.add(v.getCobro().getId());
             }
         }
+        List<Long> cobroIds = new ArrayList<>(idsSinRepetir);
 
-        // OPTIMIZACIÓN: Una sola consulta para todos los CobroDetalle
-        Map<Long, List<CobroDetalle>> cobroDetalleMap = new HashMap<>();
+        // OPTIMIZACIÓN: Una sola consulta para todos los CobroDetalle. El id del cobro se repite entre
+        // sucursales: se agrupan por sucursal + cobro, o con «Todas» se mezclaban los de otra sucursal.
+        Map<String, List<CobroDetalle>> cobroDetalleMap = new HashMap<>();
         if (!cobroIds.isEmpty()) {
             // Dividir en lotes de 1000 para evitar problemas con IN clause muy grandes
             int batchSize = 1000;
@@ -242,8 +257,8 @@ public class VentaService extends CrudService<Venta, VentaRepository, EmbebedPri
 
                 // Agrupar por cobroId
                 for (CobroDetalle cd : batchDetalles) {
-                    Long cobroId = cd.getCobro().getId();
-                    cobroDetalleMap.computeIfAbsent(cobroId, k -> new ArrayList<>()).add(cd);
+                    String clave = cd.getSucursalId() + "/" + cd.getCobro().getId();
+                    cobroDetalleMap.computeIfAbsent(clave, k -> new ArrayList<>()).add(cd);
                 }
             }
         }
@@ -256,17 +271,44 @@ public class VentaService extends CrudService<Venta, VentaRepository, EmbebedPri
                 continue;
 
             dto.setCantVenta(dto.getCantVenta() + 1);
+            Double cotizacion = cotizaciones != null ? cotizaciones.cotizacionDe(v) : null;
 
             if (v.getCobro() != null && v.getCobro().getId() != null) {
-                List<CobroDetalle> detalles = cobroDetalleMap.get(v.getCobro().getId());
+                List<CobroDetalle> detalles = cobroDetalleMap.get(v.getSucursalId() + "/" + v.getCobro().getId());
                 if (detalles != null) {
                     for (CobroDetalle cd : detalles) {
                         procesarCobroDetalle(dto, cd);
+                        if (cotizaciones != null) {
+                            dto.addTotalSalida(valorEnSalida(cd, cotizaciones.getSalida().getMonedaId(), cotizacion));
+                        }
                     }
                 }
             }
         }
+        if (cotizaciones != null) cotizaciones.exigirCotizaciones();
+        for (VentaPorPeriodoV1Dto dto : res) {
+            dto.setValorTotalSalida(cotizaciones != null
+                    ? cotizaciones.getSalida().redondear(dto.getValorTotalSalida()) : dto.getValorTotalGs());
+        }
         return res;
+    }
+
+    /**
+     * Un movimiento del cobro en la moneda de salida (#745), con los mismos signos y monedas que
+     * {@link #procesarCobroDetalle}: lo cobrado en esa moneda va tal cual; lo demás, su valor en Gs a la
+     * cotización de la venta. Sin cotización suma 0 (el reporte se corta igual).
+     */
+    static double valorEnSalida(CobroDetalle cd, Long salidaId, Double cotizacion) {
+        if (cd.getMoneda() == null || cd.getMoneda().getDenominacion() == null) return 0.0;
+        String den = cd.getMoneda().getDenominacion();
+        boolean gs = den.contains("GUARANI");
+        if (!gs && !den.contains("REAL") && !den.contains("DOLAR")) return 0.0;
+        double valor = cd.getValor() != null ? cd.getValor() : 0.0;
+        if (cd.getDescuento() != null && cd.getDescuento()) valor *= -1;
+        if (salidaId != null && salidaId.equals(cd.getMoneda().getId())) return valor;
+        if (cotizacion == null || cotizacion <= 0) return 0.0;
+        double cambio = cd.getCambio() != null ? cd.getCambio() : 1.0;
+        return (gs ? valor : valor * cambio) / cotizacion;
     }
 
     private void procesarCobroDetalle(VentaPorPeriodoV1Dto dto, CobroDetalle cd) {

@@ -1779,6 +1779,38 @@ public class ImpresionService {
             Double totalCanceladas,
             Usuario usuario,
             DatosCajaReporte caja) {
+        return imprimirReporteGenericVentas(itemList, filtroIdVenta, filtroFechaInicio, filtroFechaFin, filtroSucursal, filtroFormaPago,
+                filtroMoneda, filtroEstado, filtroCliente, filtroModo, filtroConObservacion, filtroConDescuento,
+                filtroConAumento, totalGeneral, totalEfectivo, totalTarjeta, totalConvenio, totalTransferencia,
+                totalOtros, totalDescuentos, totalCanceladas, usuario, caja, null);
+    }
+
+    /** @param salida moneda del reporte (#745); null = Gs, la plantilla de siempre. */
+    public String imprimirReporteGenericVentas(
+            List<ReporteVentaItemDto> itemList,
+            String filtroIdVenta,
+            String filtroFechaInicio,
+            String filtroFechaFin,
+            String filtroSucursal,
+            String filtroFormaPago,
+            String filtroMoneda,
+            String filtroEstado,
+            String filtroCliente,
+            String filtroModo,
+            String filtroConObservacion,
+            String filtroConDescuento,
+            String filtroConAumento,
+            Double totalGeneral,
+            Double totalEfectivo,
+            Double totalTarjeta,
+            Double totalConvenio,
+            Double totalTransferencia,
+            Double totalOtros,
+            Double totalDescuentos,
+            Double totalCanceladas,
+            Usuario usuario,
+            DatosCajaReporte caja,
+            MonedaDeSalida salida) {
         try {
             ClassPathResource resource = new ClassPathResource("reports/reporte-ventas.jrxml");
             InputStream inputStream = resource.getInputStream();
@@ -1810,6 +1842,10 @@ public class ImpresionService {
             parameters.put("totalTransferencia", totalTransferencia != null ? totalTransferencia : 0.0);
             parameters.put("totalOtros", totalOtros != null ? totalOtros : 0.0);
             parameters.put("cantidadVentas", itemList != null ? (long) itemList.size() : 0L);
+            if (salida != null) {
+                parameters.put("moneda", salida.getEtiqueta());
+                parameters.put("patronMonto", salida.getPatron());
+            }
             ponerDatosCaja(parameters, caja);
             JasperPrint jasperPrint = JasperFillManager.fillReport(jasperReport, parameters, dataSource);
             byte[] pdfBytes = JasperExportManager.exportReportToPdf(jasperPrint);
@@ -1858,6 +1894,37 @@ public class ImpresionService {
             Double totalDescuentos,
             Double totalCanceladas,
             Usuario usuario) {
+        return imprimirReporteGenericVentasDetallado(itemList, filtroIdVenta, filtroFechaInicio, filtroFechaFin, filtroSucursal, filtroFormaPago,
+                filtroMoneda, filtroEstado, filtroCliente, filtroModo, filtroConObservacion, filtroConDescuento,
+                filtroConAumento, totalGeneral, totalEfectivo, totalTarjeta, totalConvenio, totalTransferencia,
+                totalOtros, totalDescuentos, totalCanceladas, usuario, null);
+    }
+
+    /** @param salida moneda del reporte (#745); null = Gs, la plantilla de siempre. */
+    public String imprimirReporteGenericVentasDetallado(
+            List<ReporteVentaDetalladoDto> itemList,
+            String filtroIdVenta,
+            String filtroFechaInicio,
+            String filtroFechaFin,
+            String filtroSucursal,
+            String filtroFormaPago,
+            String filtroMoneda,
+            String filtroEstado,
+            String filtroCliente,
+            String filtroModo,
+            String filtroConObservacion,
+            String filtroConDescuento,
+            String filtroConAumento,
+            Double totalGeneral,
+            Double totalEfectivo,
+            Double totalTarjeta,
+            Double totalConvenio,
+            Double totalTransferencia,
+            Double totalOtros,
+            Double totalDescuentos,
+            Double totalCanceladas,
+            Usuario usuario,
+            MonedaDeSalida salida) {
         try {
             JasperReport jasperReport = compileReportFromClasspath("reports/reporte-ventas-detallado.jrxml");
             JRBeanCollectionDataSource dataSource = new JRBeanCollectionDataSource(
@@ -1887,6 +1954,10 @@ public class ImpresionService {
             parameters.put("totalTransferencia", totalTransferencia != null ? totalTransferencia : 0.0);
             parameters.put("totalOtros", totalOtros != null ? totalOtros : 0.0);
             parameters.put("cantidadVentas", itemList != null ? (long) itemList.size() : 0L);
+            if (salida != null) {
+                parameters.put("moneda", salida.getEtiqueta());
+                parameters.put("patronMonto", salida.getPatron());
+            }
             JasperPrint jasperPrint = JasperFillManager.fillReport(jasperReport, parameters, dataSource);
             byte[] pdfBytes = JasperExportManager.exportReportToPdf(jasperPrint);
             return Base64.getEncoder().encodeToString(pdfBytes);

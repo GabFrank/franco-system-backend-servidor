@@ -1,5 +1,6 @@
 package com.franco.dev.graphql.operaciones;
 
+import com.franco.dev.service.financiero.CotizacionesDeVentas;
 import com.franco.dev.service.financiero.MonedaDeSalida;
 import com.franco.dev.service.financiero.MonedaDeSalidaService;
 import com.franco.dev.config.multitenant.MultiTenantService;
@@ -472,8 +473,10 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
                 conDescuento, conAumento);
     }
 
-    public List<VentaPorPeriodoV1Dto> ventaPorPeriodo(String inicio, String fin, Long sucId) {
-        return service.ventaPorPeriodo(inicio, fin, sucId);
+    public List<VentaPorPeriodoV1Dto> ventaPorPeriodo(String inicio, String fin, Long sucId, Long monedaSalidaId) {
+        CotizacionesDeVentas cotizaciones = monedaDeSalidaService.resolver(monedaSalidaId)
+                .map(monedaDeSalidaService::cotizaciones).orElse(null);
+        return service.ventaPorPeriodo(inicio, fin, sucId, cotizaciones);
     }
 
     public List<VentaPorSucursal> ventasPorSucursal(String inicio, String fin) {
@@ -752,7 +755,8 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
             Long clienteId,
             String fechaInicio,
             String fechaFin,
-            Long usuarioId) {
+            Long usuarioId,
+            Long monedaSalidaId) {
         // La caja se filtra solo por id: sin sucursal se mezclaría la caja de igual número de todas las sucursales
         if (idCaja != null && sucId == null) {
             throw new GraphQLException("Para el reporte de una caja hace falta su sucursal");
@@ -770,6 +774,10 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
 
         List<Venta> ventas = ventaPage.getContent();
 
+        // Moneda de salida (#745): cada venta pasa a esa moneda con su propia cotización.
+        Optional<MonedaDeSalida> salida = monedaDeSalidaService.resolver(monedaSalidaId);
+        CotizacionesDeVentas cotizaciones = salida.map(monedaDeSalidaService::cotizaciones).orElse(null);
+
         // Acumuladores de totales por forma de pago (en Gs.)
         TotalesPorFormaPago totales = new TotalesPorFormaPago();
         double totalDescuentos = 0.0;
@@ -780,6 +788,7 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
 
         for (Venta v : ventas) {
             double ventaTotalGs = v.getTotalGs() != null ? v.getTotalGs() : 0.0;
+            double f = cotizaciones != null ? cotizaciones.factor(v) : 1.0;
 
             // Resolver forma de pago y moneda usando la lógica del VentaResolver:
             // si la venta no tiene formaPago directo, buscar en el cobro
@@ -802,12 +811,12 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
             // Las ventas canceladas se siguen listando, pero no suman al total:
             // se acumulan aparte para mostrarlas como línea propia del resumen.
             if (v.getEstado() == VentaEstado.CANCELADA) {
-                totalCanceladas += ventaTotalGs;
+                totalCanceladas += ventaTotalGs * f;
             } else {
                 AjustesCobro ajustes = ajustesDe(cobroDetalleList);
-                totalDescuentos += ajustes.descuento;
+                totalDescuentos += ajustes.descuento * f;
                 repartirPorFormaPago(cobroDetalleList, fp,
-                        ventaTotalGs - ajustes.descuento + ajustes.aumento, totales);
+                        (ventaTotalGs - ajustes.descuento + ajustes.aumento) * f, totales);
             }
 
             // Construir fila para el reporte
@@ -820,9 +829,11 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
             dto.setFormaPago(fp != null && fp.getDescripcion() != null ? fp.getDescripcion() : "");
             dto.setMoneda(moneda != null && moneda.getDenominacion() != null ? moneda.getDenominacion() : "");
             dto.setEstado(v.getEstado() != null ? v.getEstado().toString() : "");
-            dto.setTotalGs(ventaTotalGs);
+            dto.setTotalGs(ventaTotalGs * f);
             itemList.add(dto);
         }
+
+        if (cotizaciones != null) cotizaciones.exigirCotizaciones();
 
         // Resolver nombres reales de los filtros
         Usuario usuario = usuarioId != null
@@ -888,7 +899,26 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
                 totales.convenio, totales.transferencia, totales.otros,
                 totalDescuentos, totalCanceladas,
                 usuario,
-                idCaja != null ? datosCajaReporte(idCaja, sucId) : null);
+                idCaja != null ? datosCajaReporte(idCaja, sucId) : null,
+                salida.orElse(null));
+    }
+
+    /**
+     * Costo de una unidad base de cada ítem de la venta en la moneda de salida (#745), por id del ítem,
+     * con la misma regla que el lucro en esa moneda. Sin cotización, vacío (el reporte se corta igual).
+     */
+    private Map<Long, Double> costosEnSalida(Venta v, CotizacionesDeVentas cotizaciones) {
+        Map<Long, Double> costos = new HashMap<>();
+        Double cotiz = cotizaciones.cotizacionDe(v);
+        if (cotiz == null) return costos;
+        MonedaDeSalida s = cotizaciones.getSalida();
+        for (Object[] fila : ventaItemService.getRepository().findCostoEnMonedaPorItem(s.getMonedaId(),
+                s.getCosteoDesde(), s.getPartida(), cotiz, v.getId(), v.getSucursalId())) {
+            if (fila[0] != null && fila[1] != null) {
+                costos.put(((Number) fila[0]).longValue(), ((Number) fila[1]).doubleValue());
+            }
+        }
+        return costos;
     }
 
     /**
@@ -930,7 +960,8 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
             Long clienteId,
             String fechaInicio,
             String fechaFin,
-            Long usuarioId) {
+            Long usuarioId,
+            Long monedaSalidaId) {
 
         // Cargar todas las ventas sin límite de paginación
         Pageable allPages = PageRequest.of(0, Integer.MAX_VALUE);
@@ -942,6 +973,10 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
 
         List<Venta> ventas = ventaPage.getContent();
 
+        // Moneda de salida (#745): cada venta pasa a esa moneda con su propia cotización.
+        Optional<MonedaDeSalida> salida = monedaDeSalidaService.resolver(monedaSalidaId);
+        CotizacionesDeVentas cotizaciones = salida.map(monedaDeSalidaService::cotizaciones).orElse(null);
+
         // Acumuladores de totales por forma de pago (en Gs.)
         TotalesPorFormaPago totales = new TotalesPorFormaPago();
         double totalDescuentos = 0.0;
@@ -952,6 +987,7 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
 
         for (Venta v : ventas) {
             double ventaTotalGs = v.getTotalGs() != null ? v.getTotalGs() : 0.0;
+            double f = cotizaciones != null ? cotizaciones.factor(v) : 1.0;
 
             // Resolver forma de pago y moneda usando la lógica del VentaResolver:
             // si la venta no tiene formaPago directo, buscar en el cobro
@@ -973,22 +1009,28 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
             // Las ventas canceladas se siguen listando, pero no suman al total:
             // se acumulan aparte para mostrarlas como línea propia del resumen.
             if (v.getEstado() == VentaEstado.CANCELADA) {
-                totalCanceladas += ventaTotalGs;
+                totalCanceladas += ventaTotalGs * f;
             } else {
                 AjustesCobro ajustes = ajustesDe(cobroDetalleList);
-                totalDescuentos += ajustes.descuento;
+                totalDescuentos += ajustes.descuento * f;
                 repartirPorFormaPago(cobroDetalleList, fp,
-                        ventaTotalGs - ajustes.descuento + ajustes.aumento, totales);
+                        (ventaTotalGs - ajustes.descuento + ajustes.aumento) * f, totales);
             }
 
             // Items de la venta (producto, presentación, cantidad, precio, costo unitario/total)
             List<VentaItem> ventaItemList = ventaItemService.findByVentaId(v.getId(), v.getSucursalId());
             List<VentaItemReporteDetalladoDto> itemsDto = new ArrayList<>();
             double costoTotalVenta = 0.0;
+            Map<Long, Double> costosEnSalida = cotizaciones != null ? costosEnSalida(v, cotizaciones) : null;
             for (VentaItem vi : ventaItemList) {
                 double cantidad = vi.getCantidad() != null ? vi.getCantidad() : 0.0;
                 double precioCosto = vi.getPrecioCosto() != null ? vi.getPrecioCosto() : 0.0;
                 double precio = vi.getPrecio() != null ? vi.getPrecio() : 0.0;
+                if (cotizaciones != null) {
+                    precio = cotizaciones.enSalida(v) && vi.getPrecioEnMoneda() != null
+                            ? vi.getPrecioEnMoneda().doubleValue() : precio * f;
+                    precioCosto = costosEnSalida.getOrDefault(vi.getId(), precioCosto * f);
+                }
                 double costoTotalItem = precioCosto * cantidad;
                 costoTotalVenta += costoTotalItem;
                 itemsDto.add(new VentaItemReporteDetalladoDto(
@@ -1019,7 +1061,9 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
                         cd.getFormaPago() != null ? cd.getFormaPago().getDescripcion() : "",
                         denominacion,
                         valor,
-                        valor * cambio));
+                        cotizaciones == null ? valor * cambio
+                                : cd.getMoneda() != null && salida.get().getMonedaId().equals(cd.getMoneda().getId())
+                                ? valor : valor * cambio * f));
             }
             TotalesMovimientos totalesMov = totalesDeMovimientos(cobroDetalleList);
 
@@ -1049,20 +1093,22 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
             dto.setEstado(v.getEstado() != null ? v.getEstado().toString() : "");
             dto.setResponsable(v.getUsuario() != null && v.getUsuario().getNickname() != null
                     ? v.getUsuario().getNickname() : "");
-            dto.setTotalGs(ventaTotalGs);
+            dto.setTotalGs(ventaTotalGs * f);
             dto.setTotalRecibidoGs(totalesMov.recibidoGs);
             dto.setTotalRecibidoRs(totalesMov.recibidoRs);
             dto.setTotalRecibidoDs(totalesMov.recibidoDs);
-            dto.setTotalRecibido(totalesMov.recibido);
-            dto.setTotalDescuento(totalesMov.descuento);
-            dto.setTotalAumento(totalesMov.aumento);
-            dto.setTotalFinal(totalesMov.totalFinal);
+            dto.setTotalRecibido(totalesMov.recibido * f);
+            dto.setTotalDescuento(totalesMov.descuento * f);
+            dto.setTotalAumento(totalesMov.aumento * f);
+            dto.setTotalFinal(totalesMov.totalFinal * f);
             dto.setCostoTotalVenta(costoTotalVenta);
             dto.setItemsDataSource(new JRBeanCollectionDataSource(itemsDto));
             dto.setMovimientosDataSource(new JRBeanCollectionDataSource(movimientosDto));
             dto.setObservacionesDataSource(new JRBeanCollectionDataSource(observacionesDto));
             itemList.add(dto);
         }
+
+        if (cotizaciones != null) cotizaciones.exigirCotizaciones();
 
         // Resolver nombres reales de los filtros (idéntico a reporteGenericVentas)
         Usuario usuario = usuarioId != null
@@ -1127,7 +1173,7 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
                 totales.general, totales.efectivo, totales.tarjeta,
                 totales.convenio, totales.transferencia, totales.otros,
                 totalDescuentos, totalCanceladas,
-                usuario);
+                usuario, salida.orElse(null));
     }
 
     public String lucroPorFuncionario(String fechaInicio, String fechaFin, List<Long> sucursalIdList, Long usuarioId,

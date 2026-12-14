@@ -34,7 +34,7 @@ class MonedaDeSalidaServiceTest {
         monedaService = mock(MonedaService.class);
         lector = mock(MonedaModuloLector.class);
         cotizacionService = mock(CotizacionService.class);
-        service = new MonedaDeSalidaService(monedaService, lector, cotizacionService);
+        service = new MonedaDeSalidaService(monedaService, lector, cotizacionService, null);
 
         guarani = new Moneda();
         guarani.setId(1L);

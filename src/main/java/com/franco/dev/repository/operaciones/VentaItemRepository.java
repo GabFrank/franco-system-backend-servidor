@@ -117,6 +117,22 @@ public interface VentaItemRepository extends HelperRepository<VentaItem, Embebed
                         @Param("filtrarProducto") Boolean filtrarProducto);
 
         /**
+         * Costo de una unidad base de cada ítem de una venta en la moneda de salida (#745): {venta_item.id,
+         * costo}, con la misma regla que el lucro en esa moneda.
+         */
+        @Query(value = LucroEnMonedaSql.UNA_VENTA +
+                        "SELECT vi.id, " + LucroEnMonedaSql.COSTO_UNITARIO + " AS costo " +
+                        LucroEnMonedaSql.JOINS,
+                        nativeQuery = true)
+        List<Object[]> findCostoEnMonedaPorItem(
+                        @Param("salidaId") Long salidaId,
+                        @Param("costeoDesde") LocalDateTime costeoDesde,
+                        @Param("partida") java.math.BigDecimal partida,
+                        @Param("cotiz") Double cotiz,
+                        @Param("ventaId") Long ventaId,
+                        @Param("sucursalId") Long sucursalId);
+
+        /**
          * {@link #findLucroPorFuncionarioNative} en otra moneda que la de la empresa (#745): ver
          * {@link LucroEnMonedaSql}. Columnas: usuario_id, nombre_funcionario, costo_total, cantidad,
          * total_venta, total_descuento, total_aumento, sin_cotizacion.

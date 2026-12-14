@@ -51,15 +51,19 @@ public final class LucroEnMonedaSql {
             "  AND (:filtrarUsuario = false OR v.usuario_id IN (:usuarioIdList)) " +
             ") ";
 
-    /** costo_total, cantidad, total_venta, total_descuento, total_aumento, sin_cotizacion. */
-    public static final String COLUMNAS =
-            "SUM(vi.cantidad * pre.cantidad * CASE " +
+    /** Costo de una unidad base del ítem en la moneda de salida (necesita los LATERAL cpv y cpp de {@link #JOINS}). */
+    public static final String COSTO_UNITARIO =
+            "CASE " +
             "  WHEN cpv.moneda_costeo_id = :salidaId " +
             "   AND COALESCE(NULLIF(cpv.costo_medio_costeo, 0), cpv.ultimo_precio_compra_costeo) IS NOT NULL " +
             "  THEN COALESCE(NULLIF(cpv.costo_medio_costeo, 0), cpv.ultimo_precio_compra_costeo) " +
             "  WHEN cpv.costo_medio > 0 AND :partida > 0 THEN cpv.costo_medio / :partida " +
             "  ELSE COALESCE(vi.costo_unitario, NULLIF(cpp.costo_medio, 0), cpp.ultimo_precio_compra, 0) / v.cotiz " +
-            "END) AS costo_total, " +
+            "END";
+
+    /** costo_total, cantidad, total_venta, total_descuento, total_aumento, sin_cotizacion. */
+    public static final String COLUMNAS =
+            "SUM(vi.cantidad * pre.cantidad * " + COSTO_UNITARIO + ") AS costo_total, " +
             "SUM(vi.cantidad * pre.cantidad) AS cantidad, " +
             "SUM(vi.cantidad * CASE WHEN v.en_salida AND vi.precio_en_moneda IS NOT NULL " +
             "  THEN vi.precio_en_moneda ELSE vi.precio / v.cotiz END) AS total_venta, " +
@@ -93,6 +97,16 @@ public final class LucroEnMonedaSql {
             "  WHERE cd.cobro_id = v.cobro_id AND cd.sucursal_id = v.sucursal_id " +
             "  AND (cd.descuento = true OR cd.aumento = true) " +
             ") cd_agg ON true ";
+
+    /**
+     * Una sola venta con la cotización que le dio el service ({@code :cotiz}), para el reporte detallado:
+     * abre el WITH como {@link #VENTAS} y se completa con {@link #JOINS}.
+     */
+    public static final String UNA_VENTA =
+            "WITH ventas AS ( " +
+            "  SELECT v.id, v.sucursal_id, v.cobro_id, v.total_gs, v.creado_en, CAST(:cotiz AS double precision) AS cotiz " +
+            "  FROM operaciones.venta v WHERE v.id = :ventaId AND v.sucursal_id = :sucursalId " +
+            ") ";
 
     /** Filtros por producto, subfamilia y familia, sobre {@code pro}. */
     public static final String FILTROS_PRODUCTO =

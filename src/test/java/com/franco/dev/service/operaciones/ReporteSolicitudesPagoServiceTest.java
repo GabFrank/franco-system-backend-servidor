@@ -77,6 +77,17 @@ class ReporteSolicitudesPagoServiceTest {
     }
 
     @Test
+    void laDeudaDeConvenioSaleRotuladaYSumaComoLasDemas() {
+        SolicitudPago conv = solicitud("SP-10", 2086121d, gs, SolicitudPagoEstado.PENDIENTE);
+        conv.setTipo(com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.CONVENIO);
+        SolicitudPago compra = solicitud("SP-11", 1000d, gs, SolicitudPagoEstado.PENDIENTE);
+        ReporteSolicitudesPagoService.Contenido c = service.armar(java.util.Arrays.asList(conv, compra), null, null, null,
+                null, null, Collections.emptyList(), usuario());
+        assertEquals("ACME SA (CONVENIO ENTRE EMPRESAS)", c.filas.get(0).getProveedor());
+        assertEquals("ACME SA", c.filas.get(1).getProveedor());
+    }
+
+    @Test
     void etiquetasDeLosFiltrosAplicados() {
         ReporteSolicitudesPagoService.Contenido c = service.armar(Collections.emptyList(), proveedor("ACME SA"),
                 SolicitudPagoEstado.CONCLUIDO, " sp-1 ", null, "", Arrays.asList(gs, us), usuario());
@@ -189,7 +200,7 @@ class ReporteSolicitudesPagoServiceTest {
     private SolicitudPago solicitud(String numero, Double monto, Moneda moneda, SolicitudPagoEstado estado) {
         SolicitudPago s = new SolicitudPago();
         s.setNumeroSolicitud(numero);
-        s.setMontoTotal(monto);
+        s.setMontoTotal(monto == null ? null : java.math.BigDecimal.valueOf(monto));
         s.setMoneda(moneda);
         s.setEstado(estado);
         s.setFechaSolicitud(FECHA);

@@ -366,7 +366,7 @@ public class SolicitudPagoService extends CrudService<SolicitudPago, SolicitudPa
         
         // Calculate total amount — converte a la moneda cabecera de la solicitud cuando difiere de la nota.
         // Cada nota ya viene redondeada a la moneda; la suma se redondea de nuevo por el ruido del double.
-        Double montoTotal = SolicitudPagoNotaRecepcionService.redondearAMoneda(notas.stream()
+        java.math.BigDecimal montoTotal = SolicitudPagoNotaRecepcionService.montoEnMoneda(notas.stream()
             .mapToDouble(n -> calcularMontoNotaEnMoneda(n, moneda))
             .sum(), moneda);
 
@@ -420,7 +420,8 @@ public class SolicitudPagoService extends CrudService<SolicitudPago, SolicitudPa
         solicitud.setTipoGasto(categoria);
         solicitud.setProveedor(beneficiario); // puede ser null
         solicitud.setMoneda(moneda);
-        solicitud.setMontoTotal(montoTotal);
+        // El input llega en Double: se redondea a los decimales de la moneda (PYG entero) al pasar a BigDecimal.
+        solicitud.setMontoTotal(SolicitudPagoNotaRecepcionService.montoEnMoneda(montoTotal, moneda));
         solicitud.setObservaciones(observaciones);
         solicitud.setFechaPagoPropuesta(fechaVencimiento);
         solicitud.setUsuario(usuario);
@@ -439,7 +440,8 @@ public class SolicitudPagoService extends CrudService<SolicitudPago, SolicitudPa
         SolicitudPago solicitud = new SolicitudPago();
         solicitud.setTipo(com.franco.dev.domain.operaciones.enums.TipoSolicitudPago.RRHH);
         solicitud.setMoneda(moneda);
-        solicitud.setMontoTotal(montoTotal);
+        // El input llega en Double: se redondea a los decimales de la moneda (PYG entero) al pasar a BigDecimal.
+        solicitud.setMontoTotal(SolicitudPagoNotaRecepcionService.montoEnMoneda(montoTotal, moneda));
         solicitud.setObservaciones(observaciones);
         solicitud.setUsuario(usuario);
         // save() fuerza PENDIENTE en el alta; se re-marca SOLICITADO (lista para pagar directo).
@@ -464,6 +466,7 @@ public class SolicitudPagoService extends CrudService<SolicitudPago, SolicitudPa
     public SolicitudPago exigirEditable(Long solicitudId, Set<SolicitudPagoEstado> permitidos, String accion) {
         SolicitudPago solicitud = repository.lockById(solicitudId).orElseThrow(
             () -> new IllegalArgumentException("Solicitud de pago no encontrada: " + solicitudId));
+        exigirNoConvenio(solicitud);
         if (!permitidos.contains(solicitud.getEstado())) {
             throw new IllegalStateException("No se puede " + accion + ": la solicitud " + solicitud.getNumeroSolicitud()
                 + " está en " + solicitud.getEstado() + ".");
@@ -610,7 +613,21 @@ public class SolicitudPagoService extends CrudService<SolicitudPago, SolicitudPa
             "DEVUELTA A COMPRAS" + firma(usuario) + ": " + motivoLimpio);
     }
 
+    /**
+     * Las deudas con otra empresa de la red de convenios (PRESTAMO, CONVENIO) las crea y las gestiona solo el módulo
+     * de convenios: editarlas, cambiarles el estado, pagarlas o eliminarlas por las pantallas de pago dejaría a las dos
+     * empresas con montos distintos (#746 F2a).
+     */
+    public static void exigirNoConvenio(SolicitudPago solicitud) {
+        if (solicitud != null && (solicitud.getTipo() == TipoSolicitudPago.PRESTAMO
+                || solicitud.getTipo() == TipoSolicitudPago.CONVENIO)) {
+            throw new IllegalStateException("La solicitud " + solicitud.getNumeroSolicitud()
+                + " es una deuda con otra empresa de la red de convenios: se gestiona desde la red de convenios.");
+        }
+    }
+
     private SolicitudPago cambiarEstado(SolicitudPago solicitud, SolicitudPagoEstado nuevoEstado, String observacion) {
+        exigirNoConvenio(solicitud);
         Long solicitudId = solicitud.getId();
         if (solicitud.getEstado() == SolicitudPagoEstado.CANCELADO) {
             throw new IllegalStateException("Una solicitud cancelada no puede cambiar de estado");
@@ -697,7 +714,7 @@ public class SolicitudPagoService extends CrudService<SolicitudPago, SolicitudPa
             agregarObservacion(solicitud, "CANCELADO - Notas vinculadas al cancelar (liberadas): " + numerosNotas);
         }
         solicitudPagoNotaRecepcionService.eliminarTodasRelaciones(solicitudId);
-        solicitud.setMontoTotal(0.0);
+        solicitud.setMontoTotal(java.math.BigDecimal.ZERO);
     }
 
     /** Las solicitudes de gasto y de RRHH se gestionan desde su módulo (pre-gasto, vale, liquidación). */
@@ -791,6 +808,7 @@ public class SolicitudPagoService extends CrudService<SolicitudPago, SolicitudPa
             () -> new IllegalArgumentException("Solicitud de pago no encontrada: " + solicitudId)
         );
         
+        exigirNoConvenio(solicitud);
         // Only allow deletion if in PENDIENTE state
         if (solicitud.getEstado() != SolicitudPagoEstado.PENDIENTE) {
             throw new IllegalStateException("Solo se pueden eliminar solicitudes en estado PENDIENTE");

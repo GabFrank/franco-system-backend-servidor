@@ -36,5 +36,9 @@ public enum OrigenMovimientoTipo {
     VUELTO,
     /** Efectivo de una caja del PDV que cerró sin retiros (origenId = la caja, origenSucursalId = su sucursal):
      *  lo carga tesorería con los montos que llegaron. Anulable desde la caja mayor, todas sus monedas juntas. */
-    CAJA_SIN_RETIRO
+    CAJA_SIN_RETIRO,
+    /** Plata de una deuda con otra empresa de la red de convenios (#746 F2b; origenId = convenio.deuda_movimiento).
+     *  No se anula desde la caja ni el banco: se anula o se devuelve desde la red, para que las dos empresas queden
+     *  iguales. */
+    CONVENIO
 }

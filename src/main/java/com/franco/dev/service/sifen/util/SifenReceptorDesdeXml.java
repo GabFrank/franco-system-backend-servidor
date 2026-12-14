@@ -59,6 +59,11 @@ public final class SifenReceptorDesdeXml {
         }
     }
 
+    /** El documento como se imprime en el KuDE: RUC con su DV, o el numero de identidad. */
+    public static String documento(TgDatRec r) {
+        return r.getiNatRec() == TiNatRec.CONTRIBUYENTE ? r.getdRucRec() + "-" + r.getdDVRec() : r.getdNumIDRec();
+    }
+
     /** Los campos sin los que SIFEN rechaza el receptor, segun su naturaleza. */
     private static boolean identificado(TgDatRec r) {
         if (r.getiNatRec() == null || r.getiTiOpe() == null || r.getcPaisRec() == null || vacio(r.getdNomRec())) {

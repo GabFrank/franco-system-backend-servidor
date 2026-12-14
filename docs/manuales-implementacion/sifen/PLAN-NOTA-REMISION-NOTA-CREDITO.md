@@ -231,6 +231,11 @@ contra SIFEN real. NC reutiliza esa infraestructura y suma las reglas fiscales (
   - `FACTURA` (motivo `TRASLADO_POR_VENTAS`): precarga receptor = cliente de la factura, ítems de la
     factura, `gCamDEAsoc` con el CDC. Guarda `factura_legal_id` + `sucursal_id`.
   - `MANUAL`: todo editable (consignación, reparación, devolución a proveedor, etc.).
+  - **Ubicación del receptor (2026-12-14):** el diálogo de `MANUAL` y `FACTURA` no pide ciudad ni
+    departamento del receptor, y SIFEN rechaza `cCiuRec=0` con 0160. `NotaRemisionService.validar`
+    copia ciudad, código y departamento de **entrega** al receptor cuando le falta la ciudad o el código
+    (`completarUbicacionDelReceptor`), y sin ciudad de entrega corta antes de numerar. `TRANSFERENCIA`
+    la trae del prellenado y no se toca.
   Vehículo: FK opcional a `vehiculos.vehiculo` + snapshot `vehiculo_marca` (≤ 10 chars al emitir) /
   `vehiculo_matricula`. Chofer: FK opcional a `personas.persona` + snapshot nombre/documento/
   dirección. Transportista tercero: nombre/RUC/dirección manuales. Geografía de salida/entrega:

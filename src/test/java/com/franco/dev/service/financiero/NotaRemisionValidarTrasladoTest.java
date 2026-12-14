@@ -181,6 +181,94 @@ class NotaRemisionValidarTrasladoTest {
         assertDoesNotThrow(() -> service.crear(nota, items()));
     }
 
+    // ----- ubicación del receptor -----
+
+    @Test
+    void sinCiudadDelReceptorTomaLaDeEntrega() {
+        NotaRemision nota = nota();
+        nota.setReceptorCiudad(null);
+        nota.setReceptorCodigoCiudad(null);
+        nota.setReceptorDepartamento(null);
+        nota.setEntregaCiudad("FRANCISCO CABALLERO ALVAREZ");
+        nota.setEntregaCodigoCiudad(5626);
+        nota.setEntregaDepartamento("CANINDEYU");
+
+        NotaRemision guardada = service.crear(nota, items());
+
+        assertEquals("FRANCISCO CABALLERO ALVAREZ", guardada.getReceptorCiudad());
+        assertEquals(5626, guardada.getReceptorCodigoCiudad());
+        assertEquals("CANINDEYU", guardada.getReceptorDepartamento());
+    }
+
+    /** Código 0 o sin nombre de ciudad: SIFEN los rechaza igual que la falta, se reemplazan los tres. */
+    @Test
+    void codigoCeroOCiudadVaciaDelReceptorTambienTomanLaDeEntrega() {
+        NotaRemision codigoCero = nota();
+        codigoCero.setReceptorCodigoCiudad(0);
+        codigoCero.setReceptorDepartamento("CAPITAL");
+        codigoCero.setEntregaCiudad("SALTO DEL GUAIRA");
+        codigoCero.setEntregaCodigoCiudad(4738);
+        codigoCero.setEntregaDepartamento("CANINDEYU");
+        assertEquals(4738, service.crear(codigoCero, items()).getReceptorCodigoCiudad());
+        assertEquals("CANINDEYU", codigoCero.getReceptorDepartamento());
+
+        NotaRemision sinNombre = nota();
+        sinNombre.setReceptorCiudad("  ");
+        sinNombre.setEntregaCiudad("SALTO DEL GUAIRA");
+        sinNombre.setEntregaCodigoCiudad(4738);
+        sinNombre.setEntregaDepartamento("CANINDEYU");
+        assertEquals("SALTO DEL GUAIRA", service.crear(sinNombre, items()).getReceptorCiudad());
+    }
+
+    @Test
+    void receptorSinDepartamentoTomaLaUbicacionDeEntrega() {
+        NotaRemision nota = nota();
+        nota.setReceptorDepartamento(null);
+        nota.setEntregaCiudad("FRANCISCO CABALLERO ALVAREZ");
+        nota.setEntregaCodigoCiudad(5626);
+        nota.setEntregaDepartamento("CANINDEYU");
+
+        NotaRemision guardada = service.crear(nota, items());
+
+        assertEquals(5626, guardada.getReceptorCodigoCiudad());
+        assertEquals("CANINDEYU", guardada.getReceptorDepartamento());
+    }
+
+    /** Copiar una ciudad sin su departamento la declararía en CAPITAL (2203) después de numerar. */
+    @Test
+    void entregaSinDepartamentoNoSeCopiaYNoSeNumera() {
+        NotaRemision nota = nota();
+        nota.setReceptorCodigoCiudad(null);
+        nota.setEntregaCiudad("SALTO DEL GUAIRA");
+        nota.setEntregaCodigoCiudad(4738);
+
+        assertThrows(GraphQLException.class, () -> service.crear(nota, items()));
+        verify(repository, never()).findMaxNumeroByTimbradoDetalleId(any());
+    }
+
+    @Test
+    void laCiudadDelReceptorCargadaNoSeToca() {
+        NotaRemision nota = nota();
+        nota.setEntregaCiudad("FRANCISCO CABALLERO ALVAREZ");
+        nota.setEntregaCodigoCiudad(5626);
+
+        NotaRemision guardada = service.crear(nota, items());
+
+        assertEquals("SALTO DEL GUAIRA", guardada.getReceptorCiudad());
+        assertEquals(4738, guardada.getReceptorCodigoCiudad());
+    }
+
+    @Test
+    void sinCiudadDelReceptorNiDeEntregaNoSeNumera() {
+        NotaRemision nota = nota();
+        nota.setReceptorCodigoCiudad(null);
+
+        GraphQLException e = assertThrows(GraphQLException.class, () -> service.crear(nota, items()));
+
+        assertTrue(e.getMessage().contains("ciudad de entrega"), e.getMessage());
+        verify(repository, never()).findMaxNumeroByTimbradoDetalleId(any());
+    }
+
     private static NotaRemision nota() {
         NotaRemision nota = new NotaRemision();
         nota.setSucursalId(13L);
@@ -190,6 +278,9 @@ class NotaRemisionValidarTrasladoTest {
         nota.setResponsableEmision(ResponsableEmisionNr.EMISOR_FACTURA);
         nota.setReceptorNombre("FRANCO AREVALOS S.A.");
         nota.setReceptorRuc("80099482-5");
+        nota.setReceptorCiudad("SALTO DEL GUAIRA");
+        nota.setReceptorCodigoCiudad(4738);
+        nota.setReceptorDepartamento("CANINDEYU");
         return nota;
     }
 

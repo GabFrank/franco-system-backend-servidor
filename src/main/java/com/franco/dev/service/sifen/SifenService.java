@@ -203,13 +203,52 @@ public class SifenService {
             String cdcFacturaAsociada) throws SifenException {
 
         log.info("📝 Creando DE para la nota de remisión ID: {}", nota.getId());
-
         if (items == null || items.isEmpty()) {
             throw new IllegalArgumentException("La nota de remisión no tiene ítems");
         }
+        return armarDocumentoNotaRemision(documentoElectronicoService.createFromNotaRemision(nota),
+                nota, items, timbradoDetalle, sucursal, cdcFacturaAsociada);
+    }
 
-        com.franco.dev.domain.financiero.DocumentoElectronico de =
-            documentoElectronicoService.createFromNotaRemision(nota);
+    /**
+     * Vuelve a armar, sobre la misma fila, el DE de una remision que SIFEN rechazo al procesar su lote, como
+     * {@link #regenerarDocumentoElectronicoNotaCredito}: mismo numero, CDC, XML y QR nuevos, sin lote (#770).
+     * Reenviar el XML rechazado lo hace rechazar de nuevo, siempre.
+     */
+    @Transactional
+    public com.franco.dev.domain.financiero.DocumentoElectronico regenerarDocumentoElectronicoNotaRemision(
+            com.franco.dev.domain.financiero.DocumentoElectronico rechazado,
+            com.franco.dev.domain.financiero.NotaRemision nota,
+            List<com.franco.dev.domain.financiero.NotaRemisionItem> items,
+            com.franco.dev.domain.financiero.TimbradoDetalle timbradoDetalle,
+            com.franco.dev.domain.empresarial.Sucursal sucursal,
+            String cdcFacturaAsociada) throws SifenException {
+
+        com.franco.dev.domain.financiero.DocumentoElectronico de = rechazado;
+        if (!esRegenerable(de) || !documentoElectronicoService.reclamarRechazado(de.getId(), de.getSucursalId())) {
+            throw new IllegalStateException("La nota de remisión ya se está reenviando: actualizá la lista");
+        }
+        log.info("📝 Regenerando el DE {} de la nota de remisión {} (rechazado {}: {}, CDC {})",
+                de.getId(), nota.getId(), de.getCodigoRespuestaSifen(), de.getMensajeRespuestaSifen(), de.getCdc());
+        if (items == null || items.isEmpty()) {
+            throw new IllegalArgumentException("La nota de remisión no tiene ítems");
+        }
+        de.setLoteDe(null);
+        de.setFechaRecepcionSifen(null);
+        de.setCodigoRespuestaSifen(null);
+        de.setMensajeRespuestaSifen(null);
+        de.setUrlQr(null);
+        return armarDocumentoNotaRemision(de, nota, items, timbradoDetalle, sucursal, cdcFacturaAsociada);
+    }
+
+    /** CDC, XML y QR de la remision sobre {@code de}, que queda PENDIENTE. */
+    private com.franco.dev.domain.financiero.DocumentoElectronico armarDocumentoNotaRemision(
+            com.franco.dev.domain.financiero.DocumentoElectronico de,
+            com.franco.dev.domain.financiero.NotaRemision nota,
+            List<com.franco.dev.domain.financiero.NotaRemisionItem> items,
+            com.franco.dev.domain.financiero.TimbradoDetalle timbradoDetalle,
+            com.franco.dev.domain.empresarial.Sucursal sucursal,
+            String cdcFacturaAsociada) throws SifenException {
 
         com.roshka.sifen.core.beans.DocumentoElectronico deSifen =
             notaRemisionBuilder.construir(nota, items, timbradoDetalle, sucursal, cdcFacturaAsociada,

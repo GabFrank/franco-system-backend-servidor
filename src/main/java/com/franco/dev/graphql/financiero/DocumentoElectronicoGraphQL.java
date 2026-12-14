@@ -84,7 +84,7 @@ public class DocumentoElectronicoGraphQL implements GraphQLQueryResolver, GraphQ
 
   public List<DocumentoElectronico> documentoElectronicosPorLote(Long loteId, Long sucursalId) {
     facturacionSeg.requireVerSifen(); // #716
-    return service.findByLoteDeIdAndSucursalIdAndEstado(loteId, sucursalId, null);
+    return service.findByLoteDeIdAndSucursalId(loteId, sucursalId);
   }
 
   // ========== NUEVAS MUTACIONES SIFEN ==========

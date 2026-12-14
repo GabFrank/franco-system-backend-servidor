@@ -7,6 +7,7 @@ import com.franco.dev.domain.operaciones.Venta;
 import com.franco.dev.graphql.operaciones.VentaGraphQL;
 import com.franco.dev.graphql.operaciones.VentaItemGraphQL;
 import com.franco.dev.graphql.financiero.FacturaLegalGraphQL;
+import com.franco.dev.graphql.financiero.VentaCreditoGraphQL;
 import com.franco.dev.service.financiero.FacturaLegalItemService;
 import com.franco.dev.service.financiero.FacturaLegalService;
 import com.franco.dev.graphql.financiero.PdvCajaGraphQL;
@@ -33,6 +34,7 @@ import java.util.List;
  *   <li>BALANCE: "Imprimir Cierre" de la caja (imprimirBalance).</li>
  *   <li>VENTA: "Reimprimir" de la lista de ventas de la caja (reimprimirVenta).</li>
  *   <li>COMBO: el ticket del combo para la canasta (lista de combos); solo este no lo imprime el central.</li>
+ *   <li>VENTA_CREDITO: "Imprimir" de la lista de ventas a crédito (imprimirVentaCredito).</li>
  * </ul>
  * Nunca busca impresora (printerName va null). Devuelve null si el renderer no escribio nada y lanza
  * si lo pedido no existe. Las impresiones por servidor no pasan por aca y no cambian.
@@ -51,6 +53,8 @@ public class TicketEscposGraphQL implements GraphQLQueryResolver {
     @Autowired private VentaGraphQL ventaGraphQL;
     @Autowired private VentaItemGraphQL ventaItemGraphQL;
     @Autowired private ComboTicketService comboTicketService;
+    // Proxy como VentaGraphQL: ticketVentaCredito pide ADMIN igual que imprimirVentaCredito.
+    @Autowired private VentaCreditoGraphQL ventaCreditoGraphQL;
 
     public String ticketEscpos(TicketEscposTipo tipo, Long id, Long sucId, String local) throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -90,6 +94,9 @@ public class TicketEscposGraphQL implements GraphQLQueryResolver {
             case COMBO:
                 // Solo precios de venta, como la lista de combos: alcanza con la sesion (aspecto).
                 comboTicketService.escribir(id, local, out);
+                break;
+            case VENTA_CREDITO:
+                ventaCreditoGraphQL.ticketVentaCredito(id, sucId, out);
                 break;
         }
         return out.size() > 0 ? Base64.getEncoder().encodeToString(out.toByteArray()) : null;

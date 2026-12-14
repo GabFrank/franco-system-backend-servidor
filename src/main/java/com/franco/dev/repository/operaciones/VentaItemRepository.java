@@ -115,4 +115,35 @@ public interface VentaItemRepository extends HelperRepository<VentaItem, Embebed
                         @Param("filtrarSucursal") Boolean filtrarSucursal,
                         @Param("filtrarUsuario") Boolean filtrarUsuario,
                         @Param("filtrarProducto") Boolean filtrarProducto);
+
+        /**
+         * {@link #findLucroPorFuncionarioNative} en otra moneda que la de la empresa (#745): ver
+         * {@link LucroEnMonedaSql}. Columnas: usuario_id, nombre_funcionario, costo_total, cantidad,
+         * total_venta, total_descuento, total_aumento, sin_cotizacion.
+         */
+        @Query(value = LucroEnMonedaSql.VENTAS +
+                        "SELECT u.id AS usuario_id, " +
+                        "COALESCE(per.nombre, u.nickname, '') AS nombre_funcionario, " +
+                        LucroEnMonedaSql.COLUMNAS +
+                        LucroEnMonedaSql.JOINS +
+                        "INNER JOIN personas.usuario u ON u.id = v.usuario_id " +
+                        "LEFT JOIN personas.persona per ON per.id = u.persona_id " +
+                        LucroEnMonedaSql.FILTROS_PRODUCTO +
+                        "GROUP BY u.id, per.nombre, u.nickname " +
+                        "ORDER BY total_venta DESC",
+                        nativeQuery = true)
+        List<Object[]> findLucroPorFuncionarioEnMoneda(
+                        @Param("salidaId") Long salidaId,
+                        @Param("costeoDesde") LocalDateTime costeoDesde,
+                        @Param("partida") java.math.BigDecimal partida,
+                        @Param("sucursalIdList") List<Long> sucursalIdList,
+                        @Param("startDate") LocalDateTime startDate,
+                        @Param("endDate") LocalDateTime endDate,
+                        @Param("usuarioIdList") List<Long> usuarioIdList,
+                        @Param("productoIdList") List<Long> productoIdList,
+                        @Param("subfamiliaId") Long subfamiliaId,
+                        @Param("familiaId") Long familiaId,
+                        @Param("filtrarSucursal") Boolean filtrarSucursal,
+                        @Param("filtrarUsuario") Boolean filtrarUsuario,
+                        @Param("filtrarProducto") Boolean filtrarProducto);
 }

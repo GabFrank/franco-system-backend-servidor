@@ -1,5 +1,7 @@
 package com.franco.dev.graphql.operaciones;
 
+import com.franco.dev.service.financiero.MonedaDeSalida;
+import com.franco.dev.service.financiero.MonedaDeSalidaService;
 import com.franco.dev.config.multitenant.MultiTenantService;
 import com.franco.dev.domain.EmbebedPrimaryKey;
 import com.franco.dev.domain.empresarial.Sucursal;
@@ -145,6 +147,8 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
 
     @Autowired
     private ImpresionService impresionService;
+    @Autowired
+    private MonedaDeSalidaService monedaDeSalidaService;
 
     @Autowired
     private CobroDetalleService cobroDetalleService;
@@ -1127,8 +1131,10 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
     }
 
     public String lucroPorFuncionario(String fechaInicio, String fechaFin, List<Long> sucursalIdList, Long usuarioId,
-            List<Long> usuarioIdList, List<Long> productoIdList, Long subfamiliaId, Long familiaId) {
+            List<Long> usuarioIdList, List<Long> productoIdList, Long subfamiliaId, Long familiaId,
+            Long monedaSalidaId) {
         seg.requireSuperusuario(); // costos: solo ADMIN, como el menú (#730)
+        MonedaDeSalida salida = monedaDeSalidaService.resolver(monedaSalidaId).orElse(null);
         Usuario usuario = usuarioService.findById(usuarioId).orElse(null);
         StringBuilder filtro = new StringBuilder();
         // Los ids pueden venir null («Todas» llega como [null]) y findById(null) devuelve null, no un
@@ -1178,9 +1184,9 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
             }
         }
         List<LucroPorFuncionarioDto> lucroPorFuncionarioDtoList = service.findLucroPorFuncionarios(fechaInicio, fechaFin,
-                sucursalIdList, usuarioIdList, productoIdList, subfamiliaId, familiaId);
+                sucursalIdList, usuarioIdList, productoIdList, subfamiliaId, familiaId, salida);
         return impresionService.imprimirReporteLucroPorFuncionario(lucroPorFuncionarioDtoList, fechaInicio, fechaFin, "",
-                filtro.toString(), usuario);
+                filtro.toString(), usuario, salida);
     }
 
     public LucroPorFuncionarioResponse lucroPorFuncionarioList(
@@ -1192,11 +1198,13 @@ public class VentaGraphQL implements GraphQLQueryResolver, GraphQLMutationResolv
             Long subfamiliaId,
             Integer page,
             Integer size,
-            Long familiaId) {
+            Long familiaId,
+            Long monedaSalidaId) {
         seg.requireSuperusuario(); // costos: solo ADMIN, como el menú (#730)
+        MonedaDeSalida salida = monedaDeSalidaService.resolver(monedaSalidaId).orElse(null);
 
         List<LucroPorFuncionarioDto> fullList = service.findLucroPorFuncionarios(fechaInicio, fechaFin,
-                sucursalIdList, usuarioIdList, productoIdList, subfamiliaId, familiaId);
+                sucursalIdList, usuarioIdList, productoIdList, subfamiliaId, familiaId, salida);
 
         LucroPorFuncionarioSummary summary = new LucroPorFuncionarioSummary();
         summary.setCantidad(0.0);

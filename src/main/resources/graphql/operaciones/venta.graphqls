@@ -90,8 +90,8 @@ extend type Query {
     ventasPorSucursalAndUsuario(usuarioId: ID!, inicio: String!, fin: String!): [VentaPorSucursal]
     ventasPorSucursal(inicio: String!, fin: String!): [VentaPorSucursal]
     ventasPorFuncionario(inicio: String!, fin: String!, sucId: ID, usuarioId: ID): [VentaPorFuncionario]
-    lucroPorFuncionario(fechaInicio: String, fechaFin: String, sucursalIdList: [ID], usuarioId: ID!, usuarioIdList: [ID], productoIdList: [ID], subfamiliaId: ID, familiaId: ID): String
-    lucroPorFuncionarioList(fechaInicio: String, fechaFin: String, sucursalIdList: [ID], usuarioIdList: [ID], productoIdList: [ID], subfamiliaId: ID, page: Int, size: Int, familiaId: ID): LucroPorFuncionarioResponse
+    lucroPorFuncionario(fechaInicio: String, fechaFin: String, sucursalIdList: [ID], usuarioId: ID!, usuarioIdList: [ID], productoIdList: [ID], subfamiliaId: ID, familiaId: ID, monedaSalidaId: ID): String
+    lucroPorFuncionarioList(fechaInicio: String, fechaFin: String, sucursalIdList: [ID], usuarioIdList: [ID], productoIdList: [ID], subfamiliaId: ID, page: Int, size: Int, familiaId: ID, monedaSalidaId: ID): LucroPorFuncionarioResponse
     ventasGenericFilter(
         idVenta:ID, 
         idCaja:ID, 

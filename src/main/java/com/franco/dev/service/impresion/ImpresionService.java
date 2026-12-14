@@ -1,5 +1,6 @@
 package com.franco.dev.service.impresion;
 
+import com.franco.dev.service.financiero.MonedaDeSalida;
 import com.franco.dev.config.multitenant.MultiTenantService;
 import com.franco.dev.domain.administrativo.Jornada;
 import com.franco.dev.domain.administrativo.Marcacion;
@@ -1064,6 +1065,13 @@ public class ImpresionService {
 
     public String imprimirReporteLucroPorProducto(List<LucroPorProductosDto> lucroPorProductosDtoList,
             String fechaInicio, String fechaFin, String sucursales, String filtro, Usuario usuario) {
+        return imprimirReporteLucroPorProducto(lucroPorProductosDtoList, fechaInicio, fechaFin, sucursales, filtro, usuario, null);
+    }
+
+    /** Con moneda de salida (#745): el título la nombra y los montos llevan sus decimales. */
+    public String imprimirReporteLucroPorProducto(List<LucroPorProductosDto> lucroPorProductosDtoList,
+            String fechaInicio, String fechaFin, String sucursales, String filtro, Usuario usuario,
+            MonedaDeSalida salida) {
         Long cantProductos = Long.valueOf(0);
         Double lucroTotalPorcentaje = 0.0;
         Double lucroTotalGs = 0.0;
@@ -1101,6 +1109,8 @@ public class ImpresionService {
             parameters.put("ventaTotal", ventaTotal);
             parameters.put("descuentoTotal", descuentoTotal);
             parameters.put("aumentoTotal", aumentoTotal);
+            parameters.put("moneda", salida != null ? salida.getEtiqueta() : null);
+            parameters.put("patronMonto", salida != null ? salida.getPatron() : null);
             parameters.put("fechaReporte", DateUtils.toString(LocalDateTime.now()));
             parameters.put("usuario", usuario.getNickname());
             parameters.put("logo", imageService.getImagePath() + File.separator + "logo.png");
@@ -1122,6 +1132,13 @@ public class ImpresionService {
 
     public String imprimirReporteLucroPorFuncionario(List<LucroPorFuncionarioDto> lucroPorFuncionarioDtoList,
             String fechaInicio, String fechaFin, String sucursales, String filtro, Usuario usuario) {
+        return imprimirReporteLucroPorFuncionario(lucroPorFuncionarioDtoList, fechaInicio, fechaFin, sucursales, filtro, usuario, null);
+    }
+
+    /** Con moneda de salida (#745): el título la nombra y los montos llevan sus decimales. */
+    public String imprimirReporteLucroPorFuncionario(List<LucroPorFuncionarioDto> lucroPorFuncionarioDtoList,
+            String fechaInicio, String fechaFin, String sucursales, String filtro, Usuario usuario,
+            MonedaDeSalida salida) {
         Long cantFuncionarios = Long.valueOf(0);
         Double lucroTotalPorcentaje = 0.0;
         Double lucroTotalGs = 0.0;
@@ -1157,6 +1174,8 @@ public class ImpresionService {
             parameters.put("ventaTotal", ventaTotal);
             parameters.put("descuentoTotal", descuentoTotal);
             parameters.put("aumentoTotal", aumentoTotal);
+            parameters.put("moneda", salida != null ? salida.getEtiqueta() : null);
+            parameters.put("patronMonto", salida != null ? salida.getPatron() : null);
             parameters.put("fechaReporte", DateUtils.toString(LocalDateTime.now()));
             parameters.put("usuario", usuario.getNickname());
             parameters.put("logo", imageService.getImagePath() + File.separator + "logo.png");

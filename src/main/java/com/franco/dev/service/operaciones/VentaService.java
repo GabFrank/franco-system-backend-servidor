@@ -1,5 +1,6 @@
 package com.franco.dev.service.operaciones;
 
+import com.franco.dev.service.financiero.MonedaDeSalida;
 import com.franco.dev.service.financiero.VentaTarjetaService;
 import com.franco.dev.domain.financiero.VentaTarjeta;
 import com.franco.dev.config.multitenant.MultiTenantService;
@@ -869,6 +870,18 @@ public class VentaService extends CrudService<Venta, VentaRepository, EmbebedPri
      */
     public List<LucroPorFuncionarioDto> findLucroPorFuncionarios(String inicio, String fin, List<Long> sucIdList,
             List<Long> usuarioIdList, List<Long> productoIdList, Long subfamiliaId, Long familiaId) {
+        return findLucroPorFuncionarios(inicio, fin, sucIdList, usuarioIdList, productoIdList, subfamiliaId,
+                familiaId, null);
+    }
+
+    /**
+     * Igual, en {@code salida} (#745). {@code null} = la moneda de la empresa: la consulta de siempre.
+     * En otra moneda cada venta se convierte con su cotización y el costo es el real en esa moneda
+     * (ver {@link com.franco.dev.repository.operaciones.LucroEnMonedaSql}).
+     */
+    public List<LucroPorFuncionarioDto> findLucroPorFuncionarios(String inicio, String fin, List<Long> sucIdList,
+            List<Long> usuarioIdList, List<Long> productoIdList, Long subfamiliaId, Long familiaId,
+            MonedaDeSalida salida) {
         List<Long> sucursales = idsSinNulos(sucIdList);
         List<Long> usuarios = idsSinNulos(usuarioIdList);
         List<Long> productos = idsSinNulos(productoIdList);
@@ -878,17 +891,39 @@ public class VentaService extends CrudService<Venta, VentaRepository, EmbebedPri
         boolean filtrarProducto = !productos.isEmpty();
 
         // Hibernate no acepta un IN vacío: sin filtro va un relleno que el flag deja sin efecto.
-        List<Object[]> rows = ventaItemRepository.findLucroPorFuncionarioNative(
-                filtrarSucursal ? sucursales : Arrays.asList(-1L),
-                stringToDate(inicio),
-                stringToDate(fin),
-                filtrarUsuario ? usuarios : Arrays.asList(-1L),
-                filtrarProducto ? productos : Arrays.asList(-1L),
-                subfamiliaId,
-                familiaId,
-                filtrarSucursal,
-                filtrarUsuario,
-                filtrarProducto);
+        List<Object[]> rows = salida == null
+                ? ventaItemRepository.findLucroPorFuncionarioNative(
+                        filtrarSucursal ? sucursales : Arrays.asList(-1L),
+                        stringToDate(inicio),
+                        stringToDate(fin),
+                        filtrarUsuario ? usuarios : Arrays.asList(-1L),
+                        filtrarProducto ? productos : Arrays.asList(-1L),
+                        subfamiliaId,
+                        familiaId,
+                        filtrarSucursal,
+                        filtrarUsuario,
+                        filtrarProducto)
+                : ventaItemRepository.findLucroPorFuncionarioEnMoneda(
+                        salida.getMonedaId(), salida.getCosteoDesde(), salida.getPartida(),
+                        filtrarSucursal ? sucursales : Arrays.asList(-1L),
+                        stringToDate(inicio),
+                        stringToDate(fin),
+                        filtrarUsuario ? usuarios : Arrays.asList(-1L),
+                        filtrarProducto ? productos : Arrays.asList(-1L),
+                        subfamiliaId,
+                        familiaId,
+                        filtrarSucursal,
+                        filtrarUsuario,
+                        filtrarProducto);
+        if (salida != null) {
+            // Columna 7: ventas sin cotización. Cada venta es de un solo funcionario: la suma es exacta.
+            long sinCotizacion = 0;
+            for (Object[] row : rows) {
+                sinCotizacion += row.length > 7 && row[7] != null ? ((Number) row[7]).longValue() : 0L;
+            }
+            salida.exigirCotizaciones(sinCotizacion);
+        }
+        int decimales = salida != null ? salida.getDecimales() : 0;
 
         List<LucroPorFuncionarioDto> result = new ArrayList<>();
         for (Object[] row : rows) {
@@ -914,15 +949,15 @@ public class VentaService extends CrudService<Venta, VentaRepository, EmbebedPri
                 }
 
                 if (dto.getTotalDescuento() != null) {
-                    dto.setTotalDescuento((double) Math.round(dto.getTotalDescuento()));
+                    dto.setTotalDescuento(MonedaDeSalida.redondear(dto.getTotalDescuento(), decimales));
                 }
                 if (dto.getTotalAumento() != null) {
-                    dto.setTotalAumento((double) Math.round(dto.getTotalAumento()));
+                    dto.setTotalAumento(MonedaDeSalida.redondear(dto.getTotalAumento(), decimales));
                 }
 
-                dto.setLucro((double) Math.round(dto.getTotalVenta() - dto.getCostoTotal()
+                dto.setLucro(MonedaDeSalida.redondear(dto.getTotalVenta() - dto.getCostoTotal()
                         - (dto.getTotalDescuento() != null ? dto.getTotalDescuento() : 0.0)
-                        + (dto.getTotalAumento() != null ? dto.getTotalAumento() : 0.0)));
+                        + (dto.getTotalAumento() != null ? dto.getTotalAumento() : 0.0), decimales));
 
                 if (dto.getCostoTotal() > 0) {
                     dto.setMargen((dto.getLucro() / dto.getCostoTotal()) * 100);

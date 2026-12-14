@@ -160,6 +160,27 @@ class NotaCreditoKudeJrxmlTest {
         assertEquals("0982700027", p.get("telefonoEmisor"));
     }
 
+    /** #769: la Sucursal KM2 (establecimiento 021) imprimía 001-001-…, que no es la serie de su CDC. */
+    @Test
+    void elNumeroLlevaElEstablecimientoDeLaSucursal() throws Exception {
+        TimbradoDetalle detalle = timbrado();
+        com.franco.dev.domain.empresarial.Sucursal sucursal = new com.franco.dev.domain.empresarial.Sucursal();
+        sucursal.setCodigoEstablecimientoFactura("21");
+        detalle.setSucursal(sucursal);
+
+        var p = new KudeNotaCreditoService().parametros(nota(null, null), detalle, documentoElectronico(), CDC_FACTURA);
+        assertEquals("021-001-0000007", p.get("numeroNotaCredito"));
+        String texto = textoDe(new KudeNotaCreditoService().llenar(nota(null, null), items(), detalle,
+                documentoElectronico(), CDC_FACTURA));
+        assertTrue(texto.contains("021-001-0000007"), "el KuDE no imprime la serie de la sucursal");
+    }
+
+    @Test
+    void sinTimbradoElNumeroSaleConLaSerieDeSiempre() {
+        var p = new KudeNotaCreditoService().parametros(nota(null, null), null, documentoElectronico(), CDC_FACTURA);
+        assertEquals("001-001-0000007", p.get("numeroNotaCredito"));
+    }
+
     @Test
     void enGuaraniesNoSeInformaTipoDeCambio() {
         KudeNotaCreditoService service = new KudeNotaCreditoService();

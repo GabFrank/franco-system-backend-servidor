@@ -68,7 +68,7 @@ class FinancieroFixesIT {
         sp.setEstado(estado);
         sp.setProveedor(proveedor);
         sp.setMoneda(moneda);
-        sp.setMontoTotal(montoTotal);
+        sp.setMontoTotal(java.math.BigDecimal.valueOf(montoTotal));
         sp.setMontoPagado(BigDecimal.ZERO);
         sp.setNumeroSolicitud(numero);
         sp.setFechaSolicitud(LocalDateTime.now());
@@ -113,7 +113,7 @@ class FinancieroFixesIT {
     }
 
     private static BigDecimal saldo(SolicitudPago sp) {
-        BigDecimal total = BigDecimal.valueOf(sp.getMontoTotal() != null ? sp.getMontoTotal() : 0.0);
+        BigDecimal total = (sp.getMontoTotal() != null ? sp.getMontoTotal() : BigDecimal.ZERO);
         BigDecimal pagado = sp.getMontoPagado() != null ? sp.getMontoPagado() : BigDecimal.ZERO;
         return total.subtract(pagado);
     }

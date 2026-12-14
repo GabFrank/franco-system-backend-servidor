@@ -411,7 +411,7 @@ public class PreGastoService extends CrudService<PreGasto, PreGastoRepository, E
     private void registrarRetiroDeTesoreria(PreGasto pg, com.franco.dev.domain.operaciones.SolicitudPago sp) {
         BigDecimal retirado = sp.getMontoPagado() != null && sp.getMontoPagado().signum() > 0
                 ? sp.getMontoPagado()
-                : (sp.getMontoTotal() != null ? BigDecimal.valueOf(sp.getMontoTotal()) : BigDecimal.ZERO);
+                : (sp.getMontoTotal() != null ? sp.getMontoTotal() : BigDecimal.ZERO);
         BigDecimal gastado = pg.getMontoGastado() != null ? pg.getMontoGastado() : BigDecimal.ZERO;
         pg.setMontoRetirado(retirado);
         pg.setSaldoDevolver(retirado.subtract(gastado).max(BigDecimal.ZERO));

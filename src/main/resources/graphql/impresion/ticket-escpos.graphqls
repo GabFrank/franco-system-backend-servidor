@@ -5,9 +5,10 @@ enum TicketEscposTipo {
     BALANCE
     VENTA
     COMBO
+    VENTA_CREDITO
 }
 
 extend type Query {
-    # FACTURA: id de la factura legal. BALANCE: id de la caja. VENTA: id de la venta. COMBO: id del combo (sucId no se usa). sucId: sucursal del registro.
+    # FACTURA: id de la factura legal. BALANCE: id de la caja. VENTA: id de la venta. COMBO: id del combo (sucId no se usa). VENTA_CREDITO: id de la venta a crédito. sucId: sucursal del registro.
     ticketEscpos(tipo: TicketEscposTipo!, id: ID!, sucId: ID!, local: String): String
 }

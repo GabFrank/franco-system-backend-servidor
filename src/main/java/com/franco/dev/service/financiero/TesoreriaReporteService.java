@@ -107,7 +107,7 @@ public class TesoreriaReporteService {
         for (SolicitudPago sp : solicitudPagoRepository.findByEstadoIn(SolicitudPagoEstado.DEUDA_ABIERTA)) {
             LocalDateTime f = sp.getFechaPagoPropuesta();
             if (f == null || f.isAfter(hasta)) continue;
-            BigDecimal total = BigDecimal.valueOf(sp.getMontoTotal() != null ? sp.getMontoTotal() : 0.0);
+            BigDecimal total = (sp.getMontoTotal() != null ? sp.getMontoTotal() : BigDecimal.ZERO);
             BigDecimal pagado = sp.getMontoPagado() != null ? sp.getMontoPagado() : BigDecimal.ZERO;
             Vencimiento v = new Vencimiento();
             v.setTipo("CPP"); v.setReferenciaId(sp.getId());
@@ -144,7 +144,7 @@ public class TesoreriaReporteService {
         LocalDateTime ahora = LocalDateTime.now();
         Aging a = new Aging();
         for (SolicitudPago sp : solicitudPagoRepository.findByEstadoIn(SolicitudPagoEstado.DEUDA_ABIERTA)) {
-            BigDecimal total = BigDecimal.valueOf(sp.getMontoTotal() != null ? sp.getMontoTotal() : 0.0);
+            BigDecimal total = (sp.getMontoTotal() != null ? sp.getMontoTotal() : BigDecimal.ZERO);
             BigDecimal pagado = sp.getMontoPagado() != null ? sp.getMontoPagado() : BigDecimal.ZERO;
             BigDecimal saldo = total.subtract(pagado);
             LocalDateTime f = sp.getFechaPagoPropuesta();

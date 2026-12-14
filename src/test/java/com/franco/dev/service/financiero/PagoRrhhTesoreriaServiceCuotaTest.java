@@ -75,7 +75,7 @@ class PagoRrhhTesoreriaServiceCuotaTest {
         SolicitudPago sp = new SolicitudPago();
         sp.setId(id);
         sp.setEstado(montoPagado > 0 ? SolicitudPagoEstado.PARCIAL : SolicitudPagoEstado.SOLICITADO);
-        sp.setMontoTotal(montoTotal);
+        sp.setMontoTotal(java.math.BigDecimal.valueOf(montoTotal));
         sp.setMontoPagado(BigDecimal.valueOf(montoPagado));
         when(solicitudPagoService.findById(id)).thenReturn(Optional.of(sp));
         return sp;
@@ -111,7 +111,7 @@ class PagoRrhhTesoreriaServiceCuotaTest {
 
         service.pagarRrhhMixto(List.of(pago(5L, 900_000)), null);
 
-        assertEquals(900_000.0, sp.getMontoTotal());
+        assertEquals(900_000.0, sp.getMontoTotal().doubleValue());
         assertTrue(sp.getObservaciones().contains("MONTO AJUSTADO") && sp.getObservaciones().contains("900000"),
                 "el ajuste tiene que quedar asentado, observaciones: " + sp.getObservaciones());
         verify(solicitudPagoService).save(sp);

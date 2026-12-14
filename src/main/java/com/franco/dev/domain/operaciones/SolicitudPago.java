@@ -68,7 +68,7 @@ public class SolicitudPago implements Identifiable<Long> {
     private LocalDateTime fechaPagoPropuesta;
 
     @Column(name = "monto_total", nullable = false)
-    private Double montoTotal;
+    private java.math.BigDecimal montoTotal;
 
     @Column(name = "monto_pagado")
     private java.math.BigDecimal montoPagado;

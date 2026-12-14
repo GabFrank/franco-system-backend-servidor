@@ -16,6 +16,7 @@ Cubre **solo** estos flujos (lo demás del central sigue imprimiendo por servido
 | Lista de facturas → **Reimprimir** | `FACTURA` | `reimprimirFacturaLegal` |
 | Editar caja → **Imprimir Cierre** | `BALANCE` | `imprimirBalance` |
 | Lista de ventas de la caja → **Reimprimir** | `VENTA` | `reimprimirVenta` (factura si la venta tiene, si no el ticket) |
+| Lista de ventas a crédito → **Imprimir** (desde 2026-12) | `VENTA_CREDITO` | `imprimirVentaCredito` (el pagaré; solo ADMIN, igual que por servidor) |
 
 "Imprimir ticket/PDF en sucursal" no cambia (usa su propio ruteo por `PrintRouterService`).
 
@@ -27,6 +28,9 @@ Cubre **solo** estos flujos (lo demás del central sigue imprimiendo por servido
 - **`VentaGraphQL.printTicket58mm(..., OutputStream destino)`** (desde 2026-12): el ticket de venta escrito en
   `destino` sin buscar impresora; la firma vieja busca la cola y devuelve `false` si no existe, y
   `reimprimirVenta` lo avisa en vez de responder `true` sin papel.
+- **`VentaCreditoGraphQL.printTicket58mm(..., OutputStream destino)`** (desde 2026-12): el pagaré escrito
+  en `destino`; la firma vieja busca la cola (`null` si no existe) y `imprimirVentaCredito` sigue
+  respondiendo "Error al imprimir". `ticketVentaCredito` pide ADMIN igual que la mutation.
 - La factura ya tenía `FacturaLegalGraphQL.printTicket58mmFactura(..., destino)` (la usa
   "Imprimir ticket en sucursal").
 - **Consulta nueva** (`graphql/impresion/ticket-escpos.graphqls`, `TicketEscposGraphQL`):

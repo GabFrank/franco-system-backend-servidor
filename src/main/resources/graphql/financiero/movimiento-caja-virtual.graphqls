@@ -49,6 +49,7 @@ enum OrigenMovimientoTipo {
     MALETIN
     VUELTO
     CAJA_SIN_RETIRO
+    CONVENIO
 }
 
 input MovimientoCajaVirtualInput {

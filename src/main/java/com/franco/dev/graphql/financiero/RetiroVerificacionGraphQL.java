@@ -100,6 +100,14 @@ public class RetiroVerificacionGraphQL implements GraphQLQueryResolver, GraphQLM
         return service.anular(verificacionId, motivo, seg.currentUsuario());
     }
 
+    /** Anula y vuelve a verificar: mismo rol que anular (el rol acotado no deshace verificaciones). */
+    public RetiroVerificacion corregirVerificacionRetiro(Long verificacionId, List<Map<String, Object>> conteos,
+                                                         Boolean rapida, String observacion) {
+        seg.requireGestionar();
+        return service.corregir(verificacionId, mapearConteos(conteos), Boolean.TRUE.equals(rapida), observacion,
+                seg.currentUsuario());
+    }
+
     public RetiroCaso asignarRetiroCaso(Long casoId, Long usuarioId) {
         seg.requireGestionar();
         return casoService.asignar(casoId, usuarioId, seg.esSuperusuario());

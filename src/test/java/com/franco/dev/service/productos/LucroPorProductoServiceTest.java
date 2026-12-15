@@ -157,6 +157,62 @@ class LucroPorProductoServiceTest {
                 "vi.precio ya es el precio de la presentación");
     }
 
+    // ---- #745: en otra moneda ----
+
+    private static com.franco.dev.service.financiero.MonedaDeSalida enDolares() {
+        return new com.franco.dev.service.financiero.MonedaDeSalida(
+                com.franco.dev.service.financiero.MonedaDeSalidaTest.dolar(), null, null);
+    }
+
+    private void filasEnDolares(Object[]... filas) {
+        when(repository.findLucroPorProductoEnMoneda(any(), any(), any(), anyList(), any(), any(), anyList(),
+                anyList(), any(), any(), anyBoolean(), anyBoolean(), anyBoolean()))
+                .thenAnswer(inv -> new ArrayList<>(Arrays.asList(filas)));
+    }
+
+    @Test
+    void enOtraMonedaUsaLaConsultaEnMonedaYRedondeaASusDecimales() {
+        filasEnDolares(
+                new Object[]{1L, "P1", new java.math.BigDecimal("0.0912"), new java.math.BigDecimal("10"),
+                        new java.math.BigDecimal("1.53"), new java.math.BigDecimal("0.0777"), java.math.BigDecimal.ZERO, 0L},
+                new Object[]{2L, "P2", new java.math.BigDecimal("0.5"), new java.math.BigDecimal("1"),
+                        new java.math.BigDecimal("2.4"), java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, 0L});
+
+        List<LucroPorProductosDto> r = service.calcular(INICIO, FIN, null, null, null, null, null, enDolares());
+
+        verify(repository, never()).findLucroPorProducto(anyList(), any(), any(), anyList(), anyList(), any(),
+                any(), anyBoolean(), anyBoolean(), anyBoolean());
+        verify(repository).findLucroPorProductoEnMoneda(eq(3L),
+                eq(com.franco.dev.service.financiero.MonedaDeSalida.SIN_COSTEO), any(), anyList(), any(), any(),
+                anyList(), anyList(), isNull(), isNull(), eq(false), eq(false), eq(false));
+        assertEquals(2L, r.get(0).getProductoId(), "mayor total de venta primero");
+        LucroPorProductosDto p1 = r.get(1);
+        assertEquals(0.08, p1.getTotalDescuento(), 1e-12, "a 2 decimales, no a enteros como en Gs");
+        assertEquals(1.36, p1.getLucro(), 1e-12, "1,53 - 0,0912 - 0,08 = 1,3588");
+        assertEquals(1.9, r.get(0).getLucro(), 1e-12);
+    }
+
+    @Test
+    void enOtraMonedaSinCotizacionAvisa() {
+        filasEnDolares(new Object[]{1L, "P1", 1.0, 1.0, 2.0, 0.0, 0.0, 2L});
+        assertThrows(graphql.GraphQLException.class,
+                () -> service.calcular(INICIO, FIN, null, null, null, null, null, enDolares()));
+    }
+
+    @Test
+    void laMonedaEsParteDeLaClaveDeLoGuardado() {
+        filasEnDolares(new Object[]{1L, "P1", 1.0, 1.0, 2.0, 0.0, 0.0, 0L});
+
+        List<LucroPorProductosDto> gs = service.calcularConCache(INICIO, FIN, null, null, null, null, null, true);
+        List<LucroPorProductosDto> usd = service.calcularConCache(INICIO, FIN, null, null, null, null, null,
+                enDolares(), false);
+
+        assertNotSame(gs, usd, "las páginas en US$ no pueden salir de lo guardado en Gs");
+        verifyConsultas(1);
+        verify(repository, times(1)).findLucroPorProductoEnMoneda(any(), any(), any(), anyList(), any(), any(),
+                anyList(), anyList(), any(), any(), anyBoolean(), anyBoolean(), anyBoolean());
+    }
+
     private void verifyConsultas(int n) {
         verify(repository, times(n)).findLucroPorProducto(anyList(), any(), any(), anyList(), anyList(), any(),
                 any(), anyBoolean(), anyBoolean(), anyBoolean());

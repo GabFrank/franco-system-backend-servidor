@@ -44,7 +44,7 @@ public class ReciboRrhhJrxmlTest {
             }
             List<Row> rows = Arrays.asList(
                     new Row("ADELANTO DE SALARIO (2026-07-28)", "400.000"),
-                    new Row("DESCUENTO IPS", "(389.437)"));
+                    new Row("DESCUENTO IPS", "-389.437"));
             JasperPrint print = JasperFillManager.fillReport(jr, p, new JRBeanCollectionDataSource(rows));
             byte[] pdf = JasperExportManager.exportReportToPdf(print);
             org.junit.jupiter.api.Assertions.assertTrue(pdf != null && pdf.length > 0, "Fallo plantilla " + tpl);
@@ -100,6 +100,30 @@ public class ReciboRrhhJrxmlTest {
             JasperPrint print = JasperFillManager.fillReport(jr, p,
                     new JRBeanCollectionDataSource(Arrays.asList(new Row("DESCUENTO IPS", "250.000"))));
             assertContiene(textosDelPrint(print), titulo, tpl);
+        }
+    }
+
+    /**
+     * El fill mide con la fuente de la JVM y el PDF dibuja con Helvetica: un concepto que el fill mide
+     * en una linea («COMPRAS EN LA BODEGA», #764) sale en dos en el PDF de 58mm, y la segunda quedaba
+     * fuera de un campo de una linea. El concepto de los tickets reserva dos lineas.
+     */
+    @Test
+    void conceptoDeLosTicketsReservaDosLineas() throws Exception {
+        Map<String, Integer> minimo = new HashMap<>();
+        minimo.put("reports/recibo-ticket-58.jrxml", 22);
+        minimo.put("reports/recibo-ticket-80.jrxml", 24);
+        for (Map.Entry<String, Integer> e : minimo.entrySet()) {
+            JasperPrint print = llenar(e.getKey(), "COMPRAS EN LA BODEGA", null);
+            int alto = -1;
+            for (Object o : print.getPages().get(0).getElements()) {
+                if (o instanceof net.sf.jasperreports.engine.JRPrintText
+                        && "COMPRAS EN LA BODEGA".equals(((net.sf.jasperreports.engine.JRPrintText) o).getFullText())) {
+                    alto = ((net.sf.jasperreports.engine.JRPrintText) o).getHeight();
+                }
+            }
+            org.junit.jupiter.api.Assertions.assertTrue(alto >= e.getValue(),
+                    e.getKey() + ": el concepto mide " + alto + ", tiene que reservar dos lineas (" + e.getValue() + ")");
         }
     }
 

@@ -5,7 +5,9 @@ import com.franco.dev.domain.financiero.NotaRemision;
 import com.franco.dev.domain.financiero.NotaRemisionItem;
 import com.franco.dev.domain.financiero.TimbradoDetalle;
 import com.franco.dev.domain.financiero.enums.TipoTransporteNr;
+import com.franco.dev.service.sifen.util.SifenReceptorDesdeXml;
 import com.franco.dev.service.sifen.util.SifenTimbradoHelper;
+import com.roshka.sifen.core.fields.request.de.TgDatRec;
 import com.franco.dev.service.utils.ImageService;
 import com.franco.dev.utilitarios.DateUtils;
 import com.franco.dev.utilitarios.print.QRCodeImageGenerator;
@@ -119,8 +121,10 @@ public class KudeNotaRemisionService {
         p.put("fechaEstimadaFactura", nota.getFechaEstimadaFactura() != null
                 ? nota.getFechaEstimadaFactura().format(FECHA) : "");
 
-        p.put("nombreDestinatario", texto(nota.getReceptorNombre()));
-        p.put("rucDestinatario", texto(nota.getReceptorRuc()));
+        // El receptor que la nota declaro a SIFEN (#770): el DV calculado o el de su factura, no el snapshot.
+        TgDatRec receptor = de != null ? SifenReceptorDesdeXml.receptor(de.getXmlOriginal()) : null;
+        p.put("nombreDestinatario", texto(receptor != null ? receptor.getdNomRec() : nota.getReceptorNombre()));
+        p.put("rucDestinatario", texto(receptor != null ? SifenReceptorDesdeXml.documento(receptor) : nota.getReceptorRuc()));
         p.put("direccionPartida", texto(nota.getSalidaDireccion()));
         p.put("ciudadPartida", texto(nota.getSalidaCiudad()));
         p.put("departamentoPartida", texto(nota.getSalidaDepartamento()));
@@ -186,7 +190,9 @@ public class KudeNotaRemisionService {
     /** est-pexp-0000001, el formato que usa SIFEN para el número del documento. */
     private static String numeroFormateado(NotaRemision nota, TimbradoDetalle timbradoDetalle) {
         if (nota.getNumeroNotaRemision() == null) return "";
-        String establecimiento = "001";
+        // El mismo establecimiento que el XML (SifenNotaRemisionBuilder): el de la sucursal, no 001 fijo.
+        String establecimiento = SifenTimbradoHelper.codigoEstablecimiento(
+                timbradoDetalle != null ? timbradoDetalle.getSucursal() : null);
         String puntoExpedicion = "001";
         if (timbradoDetalle != null && timbradoDetalle.getPuntoExpedicion() != null) {
             try {

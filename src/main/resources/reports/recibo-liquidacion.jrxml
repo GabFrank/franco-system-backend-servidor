@@ -94,25 +94,27 @@
 			</textField>
 		</band>
 	</title>
+	<!-- Operacion ancha para la mas larga del catalogo («DESCUENTO POR JUSTIFICATIVO») y 5 pt antes de Tipo:
+	     a 90 pt «CUOTA DE COMPRA A CREDITO» se cortaba y se leia pegada a «SALIDA». -->
 	<columnHeader>
 		<band height="18" splitType="Stretch">
 			<staticText>
-				<reportElement x="0" y="0" width="90" height="16" uuid="a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c0a"/>
+				<reportElement x="0" y="0" width="140" height="16" uuid="a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c0a"/>
 				<textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8" isBold="true"/></textElement>
 				<text><![CDATA[Operacion]]></text>
 			</staticText>
 			<staticText>
-				<reportElement x="90" y="0" width="60" height="16" uuid="a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c0b"/>
+				<reportElement x="145" y="0" width="50" height="16" uuid="a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c0b"/>
 				<textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8" isBold="true"/></textElement>
 				<text><![CDATA[Tipo]]></text>
 			</staticText>
 			<staticText>
-				<reportElement x="150" y="0" width="245" height="16" uuid="a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c0c"/>
+				<reportElement x="200" y="0" width="205" height="16" uuid="a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c0c"/>
 				<textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8" isBold="true"/></textElement>
 				<text><![CDATA[Observacion]]></text>
 			</staticText>
 			<staticText>
-				<reportElement x="395" y="0" width="70" height="16" uuid="a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c0d"/>
+				<reportElement x="405" y="0" width="60" height="16" uuid="a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c0d"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="SansSerif" size="8" isBold="true"/></textElement>
 				<text><![CDATA[Fecha]]></text>
 			</staticText>
@@ -129,22 +131,22 @@
 	<detail>
 		<band height="15" splitType="Stretch">
 			<textField>
-				<reportElement x="0" y="0" width="90" height="14" uuid="a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c10"/>
+				<reportElement x="0" y="0" width="140" height="14" uuid="a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c10"/>
 				<textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8"/></textElement>
 				<textFieldExpression><![CDATA[$F{operacion} != null ? $F{operacion} : ""]]></textFieldExpression>
 			</textField>
 			<textField>
-				<reportElement x="90" y="0" width="60" height="14" uuid="a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c11"/>
+				<reportElement x="145" y="0" width="50" height="14" uuid="a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c11"/>
 				<textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8"/></textElement>
 				<textFieldExpression><![CDATA[$F{tipoMovimiento} != null ? $F{tipoMovimiento} : ""]]></textFieldExpression>
 			</textField>
 			<textField>
-				<reportElement x="150" y="0" width="245" height="14" uuid="a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c12"/>
+				<reportElement x="200" y="0" width="205" height="14" uuid="a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c12"/>
 				<textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8"/></textElement>
 				<textFieldExpression><![CDATA[$F{observacion} != null ? $F{observacion} : ""]]></textFieldExpression>
 			</textField>
 			<textField>
-				<reportElement x="395" y="0" width="70" height="14" uuid="a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c13"/>
+				<reportElement x="405" y="0" width="60" height="14" uuid="a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c13"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="SansSerif" size="8"/></textElement>
 				<textFieldExpression><![CDATA[$F{fecha} != null ? $F{fecha} : ""]]></textFieldExpression>
 			</textField>

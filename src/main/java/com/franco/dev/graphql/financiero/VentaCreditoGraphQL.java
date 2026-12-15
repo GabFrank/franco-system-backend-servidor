@@ -63,6 +63,7 @@ import javax.print.PrintService;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.text.NumberFormat;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -296,12 +297,8 @@ public class VentaCreditoGraphQL implements GraphQLQueryResolver, GraphQLMutatio
     }
 
     public Boolean imprimirVentaCredito(Long id, Long sucId, String printerName) throws GraphQLException {
-        seg.requireSuperusuario();
-        VentaCredito ventaCredito = service.findById(new EmbebedPrimaryKey(id, sucId)).orElse(null);
-        if (ventaCredito == null)
-            throw new GraphQLException("Venta credito no encontrada");
-        List<VentaCreditoCuota> ventaCreditoCuotaList = ventaCreditoCuotaService
-                .findByVentaCreditoId(ventaCredito.getId(), ventaCredito.getSucursalId());
+        VentaCredito ventaCredito = ventaCreditoParaImprimir(id, sucId);
+        List<VentaCreditoCuota> ventaCreditoCuotaList = cuotasDe(ventaCredito);
         Delivery delivery = ventaCredito.getVenta().getDelivery();
         Boolean impreso;
         try {
@@ -316,10 +313,49 @@ public class VentaCreditoGraphQL implements GraphQLQueryResolver, GraphQLMutatio
         return true;
     }
 
+    /**
+     * El mismo pagaré que imprimirVentaCredito, escrito en {@code destino} sin buscar impresora
+     * ("Imprimir desde esta PC": ticketEscpos VENTA_CREDITO). Mismo acceso: solo ADMIN.
+     */
+    public void ticketVentaCredito(Long id, Long sucId, OutputStream destino) throws Exception {
+        VentaCredito ventaCredito = ventaCreditoParaImprimir(id, sucId);
+        printTicket58mm(ventaCredito, ventaCredito.getVenta(), null, cuotasDe(ventaCredito),
+                ventaCredito.getVenta().getDelivery(), destino);
+    }
+
+    private VentaCredito ventaCreditoParaImprimir(Long id, Long sucId) {
+        seg.requireSuperusuario();
+        VentaCredito ventaCredito = service.findById(new EmbebedPrimaryKey(id, sucId)).orElse(null);
+        if (ventaCredito == null)
+            throw new GraphQLException("Venta credito no encontrada");
+        return ventaCredito;
+    }
+
+    private List<VentaCreditoCuota> cuotasDe(VentaCredito ventaCredito) {
+        return ventaCreditoCuotaService.findByVentaCreditoId(ventaCredito.getId(), ventaCredito.getSucursalId());
+    }
+
+    /** Imprime en la cola {@code printerName} del host: null si no existe, false si falló el envío. */
     public Boolean printTicket58mm(VentaCredito ventaCredito, Venta venta, List<VentaItem> ventaItemList,
             String printerName, List<VentaCreditoCuota> itens, Delivery delivery) throws Exception {
-        Boolean ok = null;
         PrintService selectedPrintService = PrinterOutputStream.getPrintServiceByName(printerName);
+        if (selectedPrintService == null) {
+            return null;
+        }
+        PrinterOutputStream printerOutputStream = new PrinterOutputStream(selectedPrintService);
+        printTicket58mm(ventaCredito, venta, ventaItemList, itens, delivery, printerOutputStream);
+        try {
+            printerOutputStream.close();
+            return true;
+        } catch (IOException ioe) {
+            ioe.printStackTrace();
+            return false;
+        }
+    }
+
+    /** El ticket escrito en {@code destino}. No lo cierra: es de quien lo abrió. */
+    public void printTicket58mm(VentaCredito ventaCredito, Venta venta, List<VentaItem> ventaItemList,
+            List<VentaCreditoCuota> itens, Delivery delivery, OutputStream destino) throws Exception {
         Sucursal sucursal = sucursalService.findById(ventaCredito.getSucursalId()).orElse(null);
 
         Double descuento = 0.0;
@@ -344,8 +380,7 @@ public class VentaCreditoGraphQL implements GraphQLQueryResolver, GraphQLMutatio
             precioDeliveryDs = precioDeliveryGs / cambioDs;
         }
 
-        if (selectedPrintService != null) {
-            PrinterOutputStream printerOutputStream = new PrinterOutputStream(selectedPrintService);
+        {
             DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm");
             Style center = new Style().setJustification(EscPosConst.Justification.Center);
             Style factura = new Style().setJustification(EscPosConst.Justification.Center)
@@ -356,7 +391,7 @@ public class VentaCreditoGraphQL implements GraphQLQueryResolver, GraphQLMutatio
             imageBufferedImage = resize(imageBufferedImage, 200, 100);
             BitImageWrapper imageWrapper = new BitImageWrapper();
             EscPos escpos = null;
-            escpos = new EscPos(printerOutputStream);
+            escpos = new EscPos(destino);
             Bitonal algorithm = new BitonalThreshold();
             EscPosImage escposImage = new EscPosImage(new CoffeeImageImpl(imageBufferedImage), algorithm);
             imageWrapper.setJustification(EscPosConst.Justification.Center);
@@ -446,7 +481,7 @@ public class VentaCreditoGraphQL implements GraphQLQueryResolver, GraphQLMutatio
             escpos.writeLF(valorDs);
             escpos.writeLF("--------------------------------");
             for (int x = 0; x < itens.size(); x++) {
-                escpos.writeLF(center, "PAGARE A LA ORDEN " + x + 1 + "/" + itens.size());
+                escpos.writeLF(center, "PAGARE A LA ORDEN " + (x + 1) + "/" + itens.size());
                 escpos.feed(1);
                 escpos.write("Total Gs: ");
                 String valorPagare = NumberFormat.getNumberInstance(Locale.GERMAN)
@@ -483,16 +518,8 @@ public class VentaCreditoGraphQL implements GraphQLQueryResolver, GraphQLMutatio
             escpos.feed(1);
             escpos.writeLF(center.setBold(true), "GRACIAS POR LA PREFERENCIA");
             escpos.feed(5);
-            try {
-                escpos.close();
-                printerOutputStream.close();
-                ok = true;
-            } catch (IOException ioe) {
-                ioe.printStackTrace();
-                ok = false;
-            }
+            escpos.flush();
         }
-        return ok;
     }
 
     public String imprimirRecibo(Long clienteId, List<VentaCreditoInput> ventaCreditoInputList, Long usuarioId)

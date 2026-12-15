@@ -2,6 +2,7 @@ package com.franco.dev.service.productos;
 
 import com.franco.dev.domain.operaciones.dto.LucroPorProductosDto;
 import com.franco.dev.repository.productos.ProductoRepository;
+import com.franco.dev.service.financiero.MonedaDeSalida;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -57,21 +58,73 @@ public class LucroPorProductoService {
      */
     public List<LucroPorProductosDto> calcular(String inicio, String fin, List<Long> sucursalIdList,
             List<Long> usuarioIdList, List<Long> productoIdList, Long subfamiliaId, Long familiaId) {
+        return calcular(inicio, fin, sucursalIdList, usuarioIdList, productoIdList, subfamiliaId, familiaId, null);
+    }
+
+    /**
+     * Igual, en {@code salida} (#745). {@code null} = la moneda de la empresa: la consulta de siempre.
+     * En otra moneda cada venta se convierte con su cotización y el costo es el real en esa moneda
+     * (ver {@link com.franco.dev.repository.operaciones.LucroEnMonedaSql}).
+     */
+    public List<LucroPorProductosDto> calcular(String inicio, String fin, List<Long> sucursalIdList,
+            List<Long> usuarioIdList, List<Long> productoIdList, Long subfamiliaId, Long familiaId,
+            MonedaDeSalida salida) {
         List<Long> sucursales = sinNulos(sucursalIdList);
         List<Long> usuarios = sinNulos(usuarioIdList);
         List<Long> productos = sinNulos(productoIdList);
 
-        List<LucroPorProductosDto> result = new ArrayList<>(repository.findLucroPorProducto(
-                sucursales.isEmpty() ? SIN_FILTRO : sucursales,
-                stringToDate(inicio), stringToDate(fin),
-                usuarios.isEmpty() ? SIN_FILTRO : usuarios,
-                productos.isEmpty() ? SIN_FILTRO : productos,
-                subfamiliaId, familiaId,
-                !sucursales.isEmpty(), !usuarios.isEmpty(), !productos.isEmpty()));
+        List<LucroPorProductosDto> result;
+        if (salida == null) {
+            result = new ArrayList<>(repository.findLucroPorProducto(
+                    sucursales.isEmpty() ? SIN_FILTRO : sucursales,
+                    stringToDate(inicio), stringToDate(fin),
+                    usuarios.isEmpty() ? SIN_FILTRO : usuarios,
+                    productos.isEmpty() ? SIN_FILTRO : productos,
+                    subfamiliaId, familiaId,
+                    !sucursales.isEmpty(), !usuarios.isEmpty(), !productos.isEmpty()));
+        } else {
+            List<Object[]> filas = repository.findLucroPorProductoEnMoneda(
+                    salida.getMonedaId(), salida.getCosteoDesde(), salida.getPartida(),
+                    sucursales.isEmpty() ? SIN_FILTRO : sucursales,
+                    stringToDate(inicio), stringToDate(fin),
+                    usuarios.isEmpty() ? SIN_FILTRO : usuarios,
+                    productos.isEmpty() ? SIN_FILTRO : productos,
+                    subfamiliaId, familiaId,
+                    !sucursales.isEmpty(), !usuarios.isEmpty(), !productos.isEmpty());
+            result = desdeFilasEnMoneda(filas, salida);
+        }
 
-        result.forEach(LucroPorProductoService::calcularDerivados);
+        int decimales = salida != null ? salida.getDecimales() : 0;
+        result.forEach(dto -> calcularDerivados(dto, decimales));
         result.sort((a, b) -> b.getTotalVenta().compareTo(a.getTotalVenta()));
         return result;
+    }
+
+    /**
+     * Filas de {@link ProductoRepository#findLucroPorProductoEnMoneda}: producto_id, descripcion,
+     * costo_total, cantidad, total_venta, total_descuento, total_aumento, sin_cotizacion. Corta si
+     * alguna venta quedó sin cotización.
+     */
+    static List<LucroPorProductosDto> desdeFilasEnMoneda(List<Object[]> filas, MonedaDeSalida salida) {
+        List<LucroPorProductosDto> result = new ArrayList<>();
+        long sinCotizacion = 0;
+        for (Object[] f : filas) {
+            sinCotizacion = Math.max(sinCotizacion, entero(f[7]));
+            result.add(new LucroPorProductosDto(entero(f[0]), f[1] != null ? f[1].toString() : "",
+                    numero(f[2]), numero(f[3]), numero(f[4]), 0.0, 0.0, 0.0, 0.0, numero(f[5]), numero(f[6])));
+        }
+        // Una venta sin cotización aparece en cada producto que vendió: el máximo es una cota baja
+        // del total, alcanza para avisar y no inventa un número mayor al real.
+        salida.exigirCotizaciones(sinCotizacion);
+        return result;
+    }
+
+    static double numero(Object o) {
+        return o != null ? ((Number) o).doubleValue() : 0.0;
+    }
+
+    static long entero(Object o) {
+        return o != null ? ((Number) o).longValue() : 0L;
     }
 
     /**
@@ -84,10 +137,18 @@ public class LucroPorProductoService {
     public List<LucroPorProductosDto> calcularConCache(String inicio, String fin, List<Long> sucursalIdList,
             List<Long> usuarioIdList, List<Long> productoIdList, Long subfamiliaId, Long familiaId,
             boolean refrescar) {
+        return calcularConCache(inicio, fin, sucursalIdList, usuarioIdList, productoIdList, subfamiliaId, familiaId,
+                null, refrescar);
+    }
+
+    /** Con moneda de salida: la moneda es parte de la clave de lo guardado. */
+    public List<LucroPorProductosDto> calcularConCache(String inicio, String fin, List<Long> sucursalIdList,
+            List<Long> usuarioIdList, List<Long> productoIdList, Long subfamiliaId, Long familiaId,
+            MonedaDeSalida salida, boolean refrescar) {
         List<Object> clave = Arrays.asList(inicio, fin, ordenados(sucursalIdList), ordenados(usuarioIdList),
-                ordenados(productoIdList), subfamiliaId, familiaId);
+                ordenados(productoIdList), subfamiliaId, familiaId, salida != null ? salida.getMonedaId() : null);
         return obtener(clave, refrescar, () -> calcular(inicio, fin, sucursalIdList, usuarioIdList,
-                productoIdList, subfamiliaId, familiaId));
+                productoIdList, subfamiliaId, familiaId, salida));
     }
 
     /**
@@ -127,6 +188,14 @@ public class LucroPorProductoService {
 
     /** Costo unitario, venta media, lucro, margen y porcentaje a partir de las sumas de la consulta. */
     static void calcularDerivados(LucroPorProductosDto dto) {
+        calcularDerivados(dto, 0);
+    }
+
+    /**
+     * Lo mismo, redondeando los montos a {@code decimales}: 0 en Gs (el {@code Math.round} de siempre),
+     * los de la moneda en otra (#745).
+     */
+    static void calcularDerivados(LucroPorProductosDto dto, int decimales) {
         if (dto.getCantidad() == null || dto.getCantidad() <= 0) {
             dto.setCostoUnitario(0.0);
             dto.setVentaMedia(0.0);
@@ -139,16 +208,16 @@ public class LucroPorProductoService {
         dto.setVentaMedia(dto.getTotalVenta() > 0 ? dto.getTotalVenta() / dto.getCantidad() : 0.0);
 
         if (dto.getTotalDescuento() != null) {
-            dto.setTotalDescuento((double) Math.round(dto.getTotalDescuento()));
+            dto.setTotalDescuento(MonedaDeSalida.redondear(dto.getTotalDescuento(), decimales));
         }
         if (dto.getTotalAumento() != null) {
-            dto.setTotalAumento((double) Math.round(dto.getTotalAumento()));
+            dto.setTotalAumento(MonedaDeSalida.redondear(dto.getTotalAumento(), decimales));
         }
 
         // Lucro = total venta - costo total - descuento + aumento.
-        dto.setLucro((double) Math.round(dto.getTotalVenta() - dto.getCostoTotal()
+        dto.setLucro(MonedaDeSalida.redondear(dto.getTotalVenta() - dto.getCostoTotal()
                 - (dto.getTotalDescuento() != null ? dto.getTotalDescuento() : 0.0)
-                + (dto.getTotalAumento() != null ? dto.getTotalAumento() : 0.0)));
+                + (dto.getTotalAumento() != null ? dto.getTotalAumento() : 0.0), decimales));
 
         // Margen: sobre el costo. Porcentaje: sobre la venta.
         dto.setMargen(dto.getCostoTotal() > 0 ? (dto.getLucro() / dto.getCostoTotal()) * 100 : 0.0);

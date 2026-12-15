@@ -37,6 +37,16 @@ public interface DocumentoElectronicoRepository extends HelperRepository<Documen
     @Query(value = "SELECT nextval('financiero.documento_electronico_id_seq')", nativeQuery = true)
     Long siguienteId();
 
+    /**
+     * Pasa a PENDIENTE un DE que sigue RECHAZADO y devuelve cuantas filas cambio (0 o 1): solo un reenvio
+     * a la vez lo consigue. Un SELECT ... FOR UPDATE no alcanza: con open-in-view devuelve la entidad ya
+     * cargada en el request, con el estado de antes de esperar el lock.
+     */
+    @org.springframework.data.jpa.repository.Modifying
+    @Query(value = "UPDATE financiero.documento_electronico SET estado = 'PENDIENTE' "
+            + "WHERE id = :id AND sucursal_id = :sucursalId AND estado = 'RECHAZADO'", nativeQuery = true)
+    int reclamarRechazado(@Param("id") Long id, @Param("sucursalId") Long sucursalId);
+
     @Query("SELECT d FROM DocumentoElectronico d WHERE d.notaCreditoId = :notaCreditoId "
            + "AND d.sucursalId = :sucursalId")
     Optional<DocumentoElectronico> findByNotaCreditoId(@Param("notaCreditoId") Long notaCreditoId,
@@ -47,15 +57,12 @@ public interface DocumentoElectronicoRepository extends HelperRepository<Documen
     Optional<DocumentoElectronico> findByNotaRemisionId(@Param("notaRemisionId") Long notaRemisionId,
                                                         @Param("sucursalId") Long sucursalId);
 
-    @Query("SELECT d FROM DocumentoElectronico d " +
-           "LEFT JOIN d.loteDe l " +
-           "WHERE (:loteId IS NULL OR l.id = :loteId) AND " +
-           "(:sucursalId IS NULL OR d.sucursalId = :sucursalId) AND " +
-           "(:estado IS NULL OR d.estado = :estado)")
-    List<DocumentoElectronico> findByLoteDeIdAndSucursalIdAndEstado(
-        @Param("loteId") Long loteId, 
-        @Param("sucursalId") Long sucursalId, 
-        @Param("estado") EstadoDE estado);
+    /**
+     * Documentos de un lote: la FK al lote es (lote_de_id, sucursal_id). Reemplaza una JPQL con
+     * parametros opcionales que fallaba siempre en Postgres («no se pudo determinar el tipo del
+     * parametro») porque el estado llegaba null sin cast.
+     */
+    List<DocumentoElectronico> findByLoteDeIdAndSucursalId(Long loteDeId, Long sucursalId);
 
     @Query("SELECT d FROM DocumentoElectronico d WHERE " +
            "(d.estado = :estado OR cast(:estado as com.franco.dev.domain.financiero.enums.EstadoDE) IS NULL) AND " +

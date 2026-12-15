@@ -377,6 +377,10 @@ class NotaRemisionServiceTest {
         nota.setResponsableEmision(ResponsableEmisionNr.EMISOR_FACTURA);
         nota.setReceptorNombre("CLIENTE DE PRUEBA");
         nota.setReceptorRuc("80012345-6");
+        // Como el diálogo MANUAL: entrega con ciudad y código, receptor sin ciudad.
+        nota.setEntregaCiudad("SALTO DEL GUAIRA");
+        nota.setEntregaCodigoCiudad(4738);
+        nota.setEntregaDepartamento("CANINDEYU");
         return nota;
     }
 

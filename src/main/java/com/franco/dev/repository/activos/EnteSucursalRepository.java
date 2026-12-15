@@ -1,5 +1,6 @@
 package com.franco.dev.repository.activos;
 
+import java.util.Collection;
 import com.franco.dev.domain.activos.EnteSucursal;
 import com.franco.dev.repository.HelperRepository;
 import com.franco.dev.domain.activos.enums.TipoEnte;
@@ -56,4 +57,8 @@ public interface EnteSucursalRepository extends HelperRepository<EnteSucursal, L
                                           @Param("responsableId") Long responsableId,
                                           @Param("enteId") Long enteId,
                                           Pageable pageable);
+
+    /** Vista de entes (#652): las asignaciones a sucursal de los entes de una pagina. */
+    @Query("select es from EnteSucursal es join fetch es.sucursal where es.ente.id in :enteIds order by es.id")
+    List<EnteSucursal> findParaResumen(@Param("enteIds") Collection<Long> enteIds);
 }

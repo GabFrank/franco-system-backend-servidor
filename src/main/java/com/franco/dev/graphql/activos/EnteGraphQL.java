@@ -62,7 +62,7 @@ public class EnteGraphQL implements GraphQLQueryResolver, GraphQLMutationResolve
     public List<Ente> entes(int page, int size) {
         Pageable pageable = PageRequest.of(page, size);
         List<Ente> res = service.findAll(pageable);
-        if (res != null) res.forEach(consultaService::populateTransientFields);
+        consultaService.populateTransientFields(res);
         return res;
     }
 
@@ -72,7 +72,7 @@ public class EnteGraphQL implements GraphQLQueryResolver, GraphQLMutationResolve
 
     public List<Ente> entesByTipoEnte(TipoEnte tipoEnte) {
         List<Ente> res = service.findByTipoEnte(tipoEnte);
-        if (res != null) res.forEach(consultaService::populateTransientFields);
+        consultaService.populateTransientFields(res);
         return res;
     }
 
@@ -105,22 +105,22 @@ public class EnteGraphQL implements GraphQLQueryResolver, GraphQLMutationResolve
 
     public List<EnteSucursal> entesSucursalesByEnteId(Long enteId) {
         List<EnteSucursal> res = enteSucursalService.findByEnteId(enteId);
-        if (res != null) {
-            res.forEach(a -> {
-                if (a.getEnte() != null) consultaService.populateTransientFields(a.getEnte());
-            });
-        }
+        poblarEntes(res);
         return res;
     }
 
     public List<EnteSucursal> entesSucursalesBySucursalId(Long sucursalId) {
         List<EnteSucursal> res = enteSucursalService.findBySucursalId(sucursalId);
-        if (res != null) {
-            res.forEach(a -> {
-                if (a.getEnte() != null) consultaService.populateTransientFields(a.getEnte());
-            });
-        }
+        poblarEntes(res);
         return res;
+    }
+
+    /** El resumen de los entes de varias asignaciones, leido de una vez (#652). */
+    private void poblarEntes(List<EnteSucursal> asignaciones) {
+        if (asignaciones == null) return;
+        consultaService.populateTransientFields(asignaciones.stream()
+                .map(EnteSucursal::getEnte).filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toList()));
     }
 
     /**
@@ -134,9 +134,7 @@ public class EnteGraphQL implements GraphQLQueryResolver, GraphQLMutationResolve
 
         Pageable pageable = PageRequest.of(p, s);
         Page<EnteSucursal> pageResult = enteSucursalService.findAllWithFilters(texto, sucursalId, tipoEnte, responsableId, enteId, p, s);
-        pageResult.getContent().forEach(a -> {
-            if (a.getEnte() != null) consultaService.populateTransientFields(a.getEnte());
-        });
+        poblarEntes(pageResult.getContent());
         return new CustomPageImpl<>(pageResult.getContent(), pageable, pageResult.getTotalElements(), null);
     }
 

@@ -1,5 +1,7 @@
 package com.franco.dev.repository.financiero;
 
+import java.util.Collection;
+import org.springframework.data.repository.query.Param;
 import com.franco.dev.domain.financiero.EnteFinanciero;
 import com.franco.dev.repository.HelperRepository;
 import org.springframework.data.domain.Page;
@@ -23,4 +25,9 @@ public interface EnteFinancieroRepository extends HelperRepository<EnteFinancier
             "UPPER(cast(ef.situacionPago as text)) like %?1% or " +
             "UPPER(p.nombre) like %?1% order by ef.id desc")
     Page<EnteFinanciero> findByAllWithPage(String texto, Pageable pageable);
+
+    /** Vista de entes (#652): el financiero de cada ente de una pagina. */
+    @Query("select ef from EnteFinanciero ef left join fetch ef.moneda left join fetch ef.proveedor "
+            + "where ef.ente.id in :enteIds order by ef.id")
+    List<EnteFinanciero> findParaResumen(@Param("enteIds") Collection<Long> enteIds);
 }

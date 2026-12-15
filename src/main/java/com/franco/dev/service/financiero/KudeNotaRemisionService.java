@@ -190,7 +190,9 @@ public class KudeNotaRemisionService {
     /** est-pexp-0000001, el formato que usa SIFEN para el número del documento. */
     private static String numeroFormateado(NotaRemision nota, TimbradoDetalle timbradoDetalle) {
         if (nota.getNumeroNotaRemision() == null) return "";
-        String establecimiento = "001";
+        // El mismo establecimiento que el XML (SifenNotaRemisionBuilder): el de la sucursal, no 001 fijo.
+        String establecimiento = SifenTimbradoHelper.codigoEstablecimiento(
+                timbradoDetalle != null ? timbradoDetalle.getSucursal() : null);
         String puntoExpedicion = "001";
         if (timbradoDetalle != null && timbradoDetalle.getPuntoExpedicion() != null) {
             try {

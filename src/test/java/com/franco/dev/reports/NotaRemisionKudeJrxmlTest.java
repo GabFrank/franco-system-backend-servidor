@@ -71,6 +71,26 @@ class NotaRemisionKudeJrxmlTest {
         assertEquals("%PDF", new String(Arrays.copyOfRange(pdf, 0, 4), StandardCharsets.ISO_8859_1));
     }
 
+    /** #769: el número usa el establecimiento de la sucursal, como el XML, y no 001 fijo. */
+    @Test
+    void elNumeroLlevaElEstablecimientoDeLaSucursal() throws Exception {
+        TimbradoDetalle detalle = timbrado();
+        com.franco.dev.domain.empresarial.Sucursal sucursal = new com.franco.dev.domain.empresarial.Sucursal();
+        sucursal.setCodigoEstablecimientoFactura("9");
+        detalle.setSucursal(sucursal);
+
+        var p = new KudeNotaRemisionService().parametros(nota(), detalle, documentoElectronico());
+        assertEquals("009-001-0000042", p.get("numeroNotaRemision"));
+        String texto = textoDe(new KudeNotaRemisionService().llenar(nota(), items(), detalle, documentoElectronico()));
+        assertTrue(texto.contains("009-001-0000042"), "el KuDE no imprime la serie de la sucursal");
+    }
+
+    @Test
+    void sinTimbradoElNumeroSaleConLaSerieDeSiempre() {
+        var p = new KudeNotaRemisionService().parametros(nota(), null, documentoElectronico());
+        assertEquals("001-001-0000042", p.get("numeroNotaRemision"));
+    }
+
     @Test
     void elNumeroYLosEnumsSalenLegiblesEnLosParametros() {
         KudeNotaRemisionService service = new KudeNotaRemisionService();

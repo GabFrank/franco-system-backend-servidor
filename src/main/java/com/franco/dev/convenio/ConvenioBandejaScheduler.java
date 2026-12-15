@@ -42,7 +42,10 @@ public class ConvenioBandejaScheduler {
 
     /** Una pasada: reclama hasta {@code limite} envíos y los manda. Devuelve cuántos salieron bien. */
     public int procesar(int limite) {
-        List<Map<String, Object>> filas = bandeja.reclamar(limite);
+        List<Map<String, Object>> filas = new java.util.ArrayList<>(bandeja.reclamar(limite));
+        // El RETURNING del update no respeta el «order by id» de la subconsulta: se ordena acá para enviar en el orden
+        // en que se encolaron (un DESCUENTO_REVERTIDO no tiene que salir antes que su DESCUENTO_APLICADO).
+        filas.sort(java.util.Comparator.comparingLong(f -> ((Number) f.get("id")).longValue()));
         int ok = 0;
         for (Map<String, Object> f : filas) {
             long id = ((Number) f.get("id")).longValue();

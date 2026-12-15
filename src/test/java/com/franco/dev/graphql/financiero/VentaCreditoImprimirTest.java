@@ -27,6 +27,7 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Optional;
 
@@ -117,6 +118,24 @@ class VentaCreditoImprimirTest {
         assertTrue(texto.contains("PAGARE A LA ORDEN"), texto);
         assertTrue(texto.contains("CLIENTE DE PRUEBA"), texto);
         assertTrue(texto.contains("Venta: 79270"), texto);
+    }
+
+    @Test
+    void numeraLosPagaresDesdeUno() throws Exception {
+        ventaCredito();
+        VentaCreditoCuota segunda = new VentaCreditoCuota();
+        segunda.setValor(25000.0);
+        segunda.setVencimiento(LocalDateTime.of(2027, 2, 14, 0, 0));
+        VentaCreditoCuota primera = new VentaCreditoCuota();
+        primera.setValor(25000.0);
+        primera.setVencimiento(LocalDateTime.of(2027, 1, 14, 0, 0));
+        when(cuotaService.findByVentaCreditoId(5L, 24L)).thenReturn(Arrays.asList(primera, segunda));
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        resolver("ADMIN").ticketVentaCredito(5L, 24L, out);
+
+        String texto = new String(out.toByteArray(), StandardCharsets.ISO_8859_1);
+        assertTrue(texto.contains("PAGARE A LA ORDEN 1/2"), texto);
+        assertTrue(texto.contains("PAGARE A LA ORDEN 2/2"), texto);
     }
 
     @Test

@@ -185,7 +185,10 @@ public class KudeNotaCreditoService {
                 // se queda el valor por defecto
             }
         }
-        return "001-" + puntoExpedicion + "-" + String.format("%07d", nota.getNumeroNotaCredito());
+        // El mismo establecimiento que el XML (SifenNotaCreditoBuilder): el de la sucursal, no 001 fijo.
+        String establecimiento = SifenTimbradoHelper.codigoEstablecimiento(
+                timbradoDetalle != null ? timbradoDetalle.getSucursal() : null);
+        return establecimiento + "-" + puntoExpedicion + "-" + String.format("%07d", nota.getNumeroNotaCredito());
     }
 
     private static String direccionEmisor(TimbradoDetalle detalle) {

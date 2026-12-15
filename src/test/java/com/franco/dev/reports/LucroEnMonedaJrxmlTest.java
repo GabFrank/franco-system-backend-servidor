@@ -32,6 +32,8 @@ class LucroEnMonedaJrxmlTest {
     private JasperPrint llenar(String plantilla, List<?> filas, String moneda, String patron) throws Exception {
         JasperReport jr = JasperCompileManager.compileReport(
                 ResourceUtils.getFile("classpath:reports/" + plantilla).getAbsolutePath());
+        // La plantilla usa Verdana y el runner del CI no la tiene: sin esto el fill tira JRFontNotFoundException.
+        jr.setProperty("net.sf.jasperreports.awt.ignore.missing.font", "true");
         Map<String, Object> p = new HashMap<>();
         p.put("filtroFechaInicio", "01/12/2026");
         p.put("filtroFechaFin", "14/12/2026");

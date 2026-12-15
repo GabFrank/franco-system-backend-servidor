@@ -20,7 +20,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Component;
 
 import java.sql.SQLException;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Optional;
@@ -68,11 +70,24 @@ public class MarcacionGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
     @Autowired
     private com.franco.dev.service.administrativo.JornadaService jornadaService;
 
+    /**
+     * Sin rol RRHH, «Marcar horario» (PC compartida, cualquier funcionario elegido) solo lee las marcaciones de
+     * otro desde hace este numero de dias: le alcanzan las de ayer y hoy para saber si la entrada esta abierta.
+     * Un dia de margen por el huso: el desktop manda el inicio de ayer en UTC.
+     */
+    static final int DIAS_LECTURA_SIN_ROL = 2;
+
+    /** Tope del PDF de jornadas: sin limite caia en la tabla entera (#714). */
+    static final int DIAS_MAXIMOS_REPORTE = 366;
+
     public Optional<Marcacion> marcacion(Long id, Long sucursalId) {
-        return service.findById(new EmbebedPrimaryKey(id, sucursalId));
+        Optional<Marcacion> m = service.findById(new EmbebedPrimaryKey(id, sucursalId));
+        seg.requireVerOPropio(m.map(Marcacion::getUsuario).map(u -> u.getId()).orElse(null));
+        return m;
     }
 
     public Page<Marcacion> marcaciones(String fechaInicio, String fechaFin, Integer page, Integer size) {
+        seg.requireVer();
         if (page == null)
             page = 0;
         if (size == null)
@@ -85,6 +100,7 @@ public class MarcacionGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
 
     public Page<Marcacion> marcacionesPorUsuario(Long usuarioId, String fechaInicio, String fechaFin, Integer page,
             Integer size) {
+        protegerLecturaDeOtro(usuarioId, fechaInicio, fechaFin);
         if (page == null)
             page = 0;
         if (size == null)
@@ -93,6 +109,32 @@ public class MarcacionGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
             return service.findByUsuarioIdAndFechaRange(usuarioId, fechaInicio, fechaFin, page, size);
         }
         return service.findByUsuarioId(usuarioId, page, size);
+    }
+
+    /**
+     * Las propias y las de quien tenga rol RRHH, sin limite. Las de otro funcionario sin rol, solo un rango
+     * reciente: es lo que pide «Marcar horario» del desktop, que marca a cualquiera desde una PC compartida.
+     */
+    void protegerLecturaDeOtro(Long usuarioId, String fechaInicio, String fechaFin) {
+        if (seg.esUsuarioActual(usuarioId) || seg.hasAnyRole(com.franco.dev.service.rrhh.RrhhSecurityService.TODOS)) {
+            return;
+        }
+        LocalDate inicio = fecha(fechaInicio);
+        LocalDate fin = fecha(fechaFin);
+        LocalDate desde = LocalDate.now().minusDays(DIAS_LECTURA_SIN_ROL);
+        if (inicio == null || fin == null || inicio.isBefore(desde) || fin.isBefore(inicio)) {
+            seg.requireVer();
+        }
+    }
+
+    /** El dia de un texto ISO ({@code yyyy-MM-dd} con hora o sin ella), o null si no se entiende. */
+    static LocalDate fecha(String valor) {
+        if (valor == null || valor.length() < 10) return null;
+        try {
+            return LocalDate.parse(valor.substring(0, 10));
+        } catch (java.time.format.DateTimeParseException e) {
+            return null;
+        }
     }
 
     /**
@@ -324,22 +366,21 @@ public class MarcacionGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
 
     public String imprimirReporteMarcaciones(Long usuarioId, String fechaInicio, String fechaFin,
             Long usuarioResponsableId) {
-        com.franco.dev.domain.personas.Usuario usuarioReporte = null;
-
-        if (usuarioResponsableId != null) {
-            usuarioReporte = usuarioService.findById(usuarioResponsableId).orElse(null);
+        seg.requireVer();
+        LocalDate inicio = fecha(fechaInicio);
+        LocalDate fin = fecha(fechaFin);
+        if (inicio == null || fin == null || fin.isBefore(inicio)) {
+            throw rechazo("Elegí el rango de fechas del reporte.");
         }
-
-        List<com.franco.dev.domain.administrativo.Jornada> jornadaList;
-        if (usuarioId != null && fechaInicio != null && fechaFin != null) {
-            jornadaList = jornadaService.findByUsuarioIdAndFechaRange(usuarioId, fechaInicio, fechaFin);
-        } else if (usuarioId != null) {
-            jornadaList = jornadaService.findByUsuarioId(usuarioId);
-        } else if (fechaInicio != null && fechaFin != null) {
-            jornadaList = jornadaService.findByFechaRange(fechaInicio, fechaFin);
-        } else {
-            jornadaList = jornadaService.findAll2();
+        if (ChronoUnit.DAYS.between(inicio, fin) > DIAS_MAXIMOS_REPORTE) {
+            throw rechazo("El reporte abarca como máximo " + DIAS_MAXIMOS_REPORTE + " días.");
         }
+        // El responsable es quien lo pide: el usuarioResponsableId del cliente se ignora.
+        com.franco.dev.domain.personas.Usuario usuarioReporte = seg.currentUsuario();
+
+        List<com.franco.dev.domain.administrativo.Jornada> jornadaList = usuarioId != null
+                ? jornadaService.findByUsuarioIdAndFechaRange(usuarioId, fechaInicio, fechaFin)
+                : jornadaService.findByFechaRange(fechaInicio, fechaFin);
 
         return impresionService.imprimirMarcaciones(jornadaList, fechaInicio, fechaFin, usuarioReporte);
     }

@@ -272,11 +272,7 @@ public class VentaRedService {
             case VENTA_CONVENIO: recibirVenta(par, p); return;
             case LIMITE_ASIGNADO: recibirLimite(par, p); return;
             case VentaRedDescuentos.DESCUENTO_APLICADO: recibirDescuento(par, p); return;
-            case VentaRedDescuentos.DESCUENTO_REVERTIDO:
-                jdbc.update("update convenio.venta_red_descuento set vigente = false, revertido_en = now() where uuid = cast(? as uuid)"
-                        + " and rol = 'VENDEDORA' and vigente and venta_red_id in (select id from convenio.venta_red where empresa_par_id = ?)",
-                        texto(p, "descuentoUuid"), par);
-                return;
+            case VentaRedDescuentos.DESCUENTO_REVERTIDO: recibirReversion(par, p); return;
             default: recibirCambio(par, tipo, p);
         }
     }
@@ -410,11 +406,30 @@ public class VentaRedService {
         List<Map<String, Object>> v = jdbc.queryForList("select id from convenio.venta_red where uuid = cast(? as uuid) and rol = 'VENDEDORA'"
                 + " and empresa_par_id = ?", texto(p, "ventaUuid"), par);
         if (v.isEmpty()) throw new ConvenioErrorPermanente("Descuento de una venta que no es nuestra: " + texto(p, "ventaUuid"));
+        // Si la reversión llegó antes (los envíos no garantizan orden), el descuento entra ya revertido.
         jdbc.update("insert into convenio.venta_red_descuento (uuid, rol, venta_red_id, periodo, monto_descontado, remanente,"
-                + " descontado_al_funcionario) values (cast(? as uuid), 'VENDEDORA', ?, coalesce(?, ''), ?, ?, ?)"
+                + " descontado_al_funcionario, vigente, revertido_en)"
+                + " select cast(? as uuid), 'VENDEDORA', ?, coalesce(?, ''), ?, ?, ?, r.recibido_en is null, r.recibido_en"
+                + " from (select 1) x left join convenio.venta_red_descuento_revertido r on r.uuid = cast(? as uuid) and r.empresa_par_id = ?"
                 + " on conflict (uuid, rol) do nothing", texto(p, "descuentoUuid"), v.get(0).get("id"), texto(p, "periodo"),
                 new BigDecimal(texto(p, "montoDescontado")), new BigDecimal(texto(p, "remanente")),
-                p.path("descontadoAlFuncionario").asBoolean(true));
+                p.path("descontadoAlFuncionario").asBoolean(true), texto(p, "descuentoUuid"), par);
+    }
+
+    /**
+     * DESCUENTO_REVERTIDO. Si el descuento todavía no llegó, queda la marca en venta_red_descuento_revertido para que el
+     * DESCUENTO_APLICADO que llegue después entre ya revertido; si no, ese descuento quedaría vigente para siempre.
+     */
+    private void recibirReversion(Long par, JsonNode p) {
+        String d = texto(p, "descuentoUuid");
+        jdbc.update("update convenio.venta_red_descuento set vigente = false, revertido_en = now() where uuid = cast(? as uuid)"
+                + " and rol = 'VENDEDORA' and vigente and venta_red_id in (select id from convenio.venta_red where empresa_par_id = ?)", d, par);
+        Integer existe = jdbc.queryForObject("select count(*) from convenio.venta_red_descuento where uuid = cast(? as uuid)"
+                + " and rol = 'VENDEDORA'", Integer.class, d);
+        if (existe == null || existe == 0) {
+            jdbc.update("insert into convenio.venta_red_descuento_revertido (uuid, empresa_par_id) values (cast(? as uuid), ?)"
+                    + " on conflict do nothing", d, par);
+        }
     }
 
     // ---------------------------------------------------------------- consultas

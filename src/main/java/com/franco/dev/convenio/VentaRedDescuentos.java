@@ -32,6 +32,11 @@ public class VentaRedDescuentos {
     public static final String DESCUENTO_REVERTIDO = "DESCUENTO_REVERTIDO";
     /** Reintegro al funcionario (HABER): venta ya descontada que después se anuló o bajó de monto. */
     public static final String REF_TIPO_REINTEGRO = "CONVENIO_RED_REINTEGRO";
+    /**
+     * Par cuyas compras entran en la liquidación del sistema (alias {@code ep} = convenio.empresa_par). Con
+     * liquida_en_sistema = false van solo por el descuento manual y su reporte; null (sin configurar) = sí, como antes.
+     */
+    static final String LIQUIDA_EN_SISTEMA = "coalesce(ep.liquida_en_sistema, true)";
 
     private final JdbcTemplate jdbc;
     private final BandejaSalidaService bandeja;
@@ -61,6 +66,7 @@ public class VentaRedDescuentos {
                 + "   and d.rol = 'EMPLEADORA' and d.vigente and not (d.liquidacion_tipo is not distinct from cast(? as varchar) and d.liquidacion_id is not distinct from cast(? as bigint))), 0) as remanente"
                 + " from convenio.venta_red v join convenio.empresa_par ep on ep.id = v.empresa_par_id"
                 + " where v.rol = 'EMPLEADORA' and v.funcionario_id = ? and v.estado = 'VIGENTE' and (cast(? as varchar) is null or v.periodo <= cast(? as varchar))"
+                + " and " + LIQUIDA_EN_SISTEMA
                 + " order by v.fecha, v.uuid", liqTipo, liqId, funcionarioId, periodo, periodo)
                 .stream().filter(r -> ((BigDecimal) r.get("remanente")).signum() > 0).collect(java.util.stream.Collectors.toList());
     }
@@ -94,6 +100,7 @@ public class VentaRedDescuentos {
                 + " join convenio.venta_red v on v.id = a.venta_red_id join convenio.empresa_par ep on ep.id = v.empresa_par_id"
                 + " where a.rol = 'EMPLEADORA' and v.funcionario_id = ? and a.monto < 0 and (a.liquidacion_id is null"
                 + "   or (a.liquidacion_tipo is not distinct from cast(? as varchar) and a.liquidacion_id is not distinct from cast(? as bigint)))"
+                + "   and " + LIQUIDA_EN_SISTEMA
                 + " group by v.empresa_par_id, ep.nombre order by ep.nombre", funcionarioId, liqTipo, liqId)) {
             out.add(new Linea(((Number) r.get("empresa_par_id")).longValue(), "REINTEGRO COMPRAS EN " + r.get("nombre"), (BigDecimal) r.get("monto")));
         }
@@ -105,8 +112,9 @@ public class VentaRedDescuentos {
         liberarReintegros(liqTipo, liqId);
         if (!hayRenglon) return;
         jdbc.update("update convenio.venta_red_ajuste a set liquidacion_tipo = ?, liquidacion_id = ? from convenio.venta_red v"
-                + " where v.id = a.venta_red_id and a.rol = 'EMPLEADORA' and a.monto < 0 and a.liquidacion_id is null and v.funcionario_id = ?",
-                liqTipo, liqId, funcionarioId);
+                + " join convenio.empresa_par ep on ep.id = v.empresa_par_id"
+                + " where v.id = a.venta_red_id and a.rol = 'EMPLEADORA' and a.monto < 0 and a.liquidacion_id is null and v.funcionario_id = ?"
+                + " and " + LIQUIDA_EN_SISTEMA, liqTipo, liqId, funcionarioId);
     }
 
     private void liberarReintegros(String liqTipo, Long liqId) {
@@ -153,6 +161,10 @@ public class VentaRedDescuentos {
     /** Descuento manual de un período (empleadora sin módulo de liquidación): todas las VIGENTE, salvo excepciones. */
     @Transactional
     public int descuentoManual(Long par, String periodo, List<String> excepciones) {
+        Boolean enSistema = jdbc.queryForObject("select liquida_en_sistema from convenio.empresa_par where id = ?", Boolean.class, par);
+        if (Boolean.TRUE.equals(enSistema))
+            throw new IllegalStateException("Las compras en esta empresa se descuentan en la liquidación de sueldos del sistema,"
+                    + " no con el descuento manual");
         int n = 0;
         List<Map<String, Object>> l = jdbc.queryForList("select v.id, v.uuid::text as uuid, v.monto - coalesce((select sum(d.monto_descontado)"
                 + " from convenio.venta_red_descuento d where d.venta_red_id = v.id and d.rol = 'EMPLEADORA' and d.vigente), 0) as remanente"

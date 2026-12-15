@@ -1,5 +1,7 @@
 package com.franco.dev.repository.activos;
 
+import java.util.Collection;
+import org.springframework.data.repository.query.Param;
 import com.franco.dev.domain.activos.Mueble;
 import com.franco.dev.repository.HelperRepository;
 import org.springframework.data.domain.Page;
@@ -40,4 +42,9 @@ public interface MuebleRepository extends HelperRepository<Mueble, Long> {
     List<Mueble> findByTipoMuebleId(Long tipoMuebleId);
 
     List<Mueble> findByPropietarioId(Long propietarioId);
+
+    /** Vista de entes (#652): los muebles de una pagina, con lo que lee el resumen financiero. */
+    @Query("select distinct m from Mueble m left join fetch m.proveedor p left join fetch p.persona "
+            + "left join fetch m.moneda where m.id in :ids")
+    List<Mueble> findParaResumen(@Param("ids") Collection<Long> ids);
 }

@@ -1,5 +1,7 @@
 package com.franco.dev.repository.financiero;
 
+import java.util.Collection;
+import org.springframework.data.repository.query.Param;
 import com.franco.dev.domain.financiero.EnteCuota;
 import com.franco.dev.repository.HelperRepository;
 import org.springframework.data.domain.Page;
@@ -33,4 +35,9 @@ public interface EnteCuotaRepository extends HelperRepository<EnteCuota, Long> {
     @Modifying
     @Query("delete from EnteCuota ec where ec.enteFinanciero.id = ?1")
     void deleteByEnteFinancieroId(Long enteFinancieroId);
+
+    /** Vista de entes (#652): las cuotas no pagadas de varios financieros, por numero de cuota. */
+    @Query("select ec from EnteCuota ec where ec.enteFinanciero.id in :ids and ec.pagado = false "
+            + "order by ec.numeroCuota asc, ec.id asc")
+    List<EnteCuota> findPendientesParaResumen(@Param("ids") Collection<Long> enteFinancieroIds);
 }

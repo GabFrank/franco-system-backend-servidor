@@ -1037,178 +1037,38 @@ public class PreGastoService extends CrudService<PreGasto, PreGastoRepository, E
         if (ente == null)
             return null;
 
-        EnteFinancialSummaryDTO dto = new EnteFinancialSummaryDTO();
-        dto.setEnteId(enteId);
-        Optional<EnteFinanciero> optFinanciero = enteFinancieroService.findByEnteId(enteId);
-        if (optFinanciero.isPresent()) {
-            EnteFinanciero f = optFinanciero.get();
-            dto.setMontoTotal(f.getMontoTotal());
-            dto.setMontoYaPagado(f.getMontoYaPagado());
-            if (f.getMoneda() != null) {
-                dto.setMonedaId(f.getMoneda().getId());
-                dto.setMonedaSimbolo(f.getMoneda().getSimbolo());
-            }
-        }
+        ResumenFinancieroEnte.Datos datos = new ResumenFinancieroEnte.Datos();
+        datos.enteId = enteId;
+        datos.tipoEnte = ente.getTipoEnte();
+        datos.referenciaId = ente.getReferenciaId();
+        datos.financiero = enteFinancieroService.findByEnteId(enteId).orElse(null);
         if (ente.getTipoEnte() != null && ente.getReferenciaId() != null) {
             if (ente.getTipoEnte() == TipoEnte.MUEBLE) {
-                Mueble m = muebleService.findById(ente.getReferenciaId()).orElse(null);
-                if (m != null) {
-                    dto.setDescripcion(m.getDescripcion() != null ? m.getDescripcion() : m.getIdentificador());
-                    if (m.getProveedor() != null) {
-                        asignarProveedorDesdeEntidad(dto, m.getProveedor());
-                    }
-                    dto.setSituacionPago(m.getSituacionPago());
-
-                    if (dto.getMontoTotal() == null)
-                        dto.setMontoTotal(m.getMontoTotal());
-                    if (dto.getMontoYaPagado() == null)
-                        dto.setMontoYaPagado(m.getMontoYaPagado());
-                    if (dto.getMonedaId() == null && m.getMoneda() != null) {
-                        dto.setMonedaId(m.getMoneda().getId());
-                        dto.setMonedaSimbolo(m.getMoneda().getSimbolo());
-                    }
-
-                    llenarDatosCuotas(dto, m.getCantidadCuotas(), m.getCantidadCuotasPagadas(), m.getDiaVencimiento());
-                }
-                dto.setTipoGastoSugeridoId("VARIABLE");
+                datos.mueble = muebleService.findById(ente.getReferenciaId()).orElse(null);
             } else if (ente.getTipoEnte() == TipoEnte.INMUEBLE) {
-                Inmueble i = inmuebleService.findById(ente.getReferenciaId()).orElse(null);
-                if (i != null) {
-                    dto.setDescripcion(i.getNombreAsignado() != null ? i.getNombreAsignado() : i.getDireccion());
-                    if (i.getProveedor() != null) {
-                        asignarProveedorDesdeEntidad(dto, i.getProveedor());
-                    } else if (i.getAlquilerProveedor() != null) {
-                        asignarProveedorDesdePersona(dto, i.getAlquilerProveedor());
-                    }
-                    dto.setSituacionPago(i.getSituacionPago());
-
-                    if (dto.getMontoTotal() == null)
-                        dto.setMontoTotal(i.getMontoTotal());
-                    if (dto.getMontoYaPagado() == null)
-                        dto.setMontoYaPagado(i.getMontoYaPagado());
-                    if (dto.getMonedaId() == null && i.getMoneda() != null) {
-                        dto.setMonedaId(i.getMoneda().getId());
-                        dto.setMonedaSimbolo(i.getMoneda().getSimbolo());
-                    }
-
-                    llenarDatosCuotas(dto, i.getCantidadCuotas(), i.getCantidadCuotasPagadas(), i.getDiaVencimiento());
-                }
-                dto.setTipoGastoSugeridoId("CONTINUO");
+                datos.inmueble = inmuebleService.findById(ente.getReferenciaId()).orElse(null);
             } else if (ente.getTipoEnte() == TipoEnte.VEHICULO) {
-                Vehiculo v = vehiculoService.findById(ente.getReferenciaId()).orElse(null);
-                if (v != null) {
-                    dto.setDescripcion(v.getChapa() != null ? "Chapa: " + v.getChapa()
-                            : (v.getModelo() != null ? v.getModelo().getDescripcion() : "Vehículo #" + v.getId()));
-                    if (v.getProveedor() != null) {
-                        asignarProveedorDesdeEntidad(dto, v.getProveedor());
-                    }
-                    dto.setSituacionPago(v.getSituacionPago());
-
-                    // Fallback para montos
-                    if (dto.getMontoTotal() == null)
-                        dto.setMontoTotal(v.getMontoTotal());
-                    if (dto.getMontoYaPagado() == null)
-                        dto.setMontoYaPagado(v.getMontoYaPagado());
-                    if (dto.getMonedaId() == null && v.getMoneda() != null) {
-                        dto.setMonedaId(v.getMoneda().getId());
-                        dto.setMonedaSimbolo(v.getMoneda().getSimbolo());
-                    }
-
-                    llenarDatosCuotas(dto, v.getCantidadCuotas(), v.getCantidadCuotasPagadas(), v.getDiaVencimiento());
-                }
-                dto.setTipoGastoSugeridoId("VARIABLE");
+                datos.vehiculo = vehiculoService.findById(ente.getReferenciaId()).orElse(null);
             } else if (ente.getTipoEnte() == TipoEnte.EQUIPO) {
-                Equipo eq = equipoService.findById(ente.getReferenciaId()).orElse(null);
-                if (eq != null) {
-                    EquipoFinanciero fin = equipoService.resolverFinanciero(eq);
-                    dto.setDescripcion(eq.getDescripcion() != null ? eq.getDescripcion() : eq.getIdentificador());
-                    if (fin != null) {
-                        if (fin.getProveedor() != null) {
-                            asignarProveedorDesdeEntidad(dto, fin.getProveedor());
-                        }
-                        dto.setSituacionPago(fin.getSituacionPago());
-
-                        if (dto.getMontoTotal() == null) {
-                            dto.setMontoTotal(fin.getMontoTotal());
-                        }
-                        if (dto.getMontoYaPagado() == null) {
-                            dto.setMontoYaPagado(fin.getMontoYaPagado());
-                        }
-                        if (dto.getMonedaId() == null && fin.getMoneda() != null) {
-                            dto.setMonedaId(fin.getMoneda().getId());
-                            dto.setMonedaSimbolo(fin.getMoneda().getSimbolo());
-                        }
-
-                        llenarDatosCuotas(dto, fin.getCantidadCuotas(), fin.getCantidadCuotasPagadas(), fin.getDiaVencimiento());
-                    }
+                datos.equipo = equipoService.findById(ente.getReferenciaId()).orElse(null);
+                if (datos.equipo != null) {
+                    datos.equipoFinanciero = equipoService.resolverFinanciero(datos.equipo);
                 }
-                dto.setTipoGastoSugeridoId("VARIABLE");
             }
         }
-        BigDecimal total = dto.getMontoTotal() != null ? dto.getMontoTotal() : BigDecimal.ZERO;
-        BigDecimal pagado = dto.getMontoYaPagado() != null ? dto.getMontoYaPagado() : BigDecimal.ZERO;
-        // Sin monto total el pendiente queda nulo: un cero afirmaria que no se debe nada.
-        dto.setMontoPendiente(
-                ActivoPagoNormalizer.montoPendienteInformable(dto.getMontoTotal(), dto.getMontoYaPagado()));
-        ActivoPagoNormalizer.normalizarResumenSiPagadoCompleto(dto);
-
-        if (total.compareTo(BigDecimal.ZERO) > 0) {
-            dto.setPorcentajePagado(pagado.multiply(new BigDecimal(100))
-                    .divide(total, 2, java.math.RoundingMode.HALF_UP).doubleValue());
-
-            if (dto.getCuotasTotales() != null && dto.getCuotasTotales() > 0) {
-                dto.setMontoSugerido(
-                        total.divide(new BigDecimal(dto.getCuotasTotales()), 2, java.math.RoundingMode.HALF_UP));
-            }
+        if (datos.financiero != null) {
+            datos.cuotasPendientes = enteCuotaService.findPendientesByEnteFinancieroId(datos.financiero.getId());
         }
+        datos.proveedorPorPersona = proveedorService::findByPersonaId;
 
-        if (dto.getDescripcion() != null) {
-            dto.setDescripcionSugerida("Pago - " + dto.getDescripcion());
-        }
-
-        enriquecerConCuotaPendiente(dto, optFinanciero);
-
-        if (dto.getProveedorId() == null && optFinanciero.isPresent()) {
-            asignarProveedorDesdePersona(dto, optFinanciero.get().getProveedor());
-        }
+        EnteFinancialSummaryDTO dto = ResumenFinancieroEnte.armar(datos);
 
         if (tipoGastoId != null) {
             tipoGastoService.findById(tipoGastoId).ifPresent(tipo -> aplicarContextoTipoGasto(dto, tipo));
         }
 
-        if (dto.getFechaVencimientoSugerida() == null && dto.getDiaVencimiento() != null) {
-            dto.setFechaVencimientoSugerida(calcularProximaFechaVencimiento(dto.getDiaVencimiento()));
-        }
-
+        ResumenFinancieroEnte.completarFechaVencimiento(dto);
         return dto;
-    }
-
-    private void enriquecerConCuotaPendiente(EnteFinancialSummaryDTO dto, Optional<EnteFinanciero> optFinanciero) {
-        if (!optFinanciero.isPresent()) {
-            return;
-        }
-        List<EnteCuota> cuotasPendientes = enteCuotaService
-                .findPendientesByEnteFinancieroId(optFinanciero.get().getId());
-        if (cuotasPendientes.isEmpty()) {
-            return;
-        }
-        EnteCuota siguiente = cuotasPendientes.get(0);
-        if (siguiente.getMonto() != null) {
-            dto.setMontoSugerido(siguiente.getMonto());
-        }
-        if (siguiente.getNumeroCuota() != null) {
-            dto.setNumeroCuotaActual(siguiente.getNumeroCuota());
-        }
-        if (siguiente.getFechaVencimiento() != null) {
-            dto.setFechaVencimientoSugerida(siguiente.getFechaVencimiento());
-        }
-        BigDecimal sumaPendiente = cuotasPendientes.stream()
-                .map(c -> c.getMonto() != null ? c.getMonto() : BigDecimal.ZERO)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        if (sumaPendiente.compareTo(BigDecimal.ZERO) > 0) {
-            dto.setMontoPendiente(sumaPendiente);
-            dto.setCuotasFaltantes(cuotasPendientes.size());
-        }
     }
 
     private void aplicarContextoTipoGasto(EnteFinancialSummaryDTO dto, TipoGasto tipo) {
@@ -1240,66 +1100,6 @@ public class PreGastoService extends CrudService<PreGasto, PreGastoRepository, E
         }
 
         dto.setAutocompletarMonto(false);
-    }
-
-    private LocalDate calcularProximaFechaVencimiento(int diaVencimiento) {
-        LocalDate hoy = LocalDate.now();
-        int dia = Math.min(Math.max(diaVencimiento, 1), 31);
-        LocalDate candidato = hoy.withDayOfMonth(Math.min(dia, hoy.lengthOfMonth()));
-        if (!candidato.isAfter(hoy)) {
-            LocalDate siguienteMes = hoy.plusMonths(1);
-            candidato = siguienteMes.withDayOfMonth(Math.min(dia, siguienteMes.lengthOfMonth()));
-        }
-        return candidato;
-    }
-
-    private void asignarProveedorDesdeEntidad(EnteFinancialSummaryDTO dto, Proveedor proveedor) {
-        if (proveedor == null) {
-            return;
-        }
-        dto.setProveedorId(proveedor.getId());
-        if (proveedor.getPersona() != null && proveedor.getPersona().getNombre() != null) {
-            dto.setProveedorNombre(proveedor.getPersona().getNombre());
-        }
-    }
-
-    private void asignarProveedorDesdePersona(EnteFinancialSummaryDTO dto, Persona persona) {
-        if (persona == null) {
-            return;
-        }
-        if (persona.getNombre() != null) {
-            dto.setProveedorNombre(persona.getNombre());
-        }
-        Proveedor proveedor = proveedorService.findByPersonaId(persona.getId());
-        if (proveedor != null) {
-            dto.setProveedorId(proveedor.getId());
-        }
-    }
-
-    private void llenarDatosCuotas(EnteFinancialSummaryDTO dto, Integer total, Integer pagadas, Integer diaVenc) {
-        if (total != null)
-            dto.setCuotasTotales(total);
-        if (pagadas != null)
-            dto.setCuotasPagadas(pagadas);
-        if (total != null && pagadas != null)
-            dto.setCuotasFaltantes(Math.max(total - pagadas, 0));
-        if (diaVenc != null) {
-            dto.setDiaVencimiento(diaVenc);
-            calcularEstadoVencimiento(dto, diaVenc);
-        }
-    }
-
-    private void calcularEstadoVencimiento(EnteFinancialSummaryDTO dto, Integer diaVencimiento) {
-        int diaActual = java.time.LocalDate.now().getDayOfMonth();
-        int dias = diaVencimiento - diaActual;
-        dto.setDiasParaVencer(dias);
-        if (dias < 0) {
-            dto.setEstadoCuota("VENCIDO");
-        } else if (dias <= 10) {
-            dto.setEstadoCuota("POR VENCER");
-        } else {
-            dto.setEstadoCuota("AL DIA");
-        }
     }
 
     public List<PreGastoStatusMetadataDTO> getStatusMetadataList() {

@@ -16,6 +16,8 @@
 	<parameter name="logo" class="java.lang.String"/>
 	<parameter name="descuentoTotal" class="java.lang.Double"/>
 	<parameter name="aumentoTotal" class="java.lang.Double"/>
+	<parameter name="moneda" class="java.lang.String"/>
+	<parameter name="patronMonto" class="java.lang.String"/>
 	<field name="usuarioId" class="java.lang.Long"/>
 	<field name="nombreFuncionario" class="java.lang.String"/>
 	<field name="ventaMedia" class="java.lang.Double"/>
@@ -70,15 +72,15 @@
 				</textElement>
 				<text><![CDATA[Filtros]]></text>
 			</staticText>
-			<staticText>
+			<textField>
 				<reportElement x="80" y="-2" width="400" height="17" forecolor="#000000" uuid="c0c9f5b8-f0b7-4503-9428-2d7be98aa4e6">
 					<property name="com.jaspersoft.studio.unit.height" value="px"/>
 				</reportElement>
 				<textElement textAlignment="Center" verticalAlignment="Bottom">
 					<font fontName="SansSerif" size="12" isBold="true"/>
 				</textElement>
-				<text><![CDATA[Reporte de lucro por funcionario]]></text>
-			</staticText>
+				<textFieldExpression><![CDATA["Reporte de lucro por funcionario" + ($P{moneda} != null ? " en " + $P{moneda} : "")]]></textFieldExpression>
+			</textField>
 			<textField>
 				<reportElement x="150" y="80" width="80" height="11" forecolor="#000000" uuid="7e8c778b-0e6c-4e04-a4c7-de5b9f3403f6">
 					<property name="com.jaspersoft.studio.unit.height" value="px"/>
@@ -226,6 +228,7 @@
 					<font fontName="SansSerif" size="8"/>
 				</textElement>
 				<textFieldExpression><![CDATA[$P{ventaTotal}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,###"]]></patternExpression>
 			</textField>
 			<textField pattern="#,###">
 				<reportElement x="427" y="47" width="83" height="11" forecolor="#000000" uuid="271e9c74-371c-4dc7-8c56-178afec950e1"/>
@@ -233,6 +236,7 @@
 					<font fontName="SansSerif" size="8"/>
 				</textElement>
 				<textFieldExpression><![CDATA[$P{costoTotal}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,###"]]></patternExpression>
 			</textField>
 			<textField pattern="#,##0.00&apos;%&apos;">
 				<reportElement x="491" y="80" width="62" height="11" forecolor="#000000" uuid="5bae2fe2-6a72-431f-80a2-939d18fe82f8">
@@ -249,6 +253,7 @@
 					<font fontName="SansSerif" size="8"/>
 				</textElement>
 				<textFieldExpression><![CDATA[$P{lucroTotalGs}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,###"]]></patternExpression>
 			</textField>
 			<textField pattern="#,###">
 				<reportElement x="427" y="69" width="73" height="11" forecolor="#000000" uuid="997339fb-7bd2-46f0-ae8f-f59dafe7632d">
@@ -258,6 +263,7 @@
 					<font fontName="SansSerif" size="8"/>
 				</textElement>
 				<textFieldExpression><![CDATA[$P{descuentoTotal}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,###"]]></patternExpression>
 			</textField>
 			<textField pattern="#,###">
 				<reportElement x="427" y="80" width="58" height="11" forecolor="#000000" uuid="997339fb-7bd2-46f0-ae8f-f59dafe7632d"/>
@@ -265,6 +271,7 @@
 					<font fontName="SansSerif" size="8"/>
 				</textElement>
 				<textFieldExpression><![CDATA[$P{aumentoTotal}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,###"]]></patternExpression>
 			</textField>
 			<textField>
 				<reportElement x="111" y="25" width="210" height="35" forecolor="#000000" uuid="c2818336-5747-4253-98a6-2417b9b4e3c7">
@@ -448,6 +455,7 @@
 					<font fontName="SansSerif" size="8"/>
 				</textElement>
 				<textFieldExpression><![CDATA[$F{costoUnitario}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,###"]]></patternExpression>
 			</textField>
 			<textField pattern="#,##0.##;#,###.##">
 				<reportElement x="190" y="0" width="30" height="12" uuid="b4d38cdd-d945-4348-816b-3468ec86b8a5">
@@ -466,6 +474,7 @@
 					<font fontName="SansSerif" size="8"/>
 				</textElement>
 				<textFieldExpression><![CDATA[$F{totalVenta}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,###.###;(#,###.###-)"]]></patternExpression>
 			</textField>
 			<textField pattern="#,###.###;(#,###.###-)">
 				<reportElement x="485" y="0" width="49" height="12" uuid="eca7a9e4-9ca6-48ab-bc0f-c4b11d267b77">
@@ -475,6 +484,7 @@
 					<font fontName="SansSerif" size="8"/>
 				</textElement>
 				<textFieldExpression><![CDATA[$F{lucro}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,###.###;(#,###.###-)"]]></patternExpression>
 			</textField>
 			<textField pattern="#,##0.#">
 				<reportElement x="534" y="0" width="20" height="12" uuid="e3db8791-d73b-4661-81f8-24681194c8a5">
@@ -494,6 +504,7 @@
 					<font fontName="SansSerif" size="8"/>
 				</textElement>
 				<textFieldExpression><![CDATA[$F{ventaMedia}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,###"]]></patternExpression>
 			</textField>
 			<textField pattern="#,##0.##">
 				<reportElement x="318" y="0" width="43" height="12" uuid="76323511-d343-45e5-a29e-f38eaca30264">
@@ -512,6 +523,7 @@
 					<font fontName="SansSerif" size="8"/>
 				</textElement>
 				<textFieldExpression><![CDATA[$F{totalDescuento}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,##0.##"]]></patternExpression>
 			</textField>
 			<textField pattern="#,##0.##">
 				<reportElement x="400" y="0" width="30" height="12" uuid="76323511-d343-45e5-a29e-f38eaca30264">
@@ -521,6 +533,7 @@
 					<font fontName="SansSerif" size="8"/>
 				</textElement>
 				<textFieldExpression><![CDATA[$F{totalAumento}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,##0.##"]]></patternExpression>
 			</textField>
 		</band>
 	</detail>

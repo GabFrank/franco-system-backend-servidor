@@ -239,4 +239,34 @@ class ConvenioUnitTest {
         assertEquals(2, sqls.size());
         for (String sql : sqls) assertTrue(sql.contains(VentaRedDescuentos.LIQUIDA_EN_SISTEMA), sql);
     }
+
+    @Test
+    void laBandejaSeEnviaEnElOrdenEnQueSeEncolo() {
+        BandejaSalidaService bandeja = mock(BandejaSalidaService.class);
+        EmpresaParService empresas = mock(EmpresaParService.class);
+        ConvenioParCliente cliente = mock(ConvenioParCliente.class);
+        java.util.List<java.util.Map<String, Object>> filas = new java.util.ArrayList<>();
+        for (long id : new long[]{11, 13, 10, 9, 12}) {
+            java.util.Map<String, Object> f = new java.util.HashMap<>();
+            f.put("id", id);
+            f.put("uuid", "u" + id);
+            f.put("empresa_par_id", 1L);
+            f.put("tipo", "T" + id);
+            f.put("payload", "{}");
+            f.put("intentos", 0);
+            filas.add(f);
+        }
+        when(bandeja.reclamar(50)).thenReturn(filas);
+        java.util.Map<String, Object> par = new java.util.HashMap<>();
+        par.put("activo", true);
+        par.put("url_api", "https://par.invalid");
+        when(empresas.buscar(1L)).thenReturn(par);
+        java.util.List<Object> enviados = new java.util.ArrayList<>();
+        when(cliente.ejecutar(eq(1L), anyString(), anyString(), anyMap())).thenAnswer(inv -> {
+            enviados.add(((java.util.Map<?, ?>) inv.getArgument(3)).get("tipo"));
+            return null;
+        });
+        assertEquals(5, new ConvenioBandejaScheduler(config(true), bandeja, empresas, cliente).procesar(50));
+        assertEquals(Arrays.asList("T9", "T10", "T11", "T12", "T13"), enviados);
+    }
 }

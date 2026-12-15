@@ -1,5 +1,7 @@
 package com.franco.dev.graphql.productos;
 
+import com.franco.dev.service.financiero.MonedaDeSalida;
+import com.franco.dev.service.financiero.MonedaDeSalidaService;
 import com.franco.dev.service.productos.PrecioSecurityService;
 import com.franco.dev.domain.operaciones.dto.StockPorSucursalDto;
 import com.franco.dev.config.multitenant.MultiTenantService;
@@ -63,6 +65,8 @@ public class ProductoGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
 
     @Autowired
     private LucroPorProductoService lucroPorProductoService;
+    @Autowired
+    private MonedaDeSalidaService monedaDeSalidaService;
 
     @Autowired
     private UsuarioService usuarioService;
@@ -276,8 +280,10 @@ public class ProductoGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
     }
 
     public String lucroPorProducto(String fechaInicio, String fechaFin, List<Long> sucursalIdList, Long usuarioId,
-            List<Long> usuarioIdList, List<Long> productoIdList, Long subfamiliaId, Long familiaId) {
+            List<Long> usuarioIdList, List<Long> productoIdList, Long subfamiliaId, Long familiaId,
+            Long monedaSalidaId) {
         seg.requireAnyRole(); // costos: solo ADMIN, como el menú (#730)
+        MonedaDeSalida salida = monedaDeSalidaService.resolver(monedaSalidaId).orElse(null);
         Usuario usuario = usuarioService.findById(usuarioId).orElse(null);
         StringBuilder filtro = new StringBuilder();
         if (usuarioIdList != null && !usuarioIdList.isEmpty()) {
@@ -323,9 +329,9 @@ public class ProductoGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
             }
         }
         List<LucroPorProductosDto> lucroPorProductosDtoList = lucroPorProductoService.calcular(fechaInicio, fechaFin,
-                sucursalIdList, usuarioIdList, productoIdList, subfamiliaId, familiaId);
+                sucursalIdList, usuarioIdList, productoIdList, subfamiliaId, familiaId, salida);
         return impresionService.imprimirReporteLucroPorProducto(lucroPorProductosDtoList, fechaInicio, fechaFin, "",
-                filtro.toString(), usuario);
+                filtro.toString(), usuario, salida);
     }
 
     public LucroPorProductoResponse lucroPorProductoList(
@@ -337,14 +343,16 @@ public class ProductoGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
             Long subfamiliaId,
             Integer page,
             Integer size,
-            Long familiaId) {
+            Long familiaId,
+            Long monedaSalidaId) {
         seg.requireAnyRole(); // costos: solo ADMIN, como el menú (#730)
+        MonedaDeSalida salida = monedaDeSalidaService.resolver(monedaSalidaId).orElse(null);
 
         // La primera página (la que pide «Filtrar») recalcula; las siguientes reusan ese resultado
         // mientras esté vigente, así todas las páginas y el resumen salen del mismo cálculo.
         boolean primeraPagina = page == null || page <= 0;
         List<LucroPorProductosDto> fullList = lucroPorProductoService.calcularConCache(fechaInicio, fechaFin,
-                sucursalIdList, usuarioIdList, productoIdList, subfamiliaId, familiaId, primeraPagina);
+                sucursalIdList, usuarioIdList, productoIdList, subfamiliaId, familiaId, salida, primeraPagina);
 
         // 1. Calculate Global Summary
         LucroPorProductoSummary summary = new LucroPorProductoSummary();

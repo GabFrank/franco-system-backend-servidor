@@ -28,6 +28,16 @@ public interface CambioRepository extends HelperRepository<Cambio, Long> {
     Cambio findVigenteDelComercio(Long monedaId, java.time.LocalDateTime instante);
 
     /**
+     * Historial de las cotizaciones del comercio de una moneda, {creado_en, valor_en_gs}, con el mismo
+     * filtro que {@link #findVigenteDelComercio}: los reportes en otra moneda (#745) lo cargan una vez y
+     * buscan la vigente de cada venta en memoria.
+     */
+    @Query(value = "select c.creado_en, c.valor_en_gs from financiero.cambio c " +
+            "where c.moneda_id = ?1 and c.activo is not false and c.valor_en_gs > 0 " +
+            "order by c.creado_en, c.id", nativeQuery = true)
+    List<Object[]> findHistorialDelComercio(Long monedaId);
+
+    /**
      * La ultima fila con creado_en hasta un instante, sin filtrar: el mismo criterio que
      * {@link #findLastByCambioId}, que es lo que usa compras, pero mirando hacia atras.
      */

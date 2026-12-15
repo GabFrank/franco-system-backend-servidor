@@ -36,6 +36,7 @@ class VentaGraphQLReporteCajaTest {
     @Mock private ImpresionService impresionService;
     @Mock private TesoreriaSecurityService seg; // sin stub: deja pasar
     @Mock private SucursalService sucursalService; // nombre de la sucursal del filtro
+    @Mock private com.franco.dev.service.financiero.MonedaDeSalidaService monedaDeSalidaService; // sin moneda: Gs
     @InjectMocks private VentaGraphQL resolver;
 
     @BeforeEach
@@ -47,19 +48,19 @@ class VentaGraphQLReporteCajaTest {
                 any(), any(), any(), any())).thenReturn(new PageImpl<>(Collections.emptyList()));
         when(impresionService.imprimirReporteGenericVentas(any(), any(), any(), any(), any(), any(), any(), any(),
                 any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
-                any())).thenReturn("PDF");
+                any(), any())).thenReturn("PDF");
     }
 
     private String reporte(Long idCaja, Long sucId) {
         return resolver.reporteGenericVentas(null, idCaja, sucId, null, null, null, null, null, null, null, null,
-                null, null, null);
+                null, null, null, null);
     }
 
     private DatosCajaReporte datosEnviados() {
         ArgumentCaptor<DatosCajaReporte> captor = ArgumentCaptor.forClass(DatosCajaReporte.class);
         verify(impresionService).imprimirReporteGenericVentas(any(), any(), any(), any(), any(), any(), any(),
                 any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
-                any(), captor.capture());
+                any(), captor.capture(), any());
         return captor.getValue();
     }
 

@@ -86,12 +86,12 @@ extend type Query {
         conDescuento: Boolean, 
         conAumento: Boolean
     ):VentaPage
-    ventaPorPeriodo(inicio:String, fin:String, sucId: ID): [VentaPorPeriodo]
+    ventaPorPeriodo(inicio:String, fin:String, sucId: ID, monedaSalidaId: ID): [VentaPorPeriodo]
     ventasPorSucursalAndUsuario(usuarioId: ID!, inicio: String!, fin: String!): [VentaPorSucursal]
     ventasPorSucursal(inicio: String!, fin: String!): [VentaPorSucursal]
     ventasPorFuncionario(inicio: String!, fin: String!, sucId: ID, usuarioId: ID): [VentaPorFuncionario]
-    lucroPorFuncionario(fechaInicio: String, fechaFin: String, sucursalIdList: [ID], usuarioId: ID!, usuarioIdList: [ID], productoIdList: [ID], subfamiliaId: ID, familiaId: ID): String
-    lucroPorFuncionarioList(fechaInicio: String, fechaFin: String, sucursalIdList: [ID], usuarioIdList: [ID], productoIdList: [ID], subfamiliaId: ID, page: Int, size: Int, familiaId: ID): LucroPorFuncionarioResponse
+    lucroPorFuncionario(fechaInicio: String, fechaFin: String, sucursalIdList: [ID], usuarioId: ID!, usuarioIdList: [ID], productoIdList: [ID], subfamiliaId: ID, familiaId: ID, monedaSalidaId: ID): String
+    lucroPorFuncionarioList(fechaInicio: String, fechaFin: String, sucursalIdList: [ID], usuarioIdList: [ID], productoIdList: [ID], subfamiliaId: ID, page: Int, size: Int, familiaId: ID, monedaSalidaId: ID): LucroPorFuncionarioResponse
     ventasGenericFilter(
         idVenta:ID, 
         idCaja:ID, 
@@ -125,6 +125,7 @@ extend type Query {
         fechaInicio: String
         fechaFin: String
         usuarioId: ID
+        monedaSalidaId: ID
     ): String
     reporteGenericVentasDetallado(
         idVenta: ID
@@ -141,6 +142,7 @@ extend type Query {
         fechaInicio: String
         fechaFin: String
         usuarioId: ID
+        monedaSalidaId: ID
     ): String
 #    ventaPorPeriodo(inicio:String, fin:String, sucId: ID): [VentaPorPeriodo]
 #    ventaPorSucursal(inicio:String, fin:String): [VentaPorSucursal]
@@ -164,6 +166,8 @@ type VentaPorPeriodo {
     valorTotalGs: Float
     creadoEn: Date
     cantVenta: Int
+    "Total del día en la moneda de salida pedida (monedaSalidaId); sin ella, igual a valorTotalGs."
+    valorTotalSalida: Float
 }
 
 

@@ -115,7 +115,13 @@ extend type Query {
     # texto busca en número, beneficiario y concepto. Hasta 500 cheques (los más nuevos).
     chequesDashboard(desde: String!, hasta: String!, cuentaBancariaId: ID, chequeraId: ID, estado: EstadoCheque,
                      tipoFecha: String, estados: [EstadoCheque], texto: String, proveedorId: ID): [Cheque]
-    chequesResumenPorDia(desde: String!, hasta: String!, cuentaBancariaId: ID, chequeraId: ID, estado: EstadoCheque,
+    # Página del tablero, sin el tope de 500. desde/hasta opcionales (sin una, ese lado no limita). orden: numero, chequera,
+    # beneficiario, fechaEmision, fechaPago, estado o monto (otro = del más nuevo al más viejo); direccion: asc | desc.
+    chequesDashboardPage(desde: String, hasta: String, cuentaBancariaId: ID, chequeraId: ID, tipoFecha: String,
+                         estados: [EstadoCheque], texto: String, proveedorId: ID, page: Int = 0, size: Int = 25,
+                         orden: String, direccion: String): ChequePage
+    # Sin tope: suma todo el filtro. desde/hasta opcionales, como en chequesDashboardPage.
+    chequesResumenPorDia(desde: String, hasta: String, cuentaBancariaId: ID, chequeraId: ID, estado: EstadoCheque,
                          tipoFecha: String, estados: [EstadoCheque], texto: String, proveedorId: ID): [ChequeResumenDia]
     chequesSaldosPorChequera(hasta: String!, estado: EstadoCheque): [ChequeSaldoChequera]
 }

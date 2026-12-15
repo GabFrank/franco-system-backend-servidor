@@ -52,7 +52,8 @@ class MovimientoStockServiceStockTest {
                 sucursalService,
                 mock(MovimientoStockLoteService.class),
                 mock(LoteFefoService.class),
-                mock(TransferenciaItemLoteService.class));
+                mock(TransferenciaItemLoteService.class),
+                mock(SaldoInventarioConsulta.class));
     }
 
     private Sucursal sucursal(long id, String nombre) {

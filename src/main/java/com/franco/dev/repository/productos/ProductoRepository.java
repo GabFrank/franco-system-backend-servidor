@@ -206,6 +206,33 @@ public interface ProductoRepository extends HelperRepository<Producto, Long> {
                         @Param("filtrarUsuario") Boolean filtrarUsuario,
                         @Param("filtrarProducto") Boolean filtrarProducto);
 
+        /**
+         * {@link #findLucroPorProducto} en otra moneda que la de la empresa (#745): ver
+         * {@link com.franco.dev.repository.operaciones.LucroEnMonedaSql}. Columnas: producto_id,
+         * descripcion, costo_total, cantidad, total_venta, total_descuento, total_aumento, sin_cotizacion.
+         */
+        @Query(value = com.franco.dev.repository.operaciones.LucroEnMonedaSql.VENTAS +
+                        "SELECT pro.id AS producto_id, pro.descripcion AS descripcion, " +
+                        com.franco.dev.repository.operaciones.LucroEnMonedaSql.COLUMNAS +
+                        com.franco.dev.repository.operaciones.LucroEnMonedaSql.JOINS +
+                        com.franco.dev.repository.operaciones.LucroEnMonedaSql.FILTROS_PRODUCTO +
+                        "GROUP BY pro.id, pro.descripcion",
+                        nativeQuery = true)
+        List<Object[]> findLucroPorProductoEnMoneda(
+                        @Param("salidaId") Long salidaId,
+                        @Param("costeoDesde") LocalDateTime costeoDesde,
+                        @Param("partida") java.math.BigDecimal partida,
+                        @Param("sucursalIdList") List<Long> sucursalIdList,
+                        @Param("startDate") LocalDateTime startDate,
+                        @Param("endDate") LocalDateTime endDate,
+                        @Param("usuarioIdList") List<Long> usuarioIdList,
+                        @Param("productoIdList") List<Long> productoIdList,
+                        @Param("subfamiliaId") Long subfamiliaId,
+                        @Param("familiaId") Long familiaId,
+                        @Param("filtrarSucursal") Boolean filtrarSucursal,
+                        @Param("filtrarUsuario") Boolean filtrarUsuario,
+                        @Param("filtrarProducto") Boolean filtrarProducto);
+
         /** Total de venta ({@code SUM(precio * cantidad)}) agrupado por sucursal (gráfico ventas). */
         @Query("SELECT v.sucursalId, s.nombre, SUM(vi.precio * vi.cantidad), COUNT(DISTINCT v.id) " +
                         "FROM VentaItem vi " +

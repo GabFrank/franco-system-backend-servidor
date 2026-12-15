@@ -1,6 +1,7 @@
 package com.franco.dev.repository.operaciones;
 
 import com.franco.dev.domain.operaciones.dto.ProductoSaldoDto;
+import com.franco.dev.service.operaciones.SaldoInventarioConsulta;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -43,27 +44,27 @@ class SaldosPaginadosIT {
     private static final Long CENTRAL = 1L;
 
     @Autowired
-    private MovimientoStockRepository repository;
+    private SaldoInventarioConsulta consulta;
 
     @Test
     void positivaDeUnaSucursalSinRepetidosNiFaltantes() {
-        recorrer(p -> repository.findProductosConCantidadPositiva(CENTRAL, null, p));
+        recorrer(p -> consulta.conCantidadPositiva(CENTRAL, null, p));
     }
 
     @Test
     void negativaDeUnaSucursalSinRepetidosNiFaltantes() {
-        recorrer(p -> repository.findProductosConCantidadNegativa(CENTRAL, null, p));
+        recorrer(p -> consulta.conCantidadNegativa(CENTRAL, null, p));
     }
 
     @Test
     void positivaDeTodasLasSucursalesSinRepetidosNiFaltantes() {
-        recorrer(p -> repository.findProductosConCantidadPositiva(null, null, p));
+        recorrer(p -> consulta.conCantidadPositiva(null, null, p));
     }
 
     @Test
     void dosRecorridosSeguidosDanLoMismo() {
-        List<String> a = recorrer(p -> repository.findProductosConCantidadPositiva(CENTRAL, null, p));
-        List<String> b = recorrer(p -> repository.findProductosConCantidadPositiva(CENTRAL, null, p));
+        List<String> a = recorrer(p -> consulta.conCantidadPositiva(CENTRAL, null, p));
+        List<String> b = recorrer(p -> consulta.conCantidadPositiva(CENTRAL, null, p));
         assertEquals(a, b);
     }
 

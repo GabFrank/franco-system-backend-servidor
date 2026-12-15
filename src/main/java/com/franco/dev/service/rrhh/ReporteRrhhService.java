@@ -204,14 +204,20 @@ public class ReporteRrhhService {
                 .orElseThrow(() -> new GraphQLException("Liquidacion final no encontrada"));
         com.franco.dev.domain.personas.Funcionario f = lf.getFuncionario();
 
+        List<com.franco.dev.domain.rrhh.LiquidacionFinalItem> items = liquidacionFinalService.findItems(liquidacionFinalId);
+        // Mismo interruptor y texto que el recibo mensual (#764): una fila para las compras a credito.
+        if (configuracionRrhhService.consolidarCuotasCredito()) {
+            items = com.franco.dev.service.rrhh.builder.ReciboAgrupador.consolidarCuotasCreditoFinal(
+                    items, configuracionRrhhService.descripcionComprasCredito());
+        }
         List<FiniquitoRow> filas = new ArrayList<>();
-        for (com.franco.dev.domain.rrhh.LiquidacionFinalItem it : liquidacionFinalService.findItems(liquidacionFinalId)) {
+        for (com.franco.dev.domain.rrhh.LiquidacionFinalItem it : items) {
             String concepto = ReciboLiquidacionService.conMonedaOrigen(it.getDescripcion() != null ? it.getDescripcion()
                     : (it.getConcepto() != null ? it.getConcepto().name() : ""), it.getMoneda(), it.getMontoMoneda(), lf.getMoneda());
             boolean esDescuento = it.getTipo() == com.franco.dev.domain.rrhh.enums.LiquidacionItemTipo.DESCUENTO;
-            // Guaraníes sin decimales; los descuentos entre paréntesis (restan).
+            // Guaraníes sin decimales; los descuentos con un menos (restan).
             String montoStr = formatoGs.format(it.getMonto() != null ? it.getMonto() : BigDecimal.ZERO);
-            if (esDescuento) montoStr = "(" + montoStr + ")";
+            if (esDescuento) montoStr = "-" + montoStr;
             filas.add(new FiniquitoRow(concepto, montoStr));
         }
         if (filas.isEmpty()) filas.add(new FiniquitoRow("SIN ITEMS", "0"));

@@ -39,12 +39,8 @@ public class DocumentoElectronicoService extends CrudService<DocumentoElectronic
         return repository.findByEstado(estado);
     }
 
-    public List<DocumentoElectronico> findByLoteDeIdAndSucursalIdAndEstado(Long loteId, Long sucursalId, EstadoDE estado) {
-        return repository.findByLoteDeIdAndSucursalIdAndEstado(loteId, sucursalId, estado);
-    }
-
-    public List<DocumentoElectronico> findByLoteDeIdList(Long loteId) {
-        return repository.findByLoteDeIdAndSucursalIdAndEstado(loteId, null, null);
+    public List<DocumentoElectronico> findByLoteDeIdAndSucursalId(Long loteId, Long sucursalId) {
+        return repository.findByLoteDeIdAndSucursalId(loteId, sucursalId);
     }
 
     public List<DocumentoElectronico> findByIdIn(List<Long> ids) {
@@ -107,6 +103,11 @@ public class DocumentoElectronicoService extends CrudService<DocumentoElectronic
         documentoElectronico.setActivo(true);
         documentoElectronico.setEstado(EstadoDE.PENDIENTE);
         return documentoElectronico;
+    }
+
+    /** @return true si este llamado paso el DE de RECHAZADO a PENDIENTE; false si otro se adelanto. */
+    public boolean reclamarRechazado(Long id, Long sucursalId) {
+        return repository.reclamarRechazado(id, sucursalId) == 1;
     }
 
     public Optional<DocumentoElectronico> findByNotaCreditoId(Long notaCreditoId, Long sucursalId) {

@@ -50,7 +50,8 @@ public interface ChequeRepository extends HelperRepository<Cheque, Long> {
      * {@code Pageable}; el cheque con el número exacto ({@code exacto}, '' si el texto no es un número) va primero
      * para que el tope no lo deje afuera.
      */
-    @Query("select c from Cheque c " +
+    /** El filtro del tablero (sin el {@code from}): lo comparten la lista con tope y la paginada. */
+    String WHERE_TABLERO =
             "where (case when :tipoFecha = 'EMISION' then coalesce(c.fechaEntrega, c.creadoEn) " +
             "            when :tipoFecha = 'COBRO' then c.fechaCobro else c.fechaPago end) between :desde and :hasta " +
             "and (:cuentaId is null or c.cuentaBancaria.id = :cuentaId) " +
@@ -59,8 +60,12 @@ public interface ChequeRepository extends HelperRepository<Cheque, Long> {
             "and (:proveedorId is null or c.proveedor.id = :proveedorId) " +
             "and (:texto is null or str(c.numero) like :texto " +
             "     or upper(translate(c.beneficiario, '" + ACENTOS + "', '" + SIN_ACENTOS + "')) like :texto " +
-            "     or upper(translate(c.concepto, '" + ACENTOS + "', '" + SIN_ACENTOS + "')) like :texto) " +
-            "order by case when str(c.numero) = :exacto then 0 else 1 end, c.id desc")
+            "     or upper(translate(c.concepto, '" + ACENTOS + "', '" + SIN_ACENTOS + "')) like :texto) ";
+
+    /** El cheque con el Nº exacto primero (desk #767). */
+    String EXACTO_PRIMERO = "order by case when str(c.numero) = :exacto then 0 else 1 end";
+
+    @Query("select c from Cheque c " + WHERE_TABLERO + EXACTO_PRIMERO + ", c.id desc")
     List<Cheque> filtrarTablero(@Param("tipoFecha") String tipoFecha,
                                 @Param("desde") java.time.LocalDateTime desde,
                                 @Param("hasta") java.time.LocalDateTime hasta,
@@ -72,6 +77,26 @@ public interface ChequeRepository extends HelperRepository<Cheque, Long> {
                                 @Param("texto") String texto,
                                 @Param("exacto") String exacto,
                                 org.springframework.data.domain.Pageable tope);
+
+    /**
+     * El tablero paginado: el mismo filtro, sin {@code order by}: todo el orden (Nº exacto primero, columna, id) lo pone
+     * el {@code Sort} del {@code Pageable}. Spring no reconoce un {@code order by case …} ya escrito y agregaba otro.
+     * Los joins son para ordenar por chequera y beneficiario (alias {@code ch} y {@code pe}); son N a 1 y {@code left}:
+     * no duplican ni pierden cheques.
+     */
+    @Query(value = "select c from Cheque c left join c.chequera ch left join c.proveedor pr left join pr.persona pe "
+            + WHERE_TABLERO,
+            countQuery = "select count(c) from Cheque c " + WHERE_TABLERO)
+    org.springframework.data.domain.Page<Cheque> paginarTablero(@Param("tipoFecha") String tipoFecha,
+                                                               @Param("desde") java.time.LocalDateTime desde,
+                                                               @Param("hasta") java.time.LocalDateTime hasta,
+                                                               @Param("cuentaId") Long cuentaId,
+                                                               @Param("chequeraId") Long chequeraId,
+                                                               @Param("todosLosEstados") boolean todosLosEstados,
+                                                               @Param("estados") java.util.Collection<com.franco.dev.domain.financiero.enums.EstadoCheque> estados,
+                                                               @Param("proveedorId") Long proveedorId,
+                                                               @Param("texto") String texto,
+                                                               org.springframework.data.domain.Pageable pagina);
 
     /** Números con cheque de una chequera desde {@code desde} (un cheque renumerado puede ocupar uno futuro). */
     @Query("select c.numero from Cheque c where c.chequera.id = :chequeraId and c.numero >= :desde")

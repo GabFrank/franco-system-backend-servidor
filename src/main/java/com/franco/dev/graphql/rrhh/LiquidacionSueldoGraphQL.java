@@ -42,6 +42,17 @@ public class LiquidacionSueldoGraphQL implements GraphQLQueryResolver, GraphQLMu
         return service.findById(id);
     }
 
+    @Autowired
+    private com.franco.dev.service.rrhh.ConfiguracionRrhhService configuracionRrhhService;
+
+    /** Agrupacion de las cuotas de convenio en pantalla. Con el permiso de ver liquidaciones, no el de configuracion. */
+    public com.franco.dev.service.rrhh.dto.LiquidacionAgrupacionCredito liquidacionAgrupacionCredito() {
+        alcance.requireVer();
+        return new com.franco.dev.service.rrhh.dto.LiquidacionAgrupacionCredito(
+                configuracionRrhhService.consolidarCuotasCredito(),
+                configuracionRrhhService.descripcionComprasCredito());
+    }
+
     /** Buscador de funcionarios del rol acotado: solo los de las sucursales a su cargo. */
     public List<com.franco.dev.domain.personas.Funcionario> funcionariosACargo(String texto, Boolean soloActivos) {
         seg.requireAnyRole(seg.SUCURSAL);

@@ -43,7 +43,7 @@ class ReceptorExtranjeroCentralTest {
 
     @Test
     void elReceptorB2FSeLeeDelXmlDeLaFactura() {
-        TgDatRec r = SifenReceptorDesdeXml.receptorB2F(xmlFactura(4));
+        TgDatRec r = SifenReceptorDesdeXml.receptor(xmlFactura(4));
         assertEquals(TiTiOpe.B2F, r.getiTiOpe());
         assertEquals(TiNatRec.NO_CONTRIBUYENTE, r.getiNatRec());
         assertEquals(PaisType.BRA, r.getcPaisRec());
@@ -54,10 +54,9 @@ class ReceptorExtranjeroCentralTest {
     }
 
     @Test
-    void unaFacturaQueNoEsB2FOUnXmlIlegibleNoCambianNada() {
-        assertNull(SifenReceptorDesdeXml.receptorB2F(xmlFactura(2)));
-        assertNull(SifenReceptorDesdeXml.receptorB2F("<no-cierra"));
-        assertNull(SifenReceptorDesdeXml.receptorB2F(null));
+    void unXmlIlegibleNoCambiaNada() {
+        assertNull(SifenReceptorDesdeXml.receptor("<no-cierra"));
+        assertNull(SifenReceptorDesdeXml.receptor(null));
     }
 
     private SifenService service(EstadoEvento nominacion, String xml) {
@@ -86,17 +85,16 @@ class ReceptorExtranjeroCentralTest {
 
     @Test
     void laNotaDeCreditoUsaElReceptorB2FDeLaFactura() {
-        TgDatRec r = service(null, xmlFactura(4)).receptorB2FDeLaFactura(nota(), CDC);
+        TgDatRec r = service(null, xmlFactura(4)).receptorDeLaFactura(nota().getFacturaLegalId(), nota().getSucursalId(), CDC);
         assertEquals(PaisType.BRA, r.getcPaisRec());
         assertEquals(TiTiOpe.B2F, r.getiTiOpe());
         // una nominacion rechazada no cambio el receptor
-        assertNotNull(service(EstadoEvento.RECHAZADO, xmlFactura(4)).receptorB2FDeLaFactura(nota(), CDC));
+        assertNotNull(service(EstadoEvento.RECHAZADO, xmlFactura(4)).receptorDeLaFactura(nota().getFacturaLegalId(), nota().getSucursalId(), CDC));
     }
 
     @Test
     void conUnaNominacionAprobadaVaElSnapshotDeLaNota() {
-        assertNull(service(EstadoEvento.APROBADO, xmlFactura(4)).receptorB2FDeLaFactura(nota(), CDC));
-        assertNull(service(null, xmlFactura(2)).receptorB2FDeLaFactura(nota(), CDC));
+        assertNull(service(EstadoEvento.APROBADO, xmlFactura(4)).receptorDeLaFactura(nota().getFacturaLegalId(), nota().getSucursalId(), CDC));
     }
 
     private ClienteGraphQL resolver(ClienteService clientes) {

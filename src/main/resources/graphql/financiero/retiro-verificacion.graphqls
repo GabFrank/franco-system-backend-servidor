@@ -155,6 +155,18 @@ extend type Mutation {
     "Deshace una verificación ya acreditada: el que recibe también se puede equivocar."
     anularVerificacionRetiro(verificacionId: ID!, motivo: String): RetiroVerificacion
 
+    """
+    Corrige el conteo de una verificación ya acreditada: la anula y verifica de nuevo con lo contado ahora, en
+    la misma caja y en una sola transacción. Devuelve la verificación nueva. Se rechaza si el caso del retiro ya
+    se resolvió con veredicto.
+    """
+    corregirVerificacionRetiro(
+        verificacionId: ID!
+        conteos: [ConteoRetiroMonedaInput!]!
+        rapida: Boolean
+        observacion: String
+    ): RetiroVerificacion
+
     asignarRetiroCaso(casoId: ID!, usuarioId: ID!): RetiroCaso
     "Devuelve el caso a ABIERTO: se tomó por error o no corresponde."
     soltarRetiroCaso(casoId: ID!): RetiroCaso

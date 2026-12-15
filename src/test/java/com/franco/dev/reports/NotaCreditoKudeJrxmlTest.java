@@ -160,6 +160,27 @@ class NotaCreditoKudeJrxmlTest {
         assertEquals("0982700027", p.get("telefonoEmisor"));
     }
 
+    /** #769: la Sucursal KM2 (establecimiento 021) imprimía 001-001-…, que no es la serie de su CDC. */
+    @Test
+    void elNumeroLlevaElEstablecimientoDeLaSucursal() throws Exception {
+        TimbradoDetalle detalle = timbrado();
+        com.franco.dev.domain.empresarial.Sucursal sucursal = new com.franco.dev.domain.empresarial.Sucursal();
+        sucursal.setCodigoEstablecimientoFactura("21");
+        detalle.setSucursal(sucursal);
+
+        var p = new KudeNotaCreditoService().parametros(nota(null, null), detalle, documentoElectronico(), CDC_FACTURA);
+        assertEquals("021-001-0000007", p.get("numeroNotaCredito"));
+        String texto = textoDe(new KudeNotaCreditoService().llenar(nota(null, null), items(), detalle,
+                documentoElectronico(), CDC_FACTURA));
+        assertTrue(texto.contains("021-001-0000007"), "el KuDE no imprime la serie de la sucursal");
+    }
+
+    @Test
+    void sinTimbradoElNumeroSaleConLaSerieDeSiempre() {
+        var p = new KudeNotaCreditoService().parametros(nota(null, null), null, documentoElectronico(), CDC_FACTURA);
+        assertEquals("001-001-0000007", p.get("numeroNotaCredito"));
+    }
+
     @Test
     void enGuaraniesNoSeInformaTipoDeCambio() {
         KudeNotaCreditoService service = new KudeNotaCreditoService();
@@ -268,4 +289,24 @@ class NotaCreditoKudeJrxmlTest {
         de.setUrlQr("https://ekuatia.set.gov.py/consultas-test/qr?nVersion=150&Id=" + CDC_NOTA);
         return de;
     }
+
+    /** El KuDE muestra el receptor que la nota declaro a SIFEN (el de su factura), con el DV del RUC. */
+    @Test
+    void elReceptorSaleDelDocumentoElectronicoNoDelSnapshot() {
+        com.franco.dev.domain.financiero.NotaCredito nota = nota(null, null);
+        nota.setNombre("VENTURIO SOCIEDAD ANONIMA");
+        nota.setRuc("80162932");
+        com.franco.dev.domain.financiero.DocumentoElectronico de = documentoElectronico();
+        de.setXmlOriginal(com.franco.dev.service.sifen.util.SifenReceptorDesdeXmlTest.FACTURA_VENTURIO);
+
+        var p = new KudeNotaCreditoService().parametros(nota, timbrado(), de, CDC_FACTURA);
+
+        assertEquals("80162932-2", p.get("rucCliente"));
+        assertEquals("VENTURIO SOCIEDAD ANONIMA", p.get("nombreCliente"));
+
+        // sin XML legible, el snapshot de la nota, como antes
+        de.setXmlOriginal(null);
+        assertEquals("80162932", new KudeNotaCreditoService().parametros(nota, timbrado(), de, CDC_FACTURA).get("rucCliente"));
+    }
+
 }

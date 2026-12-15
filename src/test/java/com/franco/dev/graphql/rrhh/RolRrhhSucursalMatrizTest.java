@@ -31,6 +31,8 @@ class RolRrhhSucursalMatrizTest {
             "LiquidacionSueldoGraphQL.liquidacionSueldo",
             "LiquidacionSueldoGraphQL.funcionariosACargo",
             "LiquidacionSueldoGraphQL.imprimirReciboLiquidacion",
+            // #764: solo dos valores de configuracion (agrupar y texto), sin datos de ningun funcionario.
+            "LiquidacionSueldoGraphQL.liquidacionAgrupacionCredito",
             "LiquidacionSueldoGraphQL.liquidacionesPorFuncionario",
             "LiquidacionSueldoGraphQL.liquidacionesPage",
             "LiquidacionSueldoGraphQL.liquidacionItems",

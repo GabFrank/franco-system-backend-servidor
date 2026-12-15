@@ -28,6 +28,20 @@ public class ConfiguracionRrhhService extends CrudService<ConfiguracionRrhh, Con
         return repository;
     }
 
+    /** Clave que agrupa las cuotas de compras a credito en una fila (pantalla y recibos, #764). */
+    public static final String CLAVE_CONSOLIDAR_CREDITO = "LIQUIDACION_CONSOLIDAR_CUOTAS_CREDITO";
+    /** Texto de esa fila en esta instancia: «COMPRAS EN LA BODEGA», «COMPRAS EN LA FARMACIA». */
+    public static final String CLAVE_DESCRIPCION_CREDITO = "LIQUIDACION_DESCRIPCION_COMPRAS_CREDITO";
+
+    public boolean consolidarCuotasCredito() {
+        return getBoolean(CLAVE_CONSOLIDAR_CREDITO, false);
+    }
+
+    public String descripcionComprasCredito() {
+        return getString(CLAVE_DESCRIPCION_CREDITO,
+                com.franco.dev.service.rrhh.builder.ReciboAgrupador.DESCRIPCION_POR_DEFECTO);
+    }
+
     /**
      * Registra el cambio de valor de un parametro. Se llama desde el resolver ANTES
      * de persistir, porque despues ya no se puede saber cual era el valor anterior.

@@ -117,7 +117,7 @@ class TesoreriaReporteServiceTest {
         SolicitudPago sp = new SolicitudPago();
         sp.setId(id);
         sp.setEstado(estado);
-        sp.setMontoTotal(montoTotal);
+        sp.setMontoTotal(montoTotal == null ? null : java.math.BigDecimal.valueOf(montoTotal));
         sp.setMontoPagado(montoPagado);
         sp.setFechaPagoPropuesta(fechaPagoPropuesta);
         return sp;

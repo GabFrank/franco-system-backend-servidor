@@ -2,6 +2,7 @@
 <!-- Created with Jaspersoft Studio version 6.21.5.final using JasperReports Library version 6.21.5-74d586df47b25dbd05bd0957999819196e59934a  -->
 <jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd" name="reporte-ventas-detallado" pageWidth="842" pageHeight="595" orientation="Landscape" whenNoDataType="AllSectionsNoDetail" columnWidth="802" leftMargin="20" rightMargin="20" topMargin="20" bottomMargin="20" isFloatColumnFooter="true" uuid="b2c3d4e5-f6a7-8901-bcde-f12345678901">
 	<subDataset name="ItemsDataset" uuid="c1a2b3c4-d5e6-4f7a-8b9c-0d1e2f3a4b01">
+		<parameter name="patronMonto" class="java.lang.String"/>
 		<field name="producto" class="java.lang.String"/>
 		<field name="presentacion" class="java.lang.String"/>
 		<field name="cantidad" class="java.lang.Double"/>
@@ -11,6 +12,7 @@
 		<field name="total" class="java.lang.Double"/>
 	</subDataset>
 	<subDataset name="MovimientosDataset" uuid="c1a2b3c4-d5e6-4f7a-8b9c-0d1e2f3a4b02">
+		<parameter name="patronMonto" class="java.lang.String"/>
 		<field name="operacion" class="java.lang.String"/>
 		<field name="formaPago" class="java.lang.String"/>
 		<field name="moneda" class="java.lang.String"/>
@@ -46,6 +48,10 @@
 	<parameter name="totalCanceladas" class="java.lang.Double"/>
 	<parameter name="cantidadVentas" class="java.lang.Long"/>
 	<parameter name="filtroIdVenta" class="java.lang.String"/>
+	<parameter name="moneda" class="java.lang.String">
+		<defaultValueExpression><![CDATA["Gs."]]></defaultValueExpression>
+	</parameter>
+	<parameter name="patronMonto" class="java.lang.String"/>
 	<queryString>
 		<![CDATA[]]>
 	</queryString>
@@ -75,13 +81,13 @@
 				<reportElement x="10" y="51" width="100" height="76" uuid="11111111-1111-1111-1111-111111111101"/>
 				<imageExpression><![CDATA[$P{logo}]]></imageExpression>
 			</image>
-			<staticText>
+			<textField>
 				<reportElement x="0" y="0" width="802" height="20" uuid="11111111-1111-1111-1111-111111111102"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle">
 					<font fontName="Verdana" size="14" isBold="true"/>
 				</textElement>
-				<text><![CDATA[Reporte Detallado de Ventas]]></text>
-			</staticText>
+				<textFieldExpression><![CDATA["Reporte Detallado de Ventas" + ("Gs.".equals($P{moneda}) ? "" : " en " + $P{moneda})]]></textFieldExpression>
+			</textField>
 			<rectangle>
 				<reportElement x="120" y="32" width="449" height="114" uuid="11111111-1111-1111-1111-111111111107"/>
 				<graphicElement>
@@ -285,103 +291,110 @@
 				</textElement>
 				<textFieldExpression><![CDATA[$P{cantidadVentas}]]></textFieldExpression>
 			</textField>
-			<staticText>
+			<textField>
 				<reportElement x="590" y="53" width="110" height="12" uuid="11111111-1111-1111-1111-111111111125"/>
 				<textElement>
 					<font fontName="Verdana" size="9"/>
 				</textElement>
-				<text><![CDATA[Efectivo (Gs.):]]></text>
-			</staticText>
+				<textFieldExpression><![CDATA["Efectivo (" + $P{moneda} + "):"]]></textFieldExpression>
+			</textField>
 			<textField pattern="#,###">
 				<reportElement x="704" y="53" width="86" height="12" uuid="11111111-1111-1111-1111-111111111126"/>
 				<textElement textAlignment="Right">
 					<font fontName="Verdana" size="9"/>
 				</textElement>
 				<textFieldExpression><![CDATA[$P{totalEfectivo}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,###"]]></patternExpression>
 			</textField>
-			<staticText>
+			<textField>
 				<reportElement x="590" y="65" width="110" height="12" uuid="11111111-1111-1111-1111-111111111127"/>
 				<textElement>
 					<font fontName="Verdana" size="9"/>
 				</textElement>
-				<text><![CDATA[Tarjeta (Gs.):]]></text>
-			</staticText>
+				<textFieldExpression><![CDATA["Tarjeta (" + $P{moneda} + "):"]]></textFieldExpression>
+			</textField>
 			<textField pattern="#,###">
 				<reportElement x="704" y="65" width="86" height="12" uuid="11111111-1111-1111-1111-111111111128"/>
 				<textElement textAlignment="Right">
 					<font fontName="Verdana" size="9"/>
 				</textElement>
 				<textFieldExpression><![CDATA[$P{totalTarjeta}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,###"]]></patternExpression>
 			</textField>
-			<staticText>
+			<textField>
 				<reportElement x="590" y="77" width="110" height="12" uuid="11111111-1111-1111-1111-111111111129"/>
 				<textElement>
 					<font fontName="Verdana" size="9"/>
 				</textElement>
-				<text><![CDATA[Convenio (Gs.):]]></text>
-			</staticText>
+				<textFieldExpression><![CDATA["Convenio (" + $P{moneda} + "):"]]></textFieldExpression>
+			</textField>
 			<textField pattern="#,###">
 				<reportElement x="704" y="77" width="86" height="12" uuid="11111111-1111-1111-1111-111111111130"/>
 				<textElement textAlignment="Right">
 					<font fontName="Verdana" size="9"/>
 				</textElement>
 				<textFieldExpression><![CDATA[$P{totalConvenio}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,###"]]></patternExpression>
 			</textField>
-			<staticText>
+			<textField>
 				<reportElement x="590" y="89" width="110" height="12" uuid="11111111-1111-1111-1111-111111111131"/>
 				<textElement>
 					<font fontName="Verdana" size="9"/>
 				</textElement>
-				<text><![CDATA[Transferencia (Gs.):]]></text>
-			</staticText>
+				<textFieldExpression><![CDATA["Transferencia (" + $P{moneda} + "):"]]></textFieldExpression>
+			</textField>
 			<textField pattern="#,###">
 				<reportElement x="704" y="89" width="86" height="12" uuid="11111111-1111-1111-1111-111111111132"/>
 				<textElement textAlignment="Right">
 					<font fontName="Verdana" size="9"/>
 				</textElement>
 				<textFieldExpression><![CDATA[$P{totalTransferencia}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,###"]]></patternExpression>
 			</textField>
-			<staticText>
+			<textField>
 				<reportElement x="590" y="101" width="110" height="12" uuid="11111111-1111-1111-1111-111111111145"/>
 				<textElement>
 					<font fontName="Verdana" size="9"/>
 				</textElement>
-				<text><![CDATA[Descuentos (Gs.):]]></text>
-			</staticText>
+				<textFieldExpression><![CDATA["Descuentos (" + $P{moneda} + "):"]]></textFieldExpression>
+			</textField>
 			<textField pattern="#,###">
 				<reportElement x="704" y="101" width="86" height="12" uuid="11111111-1111-1111-1111-111111111146"/>
 				<textElement textAlignment="Right">
 					<font fontName="Verdana" size="9"/>
 				</textElement>
 				<textFieldExpression><![CDATA[$P{totalDescuentos}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,###"]]></patternExpression>
 			</textField>
-			<staticText>
+			<textField>
 				<reportElement x="590" y="113" width="110" height="12" uuid="11111111-1111-1111-1111-111111111147"/>
 				<textElement>
 					<font fontName="Verdana" size="9"/>
 				</textElement>
-				<text><![CDATA[Canceladas (Gs.):]]></text>
-			</staticText>
+				<textFieldExpression><![CDATA["Canceladas (" + $P{moneda} + "):"]]></textFieldExpression>
+			</textField>
 			<textField pattern="#,###">
 				<reportElement x="704" y="113" width="86" height="12" uuid="11111111-1111-1111-1111-111111111148"/>
 				<textElement textAlignment="Right">
 					<font fontName="Verdana" size="9"/>
 				</textElement>
 				<textFieldExpression><![CDATA[$P{totalCanceladas}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,###"]]></patternExpression>
 			</textField>
-			<staticText>
+			<textField>
 				<reportElement x="590" y="129" width="110" height="12" uuid="11111111-1111-1111-1111-111111111143"/>
 				<textElement>
 					<font fontName="Verdana" size="9" isBold="true"/>
 				</textElement>
-				<text><![CDATA[TOTAL (Gs.):]]></text>
-			</staticText>
+				<textFieldExpression><![CDATA["TOTAL (" + $P{moneda} + "):"]]></textFieldExpression>
+			</textField>
 			<textField pattern="#,###">
 				<reportElement x="704" y="129" width="86" height="12" uuid="11111111-1111-1111-1111-111111111144"/>
 				<textElement textAlignment="Right">
 					<font fontName="Verdana" size="9" isBold="true"/>
 				</textElement>
 				<textFieldExpression><![CDATA[$P{totalGeneral}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,###"]]></patternExpression>
 			</textField>
 			<staticText>
 				<reportElement x="130" y="113" width="58" height="12" uuid="11111111-1111-1111-1111-111111111103"/>
@@ -480,6 +493,7 @@
 					<font fontName="Verdana" size="8" isBold="true"/>
 				</textElement>
 				<textFieldExpression><![CDATA[$F{totalGs}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,###"]]></patternExpression>
 			</textField>
 			<rectangle>
 				<reportElement positionType="Float" mode="Opaque" x="0" y="16" width="802" height="12" backcolor="#37474F" uuid="33333333-2222-1111-1111-300900000001"/>
@@ -545,6 +559,9 @@
 				<reportElement positionType="Float" x="0" y="38" width="802" height="11" uuid="33333333-3333-1111-1111-333333333317"/>
 				<jr:list xmlns:jr="http://jasperreports.sourceforge.net/jasperreports/components" xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports/components http://jasperreports.sourceforge.net/xsd/components.xsd" printOrder="Vertical">
 					<datasetRun subDataset="ItemsDataset" uuid="c2a2b3c4-d5e6-4f7a-8b9c-0d1e2f3a4b21">
+						<datasetParameter name="patronMonto">
+							<datasetParameterExpression><![CDATA[$P{patronMonto}]]></datasetParameterExpression>
+						</datasetParameter>
 						<dataSourceExpression><![CDATA[$F{itemsDataSource}]]></dataSourceExpression>
 					</datasetRun>
 					<jr:listContents height="11" width="802">
@@ -575,6 +592,7 @@
 								<font fontName="Verdana" size="7"/>
 							</textElement>
 							<textFieldExpression><![CDATA[$F{precio}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,##0"]]></patternExpression>
 						</textField>
 						<textField pattern="#,##0" isBlankWhenNull="true">
 							<reportElement x="500" y="0" width="90" height="11" uuid="33333333-4444-1111-1111-333333333322"/>
@@ -582,6 +600,7 @@
 								<font fontName="Verdana" size="7"/>
 							</textElement>
 							<textFieldExpression><![CDATA[$F{precioCosto}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,##0"]]></patternExpression>
 						</textField>
 						<textField pattern="#,##0" isBlankWhenNull="true">
 							<reportElement x="590" y="0" width="100" height="11" uuid="33333333-4444-1111-1111-333333333323"/>
@@ -589,6 +608,7 @@
 								<font fontName="Verdana" size="7"/>
 							</textElement>
 							<textFieldExpression><![CDATA[$F{costoTotal}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,##0"]]></patternExpression>
 						</textField>
 						<textField pattern="#,##0" isBlankWhenNull="true">
 							<reportElement x="690" y="0" width="112" height="11" uuid="33333333-4444-1111-1111-333333333324"/>
@@ -596,6 +616,7 @@
 								<font fontName="Verdana" size="7"/>
 							</textElement>
 							<textFieldExpression><![CDATA[$F{total}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,##0"]]></patternExpression>
 						</textField>
 					</jr:listContents>
 				</jr:list>
@@ -638,17 +659,20 @@
 				</textElement>
 				<text><![CDATA[Valor en Moneda]]></text>
 			</staticText>
-			<staticText>
+			<textField>
 				<reportElement positionType="Float" x="630" y="62" width="172" height="9" uuid="33333333-2222-1111-1111-333333333335"/>
 				<textElement textAlignment="Right">
 					<font fontName="Verdana" size="7" isBold="true"/>
 				</textElement>
-				<text><![CDATA[Valor en Gs]]></text>
-			</staticText>
+				<textFieldExpression><![CDATA["Gs.".equals($P{moneda}) ? "Valor en Gs" : "Valor en " + $P{moneda}]]></textFieldExpression>
+			</textField>
 			<componentElement>
 				<reportElement positionType="Float" x="0" y="71" width="802" height="11" uuid="33333333-3333-1111-1111-333333333336"/>
 				<jr:list xmlns:jr="http://jasperreports.sourceforge.net/jasperreports/components" xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports/components http://jasperreports.sourceforge.net/xsd/components.xsd" printOrder="Vertical">
 					<datasetRun subDataset="MovimientosDataset" uuid="c2a2b3c4-d5e6-4f7a-8b9c-0d1e2f3a4b22">
+						<datasetParameter name="patronMonto">
+							<datasetParameterExpression><![CDATA[$P{patronMonto}]]></datasetParameterExpression>
+						</datasetParameter>
 						<dataSourceExpression><![CDATA[$F{movimientosDataSource}]]></dataSourceExpression>
 					</datasetRun>
 					<jr:listContents height="11" width="802">
@@ -686,6 +710,7 @@
 								<font fontName="Verdana" size="7"/>
 							</textElement>
 							<textFieldExpression><![CDATA[$F{valorEnGs}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,##0"]]></patternExpression>
 						</textField>
 					</jr:listContents>
 				</jr:list>
@@ -768,19 +793,20 @@
 					</textElement>
 					<textFieldExpression><![CDATA[$F{responsable}]]></textFieldExpression>
 				</textField>
-				<staticText>
+				<textField>
 					<reportElement x="0" y="10" width="150" height="10" uuid="33333333-5555-1111-1111-333333333361"/>
 					<textElement>
 						<font fontName="Verdana" size="7"/>
 					</textElement>
-					<text><![CDATA[Costo total venta (Gs.):]]></text>
-				</staticText>
+					<textFieldExpression><![CDATA["Costo total venta (" + $P{moneda} + "):"]]></textFieldExpression>
+				</textField>
 				<textField pattern="#,##0" isBlankWhenNull="true">
 					<reportElement x="150" y="10" width="120" height="10" uuid="33333333-5555-1111-1111-333333333362"/>
 					<textElement textAlignment="Right">
 						<font fontName="Verdana" size="7"/>
 					</textElement>
 					<textFieldExpression><![CDATA[$F{costoTotalVenta}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,##0"]]></patternExpression>
 				</textField>
 				<staticText>
 					<reportElement x="0" y="20" width="150" height="10" uuid="33333333-5555-1111-1111-333333333363"/>
@@ -824,47 +850,50 @@
 					</textElement>
 					<textFieldExpression><![CDATA[$F{totalRecibidoDs}]]></textFieldExpression>
 				</textField>
-				<staticText>
+				<textField>
 					<reportElement x="532" y="10" width="150" height="10" uuid="33333333-5555-1111-1111-333333333369"/>
 					<textElement>
 						<font fontName="Verdana" size="7"/>
 					</textElement>
-					<text><![CDATA[Total descuento (Gs.):]]></text>
-				</staticText>
+					<textFieldExpression><![CDATA["Total descuento (" + $P{moneda} + "):"]]></textFieldExpression>
+				</textField>
 				<textField pattern="#,##0" isBlankWhenNull="true">
 					<reportElement x="682" y="10" width="120" height="10" uuid="33333333-5555-1111-1111-333333333370"/>
 					<textElement textAlignment="Right">
 						<font fontName="Verdana" size="7"/>
 					</textElement>
 					<textFieldExpression><![CDATA[$F{totalDescuento}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,##0"]]></patternExpression>
 				</textField>
-				<staticText>
+				<textField>
 					<reportElement x="532" y="20" width="150" height="10" uuid="33333333-5555-1111-1111-333333333371"/>
 					<textElement>
 						<font fontName="Verdana" size="7"/>
 					</textElement>
-					<text><![CDATA[Total aumento (Gs.):]]></text>
-				</staticText>
+					<textFieldExpression><![CDATA["Total aumento (" + $P{moneda} + "):"]]></textFieldExpression>
+				</textField>
 				<textField pattern="#,##0" isBlankWhenNull="true">
 					<reportElement x="682" y="20" width="120" height="10" uuid="33333333-5555-1111-1111-333333333372"/>
 					<textElement textAlignment="Right">
 						<font fontName="Verdana" size="7"/>
 					</textElement>
 					<textFieldExpression><![CDATA[$F{totalAumento}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,##0"]]></patternExpression>
 				</textField>
-				<staticText>
+				<textField>
 					<reportElement x="532" y="30" width="150" height="10" uuid="33333333-5555-1111-1111-333333333373"/>
 					<textElement>
 						<font fontName="Verdana" size="7" isBold="true"/>
 					</textElement>
-					<text><![CDATA[Total final (Gs.):]]></text>
-				</staticText>
+					<textFieldExpression><![CDATA["Total final (" + $P{moneda} + "):"]]></textFieldExpression>
+				</textField>
 				<textField pattern="#,##0" isBlankWhenNull="true">
 					<reportElement x="682" y="30" width="120" height="10" uuid="33333333-5555-1111-1111-333333333374"/>
 					<textElement textAlignment="Right">
 						<font fontName="Verdana" size="7" isBold="true"/>
 					</textElement>
 					<textFieldExpression><![CDATA[$F{totalFinal}]]></textFieldExpression>
+				<patternExpression><![CDATA[$P{patronMonto} != null ? $P{patronMonto} : "#,##0"]]></patternExpression>
 				</textField>
 			</frame>
 			<line>

@@ -92,7 +92,8 @@ class MovimientoStockIdPorSecuenciaTest {
                 mock(SucursalService.class),
                 mock(MovimientoStockLoteService.class),
                 mock(LoteFefoService.class),
-                mock(TransferenciaItemLoteService.class));
+                mock(TransferenciaItemLoteService.class),
+                mock(SaldoInventarioConsulta.class));
     }
 
     private MovimientoStockLoteService servicioLote(MovimientoStockLoteRepository repository) {

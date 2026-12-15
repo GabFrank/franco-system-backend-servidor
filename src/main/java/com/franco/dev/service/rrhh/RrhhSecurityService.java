@@ -108,4 +108,16 @@ public class RrhhSecurityService {
             throw new GraphQLException("No autorizado: se requiere un rol de RRHH para ver estos datos.");
         }
     }
+
+    /** true si {@code usuarioId} es el usuario de la sesion. */
+    public boolean esUsuarioActual(Long usuarioId) {
+        if (usuarioId == null) return false;
+        Usuario u = currentUsuario();
+        return u != null && usuarioId.equals(u.getId());
+    }
+
+    /** Lo propio se lee sin rol; lo de otro usuario (o de todos, con {@code usuarioId} null) pide {@link #requireVer}. */
+    public void requireVerOPropio(Long usuarioId) {
+        if (!esUsuarioActual(usuarioId)) requireVer();
+    }
 }

@@ -115,7 +115,7 @@ public class KudeNotaCreditoService {
         com.roshka.sifen.core.fields.request.de.TgDatRec receptor = de != null
                 ? com.franco.dev.service.sifen.util.SifenReceptorDesdeXml.receptor(de.getXmlOriginal()) : null;
         p.put("nombreCliente", texto(receptor != null ? receptor.getdNomRec() : nota.getNombre()));
-        p.put("rucCliente", texto(receptor != null ? documento(receptor) : nota.getRuc()));
+        p.put("rucCliente", texto(receptor != null ? com.franco.dev.service.sifen.util.SifenReceptorDesdeXml.documento(receptor) : nota.getRuc()));
         p.put("direccionCliente", texto(receptor != null && receptor.getdDirRec() != null
                 ? receptor.getdDirRec() : nota.getDireccion()));
 
@@ -185,7 +185,10 @@ public class KudeNotaCreditoService {
                 // se queda el valor por defecto
             }
         }
-        return "001-" + puntoExpedicion + "-" + String.format("%07d", nota.getNumeroNotaCredito());
+        // El mismo establecimiento que el XML (SifenNotaCreditoBuilder): el de la sucursal, no 001 fijo.
+        String establecimiento = SifenTimbradoHelper.codigoEstablecimiento(
+                timbradoDetalle != null ? timbradoDetalle.getSucursal() : null);
+        return establecimiento + "-" + puntoExpedicion + "-" + String.format("%07d", nota.getNumeroNotaCredito());
     }
 
     private static String direccionEmisor(TimbradoDetalle detalle) {
@@ -200,11 +203,6 @@ public class KudeNotaCreditoService {
             sb.append(detalle.getDepartamento());
         }
         return sb.toString();
-    }
-
-    private static String documento(com.roshka.sifen.core.fields.request.de.TgDatRec r) {
-        return r.getiNatRec() == com.roshka.sifen.core.types.TiNatRec.CONTRIBUYENTE
-                ? r.getdRucRec() + "-" + r.getdDVRec() : r.getdNumIDRec();
     }
 
     private static BigDecimal suma(BigDecimal uno, BigDecimal dos) {

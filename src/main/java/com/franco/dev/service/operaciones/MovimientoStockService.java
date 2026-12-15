@@ -55,6 +55,10 @@ public class MovimientoStockService extends CrudService<MovimientoStock, Movimie
     @Autowired
     private TransferenciaItemLoteService transferenciaItemLoteService;
 
+    /** Listados de saldos del control de inventario: una sola suma por pagina (#676). */
+    @Autowired
+    private SaldoInventarioConsulta saldoInventarioConsulta;
+
     @Override
     public MovimientoStockRepository getRepository() {
         return repository;
@@ -620,17 +624,17 @@ public class MovimientoStockService extends CrudService<MovimientoStock, Movimie
 
     public Page<ProductoSaldoDto> findProductosConCantidadPositiva(Long sucursalId, Long productoId,
             Pageable pageable) {
-        return repository.findProductosConCantidadPositiva(sucursalId, productoId, pageable);
+        return saldoInventarioConsulta.conCantidadPositiva(sucursalId, productoId, pageable);
     }
 
     public Page<ProductoSaldoDto> findProductosConCantidadNegativa(Long sucursalId, Long productoId,
             Pageable pageable) {
-        return repository.findProductosConCantidadNegativa(sucursalId, productoId, pageable);
+        return saldoInventarioConsulta.conCantidadNegativa(sucursalId, productoId, pageable);
     }
 
     public Page<ProductoSaldoDto> findProductosFaltantes(Long sucursalId, Long productoId, LocalDateTime fechaInicio,
             LocalDateTime fechaFin, Pageable pageable) {
-        return repository.findProductosFaltantes(sucursalId, productoId, fechaInicio, fechaFin, pageable);
+        return saldoInventarioConsulta.faltantes(sucursalId, productoId, fechaInicio, fechaFin, pageable);
     }
 
 }

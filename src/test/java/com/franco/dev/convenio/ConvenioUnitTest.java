@@ -218,6 +218,29 @@ class ConvenioUnitTest {
     }
 
     @Test
+    void conLiquidacionEnElSistemaNoSeRegistraElDescuentoManual() {
+        org.springframework.jdbc.core.JdbcTemplate jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
+        when(jdbc.queryForObject(contains("liquida_en_sistema"), eq(Boolean.class), eq(1L))).thenReturn(true);
+        VentaRedDescuentos d = new VentaRedDescuentos(jdbc, mock(BandejaSalidaService.class));
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> d.descuentoManual(1L, "2026-12", null));
+        assertTrue(e.getMessage().contains("liquidación de sueldos del sistema"));
+        assertTrue(mockingDetails(jdbc).getInvocations().stream().noneMatch(inv -> inv.getMethod().getName().equals("queryForList")));
+    }
+
+    @Test
+    void lasComprasDeUnParManualNoEntranEnLaLiquidacion() {
+        org.springframework.jdbc.core.JdbcTemplate jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
+        VentaRedDescuentos d = new VentaRedDescuentos(jdbc, mock(BandejaSalidaService.class));
+        d.planificar(5L, "2026-12", new java.math.BigDecimal("100"), "MENSUAL", 1L);
+        d.reintegros(5L, "MENSUAL", 1L);
+        java.util.List<String> sqls = new java.util.ArrayList<>();
+        for (org.mockito.invocation.Invocation inv : mockingDetails(jdbc).getInvocations())
+            if (inv.getMethod().getName().equals("queryForList")) sqls.add(String.valueOf((Object) inv.getArgument(0)));
+        assertEquals(2, sqls.size());
+        for (String sql : sqls) assertTrue(sql.contains(VentaRedDescuentos.LIQUIDA_EN_SISTEMA), sql);
+    }
+
+    @Test
     void laBandejaSeEnviaEnElOrdenEnQueSeEncolo() {
         BandejaSalidaService bandeja = mock(BandejaSalidaService.class);
         EmpresaParService empresas = mock(EmpresaParService.class);

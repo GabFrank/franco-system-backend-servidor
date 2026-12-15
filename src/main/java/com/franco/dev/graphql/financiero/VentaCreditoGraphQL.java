@@ -481,7 +481,7 @@ public class VentaCreditoGraphQL implements GraphQLQueryResolver, GraphQLMutatio
             escpos.writeLF(valorDs);
             escpos.writeLF("--------------------------------");
             for (int x = 0; x < itens.size(); x++) {
-                escpos.writeLF(center, "PAGARE A LA ORDEN " + x + 1 + "/" + itens.size());
+                escpos.writeLF(center, "PAGARE A LA ORDEN " + (x + 1) + "/" + itens.size());
                 escpos.feed(1);
                 escpos.write("Total Gs: ");
                 String valorPagare = NumberFormat.getNumberInstance(Locale.GERMAN)

@@ -100,12 +100,13 @@ public class CreditoConvenioService {
     /**
      * Lo descontado por la red sobre la venta de esta cuota, imputado a sus cuotas en orden (la venta viaja entera; el
      * descuento llega por venta). A esta cuota le toca lo que sobra después de cubrir las anteriores.
+     * Si la venta se corrigió a un monto menor («Corregir monto»), la diferencia tampoco se cobra: deja de ocupar crédito.
      */
     private BigDecimal descontadoPorLaRed(VentaCreditoCuota c) {
         if (jdbc == null || c.getId() == null) return BigDecimal.ZERO;
         BigDecimal r = jdbc.queryForObject("select coalesce((with v as (select vr.venta_credito_id, vr.sucursal_id,"
                 + "   coalesce((select sum(d.monto_descontado) from convenio.venta_red_descuento d where d.venta_red_id = vr.id"
-                + "     and d.rol = 'VENDEDORA' and d.vigente), 0) as descontado"
+                + "     and d.rol = 'VENDEDORA' and d.vigente), 0) + greatest(0, vr.monto_original - vr.monto) as descontado"
                 + "   from convenio.venta_red vr join financiero.venta_credito_cuota q on q.venta_credito_id = vr.venta_credito_id"
                 + "     and q.sucursal_id = vr.sucursal_id where vr.rol = 'VENDEDORA' and q.id = ? and q.sucursal_id = ?),"
                 + " previas as (select coalesce(sum(q.valor), 0) as antes from financiero.venta_credito_cuota q, v"

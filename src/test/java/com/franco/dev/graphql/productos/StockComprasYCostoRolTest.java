@@ -231,8 +231,8 @@ class StockComprasYCostoRolTest {
         ProductoGraphQL r = new ObjenesisStd().newInstance(ProductoGraphQL.class);
         ReflectionTestUtils.setField(r, "seg", new PrecioSecurityFalso("EDITAR PRODUCTOS", "VER PRECIO COSTO"));
 
-        assertThrows(GraphQLException.class, () -> r.lucroPorProducto(null, null, null, 1L, null, null, null, null));
+        assertThrows(GraphQLException.class, () -> r.lucroPorProducto(null, null, null, 1L, null, null, null, null, null));
         assertThrows(GraphQLException.class,
-                () -> r.lucroPorProductoList(null, null, null, null, null, null, null, null, null));
+                () -> r.lucroPorProductoList(null, null, null, null, null, null, null, null, null, null));
     }
 }

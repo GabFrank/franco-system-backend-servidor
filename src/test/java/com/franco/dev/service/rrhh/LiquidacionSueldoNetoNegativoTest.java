@@ -150,7 +150,6 @@ class LiquidacionSueldoNetoNegativoTest {
         liq.setPeriodo("2026-09");
         liq.setMoneda(gs);
         liq.setEstado(LiquidacionSueldoEstado.APROBADA);
-        liq.setRevisadoEn(java.time.LocalDateTime.now()); // sin «Revisado» no se paga (16/12/2026)
         liq.setTotalHaberes(new BigDecimal("8"));
         liq.setTotalDescuentos(new BigDecimal("1000008"));
         liq.setTotalNeto(new BigDecimal("-1000000"));

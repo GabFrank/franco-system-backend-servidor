@@ -112,7 +112,7 @@ public class LiquidacionAutoScheduler {
                     liquidaciones.rearmarConvenioDe(id);
                     r.rearmadas++;
                 }
-                liquidaciones.aprobar(id, null);
+                liquidaciones.aprobarAutomatica(id);
                 r.aprobadas++;
             } catch (RuntimeException e) {
                 r.sinAprobar.add(id + ": " + e.getMessage());

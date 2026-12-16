@@ -43,6 +43,8 @@ type LiquidacionSueldo {
     estado: LiquidacionSueldoEstado
     aprobadoPor: Usuario
     fechaAprobacion: Date
+    # La aprobo el sistema el dia 1: necesita la marca Revisado para pagarse.
+    aprobacionAutomatica: Boolean
     revisadoEn: Date
     revisadoPor: Usuario
     fechaPago: Date

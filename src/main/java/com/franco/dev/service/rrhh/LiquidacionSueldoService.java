@@ -737,6 +737,16 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
 
     @Transactional
     public LiquidacionSueldo aprobar(Long id, Long aprobadoPorId) {
+        return aprobar(id, aprobadoPorId, false);
+    }
+
+    /** La aprobación del día 1: sin persona que apruebe, queda marcada y pide «Revisado» para pagarse. */
+    @Transactional
+    public LiquidacionSueldo aprobarAutomatica(Long id) {
+        return aprobar(id, null, true);
+    }
+
+    private LiquidacionSueldo aprobar(Long id, Long aprobadoPorId, boolean automatica) {
         LiquidacionSueldo liq = repository.findById(id).orElseThrow(() -> new GraphQLException("Liquidacion no encontrada"));
         if (liq.getEstado() != LiquidacionSueldoEstado.BORRADOR) throw new GraphQLException("Solo se aprueba desde BORRADOR");
         // Aprobada con neto negativo no se puede pagar ni cerrar: sus vales no se marcan
@@ -744,6 +754,7 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
         exigirNetoNoNegativo(liq);
         liq.setEstado(LiquidacionSueldoEstado.APROBADA);
         liq.setFechaAprobacion(LocalDateTime.now());
+        liq.setAprobacionAutomatica(automatica);
         if (aprobadoPorId != null) liq.setAprobadoPor(usuarioService.findById(aprobadoPorId).orElse(null));
         // Red de convenios (16/12): el descuento se avisa al aprobar; la vendedora devuelve el crédito ahí.
         com.franco.dev.convenio.VentaRedDescuentos red = creditoConvenioService == null ? null : creditoConvenioService.ventaRed();
@@ -765,11 +776,12 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
     }
 
     /**
-     * Sin la marca de RRHH no se paga (16/12/2026): el día 1 se aprueban todas solas para liberar el crédito, y la
-     * revisión queda como este paso aparte. Lo comparten pagar y el pago por tesorería.
+     * Sin la marca de RRHH no se paga la que aprobó el sistema (16/12/2026): el día 1 se aprueban todas solas para
+     * liberar el crédito, y la revisión queda como este paso aparte. La aprobada a mano ya la revisó quien la aprobó.
+     * Lo comparten pagar y el pago por tesorería.
      */
     public static void exigirRevisada(LiquidacionSueldo liq) {
-        if (liq.getRevisadoEn() == null) {
+        if (Boolean.TRUE.equals(liq.getAprobacionAutomatica()) && liq.getRevisadoEn() == null) {
             throw new GraphQLException("La liquidacion #" + liq.getId() + " no esta revisada por RRHH:"
                     + " falta marcarla como revisada antes de pagarla.");
         }
@@ -814,6 +826,7 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
         liq.setEstado(LiquidacionSueldoEstado.BORRADOR);
         liq.setFechaAprobacion(null);
         liq.setAprobadoPor(null);
+        liq.setAprobacionAutomatica(false);
         liq.setRevisadoEn(null);
         liq.setRevisadoPor(null);
         // Vuelve a borrador: se retira el aviso y la vendedora vuelve a ocupar el crédito.

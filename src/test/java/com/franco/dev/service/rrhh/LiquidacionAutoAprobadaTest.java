@@ -77,23 +77,23 @@ class LiquidacionAutoAprobadaTest {
         assertEquals(3, r.aprobadas);
         verify(liq).rearmarConvenioDe(100L);
         verify(liq, never()).rearmarConvenioDe(101L);
-        verify(liq).aprobar(100L, null);
-        verify(liq).aprobar(101L, null);
-        verify(liq).aprobar(102L, null);
+        verify(liq).aprobarAutomatica(100L);
+        verify(liq).aprobarAutomatica(101L);
+        verify(liq).aprobarAutomatica(102L);
     }
 
     @Test
     void la_que_falla_queda_en_borrador_y_no_frena_a_las_demas() {
         LiquidacionSueldoService liq = mock(LiquidacionSueldoService.class);
         JdbcTemplate jdbc = jdbc(Collections.emptyList(), Arrays.asList(fila(1, true), fila(2, true)));
-        doThrow(new GraphQLException("neto negativo")).when(liq).aprobar(1L, null);
+        doThrow(new GraphQLException("neto negativo")).when(liq).aprobarAutomatica(1L);
 
         LiquidacionAutoScheduler.Resultado r = new LiquidacionAutoScheduler(true, liq, jdbc).ejecutar(cerrado);
 
         assertEquals(1, r.aprobadas);
         assertEquals(1, r.sinAprobar.size());
         assertTrue(r.sinAprobar.get(0).startsWith("1:"));
-        verify(liq).aprobar(2L, null);
+        verify(liq).aprobarAutomatica(2L);
     }
 
     @Test
@@ -104,13 +104,16 @@ class LiquidacionAutoAprobadaTest {
         String enCurso = YearMonth.now(ZoneId.of("America/Asuncion")).toString();
         assertThrows(GraphQLException.class, () -> new LiquidacionAutoScheduler(true, liq, jdbc).ejecutar(enCurso));
         assertThrows(GraphQLException.class, () -> new LiquidacionAutoScheduler(true, liq, jdbc).ejecutar("2099-01"));
-        verify(liq, never()).aprobar(anyLong(), any());
+        verify(liq, never()).aprobarAutomatica(anyLong());
     }
 
     @Test
     void sin_marca_de_revisado_no_se_paga() {
         LiquidacionSueldo l = new LiquidacionSueldo();
         l.setId(5L);
+        // Aprobada a mano: se paga como hoy, sin marca (el desktop viejo no la tiene).
+        LiquidacionSueldoService.exigirRevisada(l);
+        l.setAprobacionAutomatica(true);
         assertThrows(GraphQLException.class, () -> LiquidacionSueldoService.exigirRevisada(l));
         l.setRevisadoEn(java.time.LocalDateTime.now());
         LiquidacionSueldoService.exigirRevisada(l);
@@ -121,6 +124,7 @@ class LiquidacionAutoAprobadaTest {
         LiquidacionSueldo l = new LiquidacionSueldo();
         l.setId(6L);
         l.setEstado(LiquidacionSueldoEstado.APROBADA);
+        l.setAprobacionAutomatica(true);
         l.setTotalNeto(BigDecimal.TEN);
         when(repository.findById(6L)).thenReturn(Optional.of(l));
         GraphQLException e = assertThrows(GraphQLException.class, () -> service.pagar(6L, 1L));
@@ -153,9 +157,32 @@ class LiquidacionAutoAprobadaTest {
         l.setRevisadoEn(java.time.LocalDateTime.now());
         l.setRevisadoPor(new Usuario());
         when(repository.findById(10L)).thenReturn(Optional.of(l));
+        l.setAprobacionAutomatica(true);
         service.volverBorrador(10L);
+        assertEquals(Boolean.FALSE, l.getAprobacionAutomatica());
         assertNull(l.getRevisadoEn());
         assertNull(l.getRevisadoPor());
+    }
+
+    @Test
+    void aprobar_automatica_queda_marcada_y_la_manual_no() {
+        LiquidacionSueldo a = new LiquidacionSueldo();
+        a.setId(12L);
+        a.setEstado(LiquidacionSueldoEstado.BORRADOR);
+        a.setTotalNeto(BigDecimal.TEN);
+        when(repository.findById(12L)).thenReturn(Optional.of(a));
+        service.aprobarAutomatica(12L);
+        assertEquals(LiquidacionSueldoEstado.APROBADA, a.getEstado());
+        assertEquals(Boolean.TRUE, a.getAprobacionAutomatica());
+        assertNull(a.getAprobadoPor());
+
+        LiquidacionSueldo m = new LiquidacionSueldo();
+        m.setId(13L);
+        m.setEstado(LiquidacionSueldoEstado.BORRADOR);
+        m.setTotalNeto(BigDecimal.TEN);
+        when(repository.findById(13L)).thenReturn(Optional.of(m));
+        service.aprobar(13L, null);
+        assertEquals(Boolean.FALSE, m.getAprobacionAutomatica());
     }
 
     @Test

@@ -32,4 +32,6 @@ public class PagoRrhhPendienteDto {
     private String funcionarioNombre;
     /** Solo LIQUIDACION: tiene la marca «Revisado» de RRHH, sin la que no se paga (16/12/2026). Los demás: null. */
     private Boolean revisada;
+    /** Solo LIQUIDACION: la aprobó el sistema y todavía no está revisada, así que no se puede pagar. */
+    private Boolean requiereRevision;
 }

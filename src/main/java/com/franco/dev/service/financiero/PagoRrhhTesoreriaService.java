@@ -208,6 +208,7 @@ public class PagoRrhhTesoreriaService {
         d.setSaldoPendiente(saldoPendiente(l.getTotalNeto(), l.getSolicitudPagoId()));
         d.setDescripcion(descripcionLiquidacion(l));
         d.setRevisada(l.getRevisadoEn() != null);
+        d.setRequiereRevision(Boolean.TRUE.equals(l.getAprobacionAutomatica()) && l.getRevisadoEn() == null);
         d.setMoneda(l.getMoneda() != null ? l.getMoneda() : monedaPrincipal());
         return d;
     }

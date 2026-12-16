@@ -81,7 +81,11 @@ public class LiquidacionSueldo implements Identifiable<Long> {
     @Column(name = "fecha_pago")
     private LocalDateTime fechaPago;
 
-    /** Marca de RRHH: revisada. Sin ella no se paga (16/12/2026: el día 1 se aprueban todas solas). */
+    /** La aprobó el sistema el día 1 (no una persona): sin la marca «Revisado» no se paga. */
+    @Column(name = "aprobacion_automatica", nullable = false)
+    private Boolean aprobacionAutomatica = false;
+
+    /** Marca de RRHH: revisada. Obligatoria para pagar las aprobadas por el sistema (16/12/2026). */
     @Column(name = "revisado_en")
     private LocalDateTime revisadoEn;
 

@@ -291,8 +291,9 @@ class ConvenioVentaRedIT {
         assertEquals(0, bJdbc.queryForObject("select count(*) from convenio.bandeja_salida where empresa_par_id = ? and estado <> 'ENVIADO'",
                 Integer.class, PAR_EN_BODEGA));
         monto(120000, fJdbc.queryForObject("select sum(monto_descontado) from convenio.venta_red_descuento where rol = 'VENDEDORA' and vigente", BigDecimal.class));
-        // Decisión 4b: el crédito en la vendedora se repone al generar el borrador, por lo que entró en el descuento.
-        assertEquals(470000.0, saldoEnFarmacia(a[1]), 0.001);
+        // El descuento del borrador no cobra la venta: el crédito en la vendedora no vuelve hasta que se cobre
+        // (se deshizo la decisión 4b, 2026-12-16).
+        assertEquals(350000.0, saldoEnFarmacia(a[1]), 0.001);
         // Anexo del recibo: una fila por venta con lo descontado y el remanente (prioridad por fecha).
         List<Map<String, Object>> anexo = bDescuentos.anexo("MENSUAL", -1L);
         assertEquals(2, anexo.size());

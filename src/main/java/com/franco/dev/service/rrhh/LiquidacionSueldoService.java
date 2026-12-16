@@ -764,6 +764,49 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
         }
     }
 
+    /**
+     * Sin la marca de RRHH no se paga (16/12/2026): el día 1 se aprueban todas solas para liberar el crédito, y la
+     * revisión queda como este paso aparte. Lo comparten pagar y el pago por tesorería.
+     */
+    public static void exigirRevisada(LiquidacionSueldo liq) {
+        if (liq.getRevisadoEn() == null) {
+            throw new GraphQLException("La liquidacion #" + liq.getId() + " no esta revisada por RRHH:"
+                    + " falta marcarla como revisada antes de pagarla.");
+        }
+    }
+
+    /** RRHH marca la liquidación APROBADA como revisada (queda quién y cuándo). */
+    @Transactional
+    public LiquidacionSueldo marcarRevisada(Long id, Usuario usuario) {
+        LiquidacionSueldo liq = repository.findById(id).orElseThrow(() -> new GraphQLException("Liquidacion no encontrada"));
+        if (liq.getEstado() != LiquidacionSueldoEstado.APROBADA) throw new GraphQLException("Solo se marca como revisada una APROBADA");
+        liq.setRevisadoEn(LocalDateTime.now());
+        liq.setRevisadoPor(usuario);
+        return repository.save(liq);
+    }
+
+    @Transactional
+    public LiquidacionSueldo desmarcarRevisada(Long id) {
+        LiquidacionSueldo liq = repository.findById(id).orElseThrow(() -> new GraphQLException("Liquidacion no encontrada"));
+        if (liq.getEstado() != LiquidacionSueldoEstado.APROBADA) throw new GraphQLException("Solo se desmarca una APROBADA");
+        liq.setRevisadoEn(null);
+        liq.setRevisadoPor(null);
+        return repository.save(liq);
+    }
+
+    /**
+     * Vuelve a armar las cuotas de convenio y la red de un BORRADOR (lo usa la aprobación automática del día 1: un
+     * borrador armado a mitad de mes no tiene las compras posteriores). No toca los demás ítems.
+     */
+    @Transactional
+    public LiquidacionSueldo rearmarConvenioDe(Long id) {
+        LiquidacionSueldo liq = repository.findById(id).orElseThrow(() -> new GraphQLException("Liquidacion no encontrada"));
+        if (liq.getEstado() != LiquidacionSueldoEstado.BORRADOR) throw new GraphQLException("Solo se rearma un BORRADOR");
+        rearmarConvenio(monedas(liq), liq);
+        aplicarTotales(liq, itemRepository.findByLiquidacionIdOrderByIdAsc(liq.getId()));
+        return repository.save(liq);
+    }
+
     @Transactional
     public LiquidacionSueldo volverBorrador(Long id) {
         LiquidacionSueldo liq = repository.findById(id).orElseThrow(() -> new GraphQLException("Liquidacion no encontrada"));
@@ -771,6 +814,8 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
         liq.setEstado(LiquidacionSueldoEstado.BORRADOR);
         liq.setFechaAprobacion(null);
         liq.setAprobadoPor(null);
+        liq.setRevisadoEn(null);
+        liq.setRevisadoPor(null);
         // Vuelve a borrador: se retira el aviso y la vendedora vuelve a ocupar el crédito.
         com.franco.dev.convenio.VentaRedDescuentos red = creditoConvenioService == null ? null : creditoConvenioService.ventaRed();
         if (red != null) red.retirarAviso("MENSUAL", liq.getId(), "VUELTA_A_BORRADOR");
@@ -786,6 +831,7 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
     public LiquidacionSueldo pagar(Long id, Long cajaVirtualId) {
         LiquidacionSueldo liq = repository.findById(id).orElseThrow(() -> new GraphQLException("Liquidacion no encontrada"));
         if (liq.getEstado() != LiquidacionSueldoEstado.APROBADA) throw new GraphQLException("Solo se paga una liquidacion APROBADA");
+        exigirRevisada(liq);
         // Sin este corte el egreso se postea con la cantidad negada (EGRESO entra por
         // abs().negate()) y termina sacando de la caja justamente la plata que habria que cobrar.
         exigirNetoNoNegativo(liq);
@@ -852,6 +898,8 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
             aplicarEfectosCruzados(liq, false);
         }
         revertirRed(liq);
+        liq.setRevisadoEn(null);
+        liq.setRevisadoPor(null);
         liq.setEstado(LiquidacionSueldoEstado.ANULADA);
         return repository.save(liq);
     }

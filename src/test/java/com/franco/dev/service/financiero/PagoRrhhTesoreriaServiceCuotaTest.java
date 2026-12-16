@@ -63,6 +63,7 @@ class PagoRrhhTesoreriaServiceCuotaTest {
         LiquidacionSueldo l = new LiquidacionSueldo();
         l.setId(id);
         l.setEstado(LiquidacionSueldoEstado.APROBADA);
+        l.setRevisadoEn(java.time.LocalDateTime.now()); // sin «Revisado» no se paga (16/12/2026)
         l.setTotalNeto(BigDecimal.valueOf(neto));
         l.setMoneda(gs);
         l.setSolicitudPagoId(solicitudId);

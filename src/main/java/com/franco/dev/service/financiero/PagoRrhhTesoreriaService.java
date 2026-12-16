@@ -254,6 +254,7 @@ public class PagoRrhhTesoreriaService {
                             + l.getEstado() + ")");
                 }
                 com.franco.dev.service.rrhh.LiquidacionSueldoService.exigirNetoNoNegativo(l);
+                com.franco.dev.service.rrhh.LiquidacionSueldoService.exigirRevisada(l);
                 // Antes de crear la obligacion y de que el motor postee: cuotas cobradas por caja despues del
                 // borrador se cobrarian dos veces (issue #300).
                 prestamoCuotaDescuentoService.validarLiquidacion(id);

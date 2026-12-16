@@ -141,12 +141,12 @@ public class LiquidacionSueldoGraphQL implements GraphQLQueryResolver, GraphQLMu
     }
 
     public LiquidacionSueldo marcarLiquidacionRevisada(Long id) {
-        seg.requireAnyRole(seg.LIQUIDAR, seg.APROBAR);
+        seg.requireAnyRole("RRHH GESTIONAR"); // la revisión es de RRHH, no de quien liquida o aprueba (plan 16/12; ADMIN pasa siempre)
         return service.marcarRevisada(id, seg.currentUsuario());
     }
 
     public LiquidacionSueldo desmarcarLiquidacionRevisada(Long id) {
-        seg.requireAnyRole(seg.LIQUIDAR, seg.APROBAR);
+        seg.requireAnyRole("RRHH GESTIONAR"); // la revisión es de RRHH, no de quien liquida o aprueba (plan 16/12; ADMIN pasa siempre)
         return service.desmarcarRevisada(id);
     }
 

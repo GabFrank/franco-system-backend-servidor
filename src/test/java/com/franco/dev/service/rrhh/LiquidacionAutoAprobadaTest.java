@@ -158,7 +158,21 @@ class LiquidacionAutoAprobadaTest {
         assertNull(l.getRevisadoPor());
     }
 
-    /** JdbcTemplate falso: la consulta de funcionarios sin liquidación y la de borradores del período. */
+    @Test
+    void anular_borra_la_marca() {
+        LiquidacionSueldo l = new LiquidacionSueldo();
+        l.setId(11L);
+        l.setEstado(LiquidacionSueldoEstado.APROBADA);
+        l.setRevisadoEn(java.time.LocalDateTime.now());
+        l.setRevisadoPor(new Usuario());
+        when(repository.findById(11L)).thenReturn(Optional.of(l));
+        service.anular(11L);
+        assertEquals(LiquidacionSueldoEstado.ANULADA, l.getEstado());
+        assertNull(l.getRevisadoEn());
+        assertNull(l.getRevisadoPor());
+    }
+
+    /** JdbcTemplate falso:la consulta de funcionarios sin liquidación y la de borradores del período. */
     private static JdbcTemplate jdbc(List<Long> sinLiquidacion, List<Map<String, Object>> borradores) {
         return mock(JdbcTemplate.class, inv -> {
             if (!"queryForList".equals(inv.getMethod().getName())) return null;

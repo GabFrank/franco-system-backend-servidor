@@ -99,11 +99,21 @@ public interface ChequeRepository extends HelperRepository<Cheque, Long> {
                                                                org.springframework.data.domain.Pageable pagina);
 
     /** Números con cheque de una chequera desde {@code desde} (un cheque renumerado puede ocupar uno futuro). */
-    @Query("select c.numero from Cheque c where c.chequera.id = :chequeraId and c.numero >= :desde")
+    /** Sin los anulados que liberaron su número (issue #786). */
+    @Query("select c.numero from Cheque c where c.chequera.id = :chequeraId and c.numero >= :desde"
+            + " and (c.numeroLiberado is null or c.numeroLiberado = false)")
     List<Double> numerosDesde(@Param("chequeraId") Long chequeraId, @Param("desde") Double desde);
 
-    /** El cheque que tiene un número en una chequera, si hay. */
+    /** El cheque que tiene un número en una chequera, si hay. Puede devolver un anulado que liberó el número. */
     java.util.Optional<Cheque> findFirstByChequeraIdAndNumero(Long chequeraId, Double numero);
+
+    /**
+     * El cheque que OCUPA un número en una chequera (issue #786): no cuenta los anulados que lo liberaron. A lo sumo uno
+     * por el índice único; lista para no romper si faltara el índice.
+     */
+    @Query("select c from Cheque c where c.chequera.id = :chequeraId and c.numero = :numero"
+            + " and (c.numeroLiberado is null or c.numeroLiberado = false) order by c.id")
+    List<Cheque> ocupantesDelNumero(@Param("chequeraId") Long chequeraId, @Param("numero") Double numero);
 
     /** Los cheques de una emisión en cuotas, por número. */
     List<Cheque> findByLoteIdOrderByNumeroAsc(Long loteId);

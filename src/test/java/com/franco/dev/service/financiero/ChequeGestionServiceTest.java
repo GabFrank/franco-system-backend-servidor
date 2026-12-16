@@ -659,7 +659,7 @@ class ChequeGestionServiceTest {
     private Cheque chequeConNumero(long numero, EstadoCheque estado) {
         Cheque c = nuevo(estado == EstadoCheque.DIFERIDO); c.setId(9L); c.setNumero((double) numero); c.setEstado(estado);
         c.setCuentaBancaria(cuenta);
-        when(chequeRepository.findFirstByChequeraIdAndNumero(1L, (double) numero)).thenReturn(Optional.of(c));
+        when(chequeRepository.ocupantesDelNumero(1L, (double) numero)).thenReturn(java.util.Collections.singletonList(c));
         when(chequeRepository.lockById(9L)).thenReturn(Optional.of(c));
         return c;
     }
@@ -705,7 +705,7 @@ class ChequeGestionServiceTest {
     void renumerar_a_un_numero_ocupado_se_rechaza_y_a_uno_libre_mueve_el_cheque() {
         chequera.setRangoDesde(90.0);
         Cheque c = chequeConNumero(98, EstadoCheque.DIFERIDO);
-        when(chequeRepository.findFirstByChequeraIdAndNumero(1L, 99.0)).thenReturn(Optional.of(new Cheque()));
+        when(chequeRepository.ocupantesDelNumero(1L, 99.0)).thenReturn(java.util.Collections.singletonList(new Cheque()));
         assertThrows(GraphQLException.class, () -> service.inutilizar(1L, 98L, "x", RENUMERADO, 99L, null));
         service.inutilizar(1L, 98L, "hoja rota", RENUMERADO, 100L, null);
         assertEquals(100.0, c.getNumero());

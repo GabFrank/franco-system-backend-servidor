@@ -17,10 +17,17 @@ import java.util.UUID;
  * <ul>
  * <li>{@link #planificar}: un renglón por empresa par («COMPRAS EN &lt;par&gt; - &lt;periodo&gt;») con lo que entra del
  * neto disponible. Las ventas se toman de la más antigua a la más nueva sin importar el par (fecha, uuid).</li>
- * <li>{@link #sincronizar}: después de guardar los ítems, reparte cada renglón por venta (el anexo), deja como no vigentes
- * los descuentos anteriores de esa liquidación y encola DESCUENTO_REVERTIDO / DESCUENTO_APLICADO.</li>
- * <li>{@link #revertir}: al anular la liquidación o volver a armar sin la red.</li>
+ * <li>{@link #sincronizar}: después de guardar los ítems, reparte cada renglón por venta (el anexo) y deja como no
+ * vigentes los descuentos anteriores de esa liquidación. Quedan <b>previstos</b> ({@code avisado_en} NULL): no se avisa
+ * a nadie, porque el borrador y la aprobada todavía no cobran nada.</li>
+ * <li>{@link #avisarPago}: al pagar la liquidación encola DESCUENTO_APLICADO por cada previsto. Recién ahí la vendedora
+ * cuenta lo descontado y el crédito del funcionario vuelve (2026-12-16: antes se avisaba con el borrador y el crédito
+ * volvía sin que nadie hubiera cobrado).</li>
+ * <li>{@link #retirarAviso}: se deshace el pago (anulado en tesorería): encola DESCUENTO_REVERTIDO y el descuento vuelve
+ * a quedar previsto, con otro uuid, para avisarlo si se vuelve a pagar.</li>
+ * <li>{@link #revertir}: al anular la liquidación o volver a armar: DESCUENTO_REVERTIDO solo por los ya avisados.</li>
  * </ul>
+ * El descuento manual y «no descontar» se avisan en el acto: son la empresa declarando lo que ya decidió.
  * Solo entran ventas VIGENTE (EN_RECLAMO, PENDIENTE_VINCULO y NO_DESCONTAR no se descuentan al funcionario).
  */
 @Service
@@ -146,7 +153,7 @@ public class VentaRedDescuentos {
                 BigDecimal rem = (BigDecimal) v.get("remanente");
                 BigDecimal m = rem.min(resto);
                 aplicar(((Number) v.get("id")).longValue(), String.valueOf(v.get("uuid")), par, periodo, m, rem.subtract(m),
-                        true, liqTipo, liqId, itemId);
+                        true, liqTipo, liqId, itemId, false);
                 resto = resto.subtract(m);
             }
         }
@@ -155,7 +162,7 @@ public class VentaRedDescuentos {
     /** NO_DESCONTAR: la deuda se mantiene y el crédito se repone, sin ítem en la liquidación. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void noDescontar(Long ventaId, String ventaUuid, Long par, String periodo, BigDecimal monto) {
-        aplicar(ventaId, ventaUuid, par, periodo, monto, BigDecimal.ZERO, false, null, null, null);
+        aplicar(ventaId, ventaUuid, par, periodo, monto, BigDecimal.ZERO, false, null, null, null, true);
     }
 
     /** Descuento manual de un período (empleadora sin módulo de liquidación): todas las VIGENTE, salvo excepciones. */
@@ -174,7 +181,7 @@ public class VentaRedDescuentos {
             BigDecimal rem = (BigDecimal) v.get("remanente");
             if (rem.signum() <= 0 || (excepciones != null && excepciones.contains(String.valueOf(v.get("uuid"))))) continue;
             aplicar(((Number) v.get("id")).longValue(), String.valueOf(v.get("uuid")), par, periodo, rem, BigDecimal.ZERO,
-                    true, "MANUAL", null, null);
+                    true, "MANUAL", null, null, true);
             n++;
         }
         // Reintegros pendientes de este par: van al reporte del período para la planilla manual.
@@ -230,30 +237,87 @@ public class VentaRedDescuentos {
         }
     }
 
-    /** Revierte los descuentos vigentes de una liquidación (anulada o rearmada) y avisa a cada vendedora. */
+    /**
+     * Revierte los descuentos vigentes de una liquidación (anulada o rearmada). Avisa DESCUENTO_REVERTIDO solo por los
+     * que ya se habían avisado: un previsto nunca salió de esta empresa.
+     */
     @Transactional(propagation = Propagation.MANDATORY)
     public int revertir(String liqTipo, Long liqId, String motivo) {
         liberarReintegros(liqTipo, liqId);
-        List<Map<String, Object>> l = jdbc.queryForList("select d.id, d.uuid::text as uuid, v.empresa_par_id from convenio.venta_red_descuento d"
-                + " join convenio.venta_red v on v.id = d.venta_red_id where d.rol = 'EMPLEADORA' and d.vigente"
-                + " and d.liquidacion_tipo = ? and d.liquidacion_id = ? for update of d", liqTipo, liqId);
+        List<Map<String, Object>> l = jdbc.queryForList("select d.id, d.uuid::text as uuid, v.empresa_par_id, d.avisado_en"
+                + " from convenio.venta_red_descuento d join convenio.venta_red v on v.id = d.venta_red_id where d.rol = 'EMPLEADORA'"
+                + " and d.vigente and d.liquidacion_tipo = ? and d.liquidacion_id = ? for update of d", liqTipo, liqId);
         for (Map<String, Object> d : l) {
             jdbc.update("update convenio.venta_red_descuento set vigente = false, revertido_en = now() where id = ?", d.get("id"));
-            Map<String, Object> p = new LinkedHashMap<>();
-            p.put("descuentoUuid", d.get("uuid"));
-            p.put("motivo", motivo);
-            bandeja.encolar(((Number) d.get("empresa_par_id")).longValue(), DESCUENTO_REVERTIDO, p);
+            if (d.get("avisado_en") != null) avisarReversion(d, motivo);
         }
         return l.size();
     }
 
+    /**
+     * La liquidación se pagó: avisa DESCUENTO_APLICADO por cada descuento previsto. Idempotente (el pago por tesorería
+     * puede reentrar): los ya avisados no se repiten.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int avisarPago(String liqTipo, Long liqId) {
+        List<Map<String, Object>> l = jdbc.queryForList("select d.id, d.uuid::text as uuid, d.periodo, d.monto_descontado, d.remanente,"
+                + " d.descontado_al_funcionario, d.liquidacion_tipo, d.liquidacion_id, v.uuid::text as venta_uuid, v.empresa_par_id"
+                + " from convenio.venta_red_descuento d join convenio.venta_red v on v.id = d.venta_red_id where d.rol = 'EMPLEADORA'"
+                + " and d.vigente and d.avisado_en is null and d.liquidacion_tipo = ? and d.liquidacion_id = ? order by d.id for update of d",
+                liqTipo, liqId);
+        for (Map<String, Object> d : l) {
+            jdbc.update("update convenio.venta_red_descuento set avisado_en = now() where id = ?", d.get("id"));
+            String periodo = (String) d.get("periodo");
+            encolarAplicado(((Number) d.get("empresa_par_id")).longValue(), String.valueOf(d.get("uuid")), String.valueOf(d.get("venta_uuid")),
+                    periodo == null || periodo.isEmpty() ? null : periodo, (BigDecimal) d.get("monto_descontado"),
+                    (BigDecimal) d.get("remanente"), Boolean.TRUE.equals(d.get("descontado_al_funcionario")),
+                    (String) d.get("liquidacion_tipo"), d.get("liquidacion_id") == null ? null : ((Number) d.get("liquidacion_id")).longValue());
+        }
+        return l.size();
+    }
+
+    /**
+     * Se deshizo el pago de la liquidación (anulado en tesorería; vuelve a APROBADA o se anula): avisa DESCUENTO_REVERTIDO
+     * por los ya avisados y cada uno queda otra vez previsto, con otro uuid (la vendedora no acepta dos veces el mismo),
+     * para que {@link #avisarPago} lo vuelva a avisar si se paga de nuevo.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int retirarAviso(String liqTipo, Long liqId, String motivo) {
+        List<Map<String, Object>> l = jdbc.queryForList("select d.id, d.uuid::text as uuid, v.empresa_par_id from convenio.venta_red_descuento d"
+                + " join convenio.venta_red v on v.id = d.venta_red_id where d.rol = 'EMPLEADORA' and d.vigente and d.avisado_en is not null"
+                + " and d.liquidacion_tipo = ? and d.liquidacion_id = ? order by d.id for update of d", liqTipo, liqId);
+        for (Map<String, Object> d : l) {
+            jdbc.update("update convenio.venta_red_descuento set vigente = false, revertido_en = now() where id = ?", d.get("id"));
+            jdbc.update("insert into convenio.venta_red_descuento (uuid, rol, venta_red_id, periodo, monto_descontado, remanente,"
+                    + " descontado_al_funcionario, reintegro, liquidacion_tipo, liquidacion_id, liquidacion_item_id)"
+                    + " select cast(? as uuid), rol, venta_red_id, periodo, monto_descontado, remanente, descontado_al_funcionario, reintegro,"
+                    + " liquidacion_tipo, liquidacion_id, liquidacion_item_id from convenio.venta_red_descuento where id = ?",
+                    UUID.randomUUID().toString(), d.get("id"));
+            avisarReversion(d, motivo);
+        }
+        return l.size();
+    }
+
+    private void avisarReversion(Map<String, Object> d, String motivo) {
+        Map<String, Object> p = new LinkedHashMap<>();
+        p.put("descuentoUuid", d.get("uuid"));
+        p.put("motivo", motivo);
+        bandeja.encolar(((Number) d.get("empresa_par_id")).longValue(), DESCUENTO_REVERTIDO, p);
+    }
+
+    /** {@code avisar}: false = previsto (lo avisa {@link #avisarPago}); true = se avisa ya (manual, no descontar). */
     private void aplicar(Long ventaId, String ventaUuid, Long par, String periodo, BigDecimal monto, BigDecimal remanente,
-                         boolean alFuncionario, String liqTipo, Long liqId, Long itemId) {
+                         boolean alFuncionario, String liqTipo, Long liqId, Long itemId, boolean avisar) {
         String uuid = UUID.randomUUID().toString();
         jdbc.update("insert into convenio.venta_red_descuento (uuid, rol, venta_red_id, periodo, monto_descontado, remanente,"
-                + " descontado_al_funcionario, liquidacion_tipo, liquidacion_id, liquidacion_item_id) values"
-                + " (cast(? as uuid), 'EMPLEADORA', ?, ?, ?, ?, ?, ?, ?, ?)", uuid, ventaId, periodo == null ? "" : periodo,
-                monto, remanente, alFuncionario, liqTipo, liqId, itemId);
+                + " descontado_al_funcionario, liquidacion_tipo, liquidacion_id, liquidacion_item_id, avisado_en) values"
+                + " (cast(? as uuid), 'EMPLEADORA', ?, ?, ?, ?, ?, ?, ?, ?, case when ? then now() end)", uuid, ventaId,
+                periodo == null ? "" : periodo, monto, remanente, alFuncionario, liqTipo, liqId, itemId, avisar);
+        if (avisar) encolarAplicado(par, uuid, ventaUuid, periodo, monto, remanente, alFuncionario, liqTipo, liqId);
+    }
+
+    private void encolarAplicado(Long par, String uuid, String ventaUuid, String periodo, BigDecimal monto, BigDecimal remanente,
+                                 boolean alFuncionario, String liqTipo, Long liqId) {
         Map<String, Object> p = new LinkedHashMap<>();
         p.put("descuentoUuid", uuid);
         p.put("ventaUuid", ventaUuid);

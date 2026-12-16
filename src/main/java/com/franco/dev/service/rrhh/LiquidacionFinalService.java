@@ -832,6 +832,12 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
                     break;
             }
         }
+        // Red de convenios: la empresa que vendió recién cuenta el descuento (y devuelve el crédito) cuando se paga.
+        com.franco.dev.convenio.VentaRedDescuentos red = creditoConvenioService == null ? null : creditoConvenioService.ventaRed();
+        if (red != null) {
+            if (pagar) red.avisarPago("FINAL", lf.getId());
+            else red.retirarAviso("FINAL", lf.getId(), "PAGO_ANULADO");
+        }
     }
 
 

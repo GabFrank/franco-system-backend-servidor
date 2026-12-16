@@ -986,6 +986,12 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
                     break;
             }
         }
+        // Red de convenios: la empresa que vendió recién cuenta el descuento (y devuelve el crédito) cuando se paga.
+        com.franco.dev.convenio.VentaRedDescuentos red = creditoConvenioService == null ? null : creditoConvenioService.ventaRed();
+        if (red != null) {
+            if (pagar) red.avisarPago("MENSUAL", liq.getId());
+            else red.retirarAviso("MENSUAL", liq.getId(), "PAGO_ANULADO");
+        }
     }
 
     /** Genera borradores para todos los funcionarios activos en un periodo. */

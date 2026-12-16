@@ -831,10 +831,10 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
     public LiquidacionSueldo pagar(Long id, Long cajaVirtualId) {
         LiquidacionSueldo liq = repository.findById(id).orElseThrow(() -> new GraphQLException("Liquidacion no encontrada"));
         if (liq.getEstado() != LiquidacionSueldoEstado.APROBADA) throw new GraphQLException("Solo se paga una liquidacion APROBADA");
-        exigirRevisada(liq);
         // Sin este corte el egreso se postea con la cantidad negada (EGRESO entra por
         // abs().negate()) y termina sacando de la caja justamente la plata que habria que cobrar.
         exigirNetoNoNegativo(liq);
+        exigirRevisada(liq);
 
         // Antes de mover plata: si una cuota descontada se cobro por caja despues de generar el borrador,
         // el neto ya la trae descontada y pagar la cobraria dos veces (issue #300). Toma las cuotas con

@@ -194,6 +194,7 @@ class LiquidacionMonedaTest {
     void laCuotaDePrestamoEnRealesSePagaYSeRevierteEnReales() {
         service.generarBorrador(7L, "2026-11", 1L);
         liq.setEstado(LiquidacionSueldoEstado.APROBADA);
+        liq.setRevisadoEn(java.time.LocalDateTime.now()); // sin «Revisado» no se paga (16/12/2026)
 
         service.pagar(500L, 1L);
 

@@ -36,7 +36,8 @@ Datos obligatorios: documento, nacimiento, sexo, dirección, teléfono y ubicaci
 | Dirección, ubicación | sí | el funcionario, cuando quiera |
 | Teléfono | solo si está vacío | RRHH |
 | Sexo | sí | el funcionario |
-| Documento, nacimiento | solo si está vacío | RRHH |
+| Documento | no: lo carga RRHH | RRHH |
+| Nacimiento | solo si está vacío | RRHH |
 
 Un nacimiento 31/12/1969 o 01/01/1970 cuenta como vacío.
 
@@ -84,8 +85,8 @@ ON CONFLICT (clave) DO NOTHING;
 - `RrhhMobileService` (la persona sale siempre de la sesión, por `miId()`):
   - `misDatos`: los seis datos y la lista `faltantes`;
   - `guardarMisDatos`: solo toca lo que viene; rechaza cambiar un dato que ya está cargado y corrige RRHH, pero **acepta el
-    mismo valor** (documento con `sinDv(trim)`, nacimiento por día): si no, reintentar tras un corte quedaría trabado;
-  - valida antes de asignar: documento no usado por otra persona (hay `UNIQUE`, y el error de la base no se entiende),
+    mismo valor** (nacimiento por día): si no, reintentar tras un corte quedaría trabado;
+  - valida antes de asignar:
     nacimiento en el pasado, sexo `M`/`F`, teléfono con al menos 6 dígitos;
   - guarda persona con `PersonaService.save` (normaliza) y la ubicación con `ON CONFLICT (funcionario_id) DO UPDATE`, en la
     misma transacción.
@@ -103,7 +104,6 @@ type MisDatosMobile {
     faltantes: [String!]!
 }
 input MisDatosMobileInput {
-    documento: String
     nacimiento: String
     sexo: String
     direccion: String
@@ -120,7 +120,7 @@ En `funcionario-rrhh.graphqls`, para el legajo: `funcionarioUbicacionUrl(funcion
 
 Tests: `DatosFuncionarioTest` (cada faltante; enlaces válidos e inválidos, entre ellos `http`, `google.com.otro.com`,
 `https://google.com@otro.com`, `javascript:`, `/maps/../url` y texto sin enlace; coordenadas fuera de rango y (0,0)), `RrhhMobileDatosTest` (no pisa lo
-que no viene, rechaza documento cargado y documento ajeno, doble envío idéntico, nacimiento 1969 editable, usa la persona de la sesión), `DashboardRrhhIncompletosTest`.
+que no viene, doble envío idéntico, nacimiento 1969 editable, usa la persona de la sesión), `DashboardRrhhIncompletosTest`.
 
 ### E1.2 — Central: el pedido de vale
 
@@ -222,7 +222,7 @@ extranjeros y el recibo de sueldo; teléfono y sexo no viajan a SIFEN.
 ## Pruebas de runtime de E1
 
 Central 8081, PWA 4300 y desktop contra base local. Por pantalla: datos completos; faltan dos; faltan todos; GPS aceptado,
-denegado y poco preciso; enlace corto, largo, ajeno y texto compartido; documento de otra persona; pagar desde Caja Mayor el
+denegado y poco preciso; enlace corto, largo, ajeno y texto compartido; pagar desde Caja Mayor el
 vale pedido; confirmarlo desde RRHH y ver el responsable en la caja; legajo con y sin ubicación. GPS y pegado en un iPhone.
 
 ## Sin verificar
@@ -252,3 +252,12 @@ vale pedido; confirmarlo desde RRHH y ver el responsable en la caja; legajo con 
 | Enlace que sale de `/maps` al normalizarse | Se normaliza antes de validar |
 | Sin pantalla para aprobar un monto menor | Agregada a E2 |
 | RRHH SUCURSAL no ve la ubicación | Se deja así: la issue dice RRHH |
+
+## Auditoría del diff de E1 (paso 8, dos revisores independientes)
+
+| Hallazgo | Qué se hizo |
+|---|---|
+| El documento identifica a la persona en todo el sistema | Sale del formulario: lo carga solo RRHH |
+| Enlaces de `maps.google.com` fuera de Maps, o la portada sin lugar | Se rechazan, con test |
+| Nacimiento reciente por error, que después solo corrige RRHH | Edad mínima de 14 años |
+| Faltaban tests de la clave, de la persona de la sesión y de `crearConfirmado` | Agregados |

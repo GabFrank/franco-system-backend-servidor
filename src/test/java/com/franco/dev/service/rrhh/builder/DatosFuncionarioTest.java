@@ -76,6 +76,11 @@ class DatosFuncionarioTest {
             "https://www.google.com/maps/../url?q=https://otro.com",
             "https://www.google.com/maps/%2e%2e/url?q=https://otro.com",
             "https://goo.gl/AbC123",
+            "https://www.google.com/maps",
+            "https://www.google.com/maps/",
+            "https://maps.app.goo.gl",
+            "https://goo.gl/maps/",
+            "https://maps.google.com/url?q=https://otro.com",
             "https://www.google.com:8443/maps",
             "Mi casa https://maps.app.goo.gl/AbC123"})
     void rechazaLoDemas(String url) {

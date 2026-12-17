@@ -27,6 +27,8 @@ import java.util.stream.Collectors;
 public class MisDatosService {
 
     private static final int MIN_DIGITOS_TELEFONO = 6;
+    /** Edad minima para trabajar: mas cerca de hoy es un error al elegir el año, y despues solo lo corrige RRHH. */
+    private static final int MIN_EDAD = 14;
     private static final int MAX_TELEFONO = 30;
     private static final int MAX_DIRECCION = 300;
 
@@ -49,14 +51,14 @@ public class MisDatosService {
     }
 
     /**
-     * Guarda lo que viene con valor. Documento, nacimiento y telefono ya cargados los corrige RRHH; mandar el
-     * mismo valor se acepta, para que reintentar despues de un corte no quede trabado.
+     * Guarda lo que viene con valor. Nacimiento y telefono ya cargados los corrige RRHH; mandar el mismo valor
+     * se acepta, para que reintentar despues de un corte no quede trabado. El documento lo carga siempre RRHH:
+     * identifica a la persona en todo el sistema y aca nadie lo verificaria.
      */
     @Transactional
     public MisDatosMobileDto guardar(Funcionario f, MisDatosMobileInput in, Long usuarioId) {
         Persona p = f.getPersona();
         // Primero se valida todo: la persona esta en la sesion de Hibernate y asignarla ya la modifica.
-        String documento = documentoNuevo(p, in.getDocumento());
         LocalDate nacimiento = nacimientoNuevo(p, in.getNacimiento());
         String telefono = telefonoNuevo(p, in.getTelefono());
         String sexo = limpio(in.getSexo());
@@ -67,28 +69,14 @@ public class MisDatosService {
             throw new GraphQLException("La dirección es demasiado larga");
         String url = urlNueva(in);
 
-        if (documento != null) p.setDocumento(documento);
         if (nacimiento != null) p.setNacimiento(nacimiento.atStartOfDay());
         if (telefono != null) p.setTelefono(telefono);
         if (sexo != null) p.setSexo(sexo);
         if (direccion != null) p.setDireccion(direccion);
-        if (documento != null || nacimiento != null || telefono != null || sexo != null || direccion != null)
+        if (nacimiento != null || telefono != null || sexo != null || direccion != null)
             p = personaService.save(p);
         if (url != null) ubicacionRepository.guardar(f.getId(), url, usuarioId);
         return dto(p, url != null ? url : ubicacionRepository.findUrl(f.getId()).orElse(null));
-    }
-
-    private String documentoNuevo(Persona p, String valor) {
-        String doc = PersonaService.sinDv(limpio(valor));
-        if (doc == null) return null;
-        if (limpio(p.getDocumento()) != null) {
-            if (doc.equals(PersonaService.sinDv(p.getDocumento().trim()))) return null;
-            throw soloRrhh("documento");
-        }
-        Persona otra = personaService.findByDocumento(doc);
-        if (otra != null && !otra.getId().equals(p.getId()))
-            throw new GraphQLException("Ese documento ya está cargado en el sistema. Avisá a RRHH.");
-        return doc;
     }
 
     private LocalDate nacimientoNuevo(Persona p, String valor) {
@@ -104,7 +92,7 @@ public class MisDatosService {
             if (dia.equals(p.getNacimiento().toLocalDate())) return null;
             throw soloRrhh("fecha de nacimiento");
         }
-        if (!dia.isBefore(LocalDate.now()) || dia.getYear() < 1900)
+        if (dia.isAfter(LocalDate.now().minusYears(MIN_EDAD)) || dia.getYear() < 1900)
             throw new GraphQLException("La fecha de nacimiento no es válida");
         return dia;
     }

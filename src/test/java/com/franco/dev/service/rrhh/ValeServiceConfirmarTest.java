@@ -171,4 +171,11 @@ class ValeServiceConfirmarTest {
         service.anular(140L, rrhh);
         verify(movimientoService).revertirMovimiento(eq(900L), anyString(), same(rrhh));
     }
+
+    @Test
+    void crearConfirmadoTambienFirmaConQuienPaga() {
+        Vale v = vale(ValeEstado.SOLICITADO, null);
+        service.crearConfirmado(v, 5L, null, QUIEN);
+        verify(movimientoService).registrarMovimiento(argThat(m -> m.getUsuario() == QUIEN));
+    }
 }

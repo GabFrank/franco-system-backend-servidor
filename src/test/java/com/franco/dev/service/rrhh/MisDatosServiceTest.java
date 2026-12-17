@@ -36,6 +36,7 @@ class MisDatosServiceTest {
         service = new MisDatosService(personas, ubicaciones);
         p = new Persona();
         p.setId(3L);
+        p.setDocumento("4043581");
         f = new Funcionario();
         f.setId(7L);
         f.setPersona(p);
@@ -43,7 +44,6 @@ class MisDatosServiceTest {
 
     private static MisDatosMobileInput todo() {
         MisDatosMobileInput in = new MisDatosMobileInput();
-        in.setDocumento("4043581-2");
         in.setNacimiento("1990-05-20");
         in.setSexo("F");
         in.setDireccion("Calle 1");
@@ -55,7 +55,6 @@ class MisDatosServiceTest {
     @Test
     void completaTodoYNoQuedaNadaFaltando() {
         MisDatosMobileDto d = service.guardar(f, todo(), 1L);
-        assertEquals("4043581", p.getDocumento());
         assertEquals(LocalDateTime.of(1990, 5, 20, 0, 0), p.getNacimiento());
         assertTrue(d.getFaltantes().isEmpty());
         verify(ubicaciones).guardar(7L, "https://maps.app.goo.gl/AbC", 1L);
@@ -81,22 +80,18 @@ class MisDatosServiceTest {
     }
 
     @Test
-    void documentoNacimientoYTelefonoCargadosSoloLosCambiaRrhh() {
-        p.setDocumento("111");
+    void nacimientoYTelefonoCargadosSoloLosCambiaRrhh() {
         p.setNacimiento(LocalDateTime.of(1980, 1, 1, 0, 0));
         p.setTelefono("0981123456");
-        MisDatosMobileInput doc = new MisDatosMobileInput();
-        doc.setDocumento("222");
         MisDatosMobileInput nac = new MisDatosMobileInput();
         nac.setNacimiento("1981-01-01");
         MisDatosMobileInput tel = new MisDatosMobileInput();
         tel.setTelefono("0999999999");
         tel.setDireccion("otra");
-        assertThrows(GraphQLException.class, () -> service.guardar(f, doc, 1L));
         assertThrows(GraphQLException.class, () -> service.guardar(f, nac, 1L));
         assertThrows(GraphQLException.class, () -> service.guardar(f, tel, 1L));
         // Rechazado es rechazado: nada quedo asignado en la persona de la sesion.
-        assertEquals("111", p.getDocumento());
+        assertEquals("0981123456", p.getTelefono());
         assertNull(p.getDireccion());
         verify(personas, never()).save(any());
     }
@@ -122,18 +117,9 @@ class MisDatosServiceTest {
     }
 
     @Test
-    void rechazaElDocumentoDeOtraPersona() {
-        Persona otra = new Persona();
-        otra.setId(99L);
-        when(personas.findByDocumento("4043581")).thenReturn(otra);
-        assertThrows(GraphQLException.class, () -> service.guardar(f, todo(), 1L));
-        assertNull(p.getDocumento());
-    }
-
-    @Test
     void rechazaValoresInvalidos() {
         MisDatosMobileInput futuro = new MisDatosMobileInput();
-        futuro.setNacimiento(LocalDate.now().plusDays(1).toString());
+        futuro.setNacimiento(LocalDate.now().minusYears(5).toString());
         MisDatosMobileInput basura = new MisDatosMobileInput();
         basura.setNacimiento("ayer");
         MisDatosMobileInput sexo = new MisDatosMobileInput();

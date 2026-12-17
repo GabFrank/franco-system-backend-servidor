@@ -80,8 +80,11 @@ public final class DatosFuncionario {
         if (Arrays.asList(ruta.split("/")).contains("..")) return null;
         String host = u.getHost().toLowerCase(Locale.ROOT);
         boolean enMaps = ruta.equals("/maps") || ruta.startsWith("/maps/");
+        // Sin codigo, lugar ni busqueda es la portada de Google Maps, no un domicilio.
+        if (u.getRawQuery() == null && ruta.replaceFirst("^/maps(?=/|$)", "").replace("/", "").isEmpty()) return null;
         boolean ok = host.equals("maps.app.goo.gl")
-                || host.matches("maps\\.google\\.com(\\.(py|br))?")
+                // En la raiz hay otras rutas, como /url, que redirigen a cualquier sitio.
+                || ((enMaps || ruta.isEmpty() || ruta.equals("/")) && host.matches("maps\\.google\\.com(\\.(py|br))?"))
                 || (enMaps && (host.equals("goo.gl") || host.matches("(www\\.)?google\\.com(\\.(py|br))?")));
         return ok ? texto.trim() : null;
     }

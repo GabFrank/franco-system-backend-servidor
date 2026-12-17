@@ -709,6 +709,9 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
         lf.setEstado(LiquidacionFinalEstado.APROBADA);
         if (aprobadoPorId != null) lf.setAprobadoPor(usuarioService.findById(aprobadoPorId).orElse(null));
         lf.setFechaAprobacion(LocalDateTime.now());
+        // Red de convenios (16/12): el descuento se avisa al aprobar; la vendedora devuelve el crédito ahí.
+        if (creditoConvenioService != null && creditoConvenioService.ventaRed() != null)
+            creditoConvenioService.ventaRed().avisarAprobacion("FINAL", lf.getId());
         return repository.save(lf);
     }
 
@@ -732,6 +735,9 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
         lf.setEstado(LiquidacionFinalEstado.BORRADOR);
         lf.setAprobadoPor(null);
         lf.setFechaAprobacion(null);
+        // Vuelve a borrador: se retira el aviso y la vendedora vuelve a ocupar el crédito.
+        if (creditoConvenioService != null && creditoConvenioService.ventaRed() != null)
+            creditoConvenioService.ventaRed().retirarAviso("FINAL", lf.getId(), "VUELTA_A_BORRADOR");
         return repository.save(lf);
     }
 
@@ -832,12 +838,10 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
                     break;
             }
         }
-        // Red de convenios: la empresa que vendió recién cuenta el descuento (y devuelve el crédito) cuando se paga.
+        // Red de convenios: el aviso sale al aprobar. Al pagar se reasegura (idempotente, cubre las aprobadas antes de
+        // este cambio). Si el pago se deshace y vuelve a APROBADA el aviso se mantiene; si se anula, lo retira revertir().
         com.franco.dev.convenio.VentaRedDescuentos red = creditoConvenioService == null ? null : creditoConvenioService.ventaRed();
-        if (red != null) {
-            if (pagar) red.avisarPago("FINAL", lf.getId());
-            else red.retirarAviso("FINAL", lf.getId(), "PAGO_ANULADO");
-        }
+        if (red != null && pagar) red.avisarAprobacion("FINAL", lf.getId());
     }
 
 

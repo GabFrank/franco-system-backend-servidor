@@ -155,14 +155,15 @@ public class CreditoConvenioService {
      * Por cada cuota activa sin cobro en el POS (esa sigue contando entera, como siempre), con tope en su valor:
      * <ul>
      *   <li>el cobro parcial por banco ({@code monto_cobrado});</li>
-     *   <li>lo descontado en liquidaciones mensuales PAGADAS;</li>
-     *   <li>lo descontado en finiquitos PAGADOS.</li>
+     *   <li>lo descontado en liquidaciones mensuales APROBADAS o PAGADAS;</li>
+     *   <li>lo descontado en finiquitos APROBADOS o PAGADOS.</li>
      * </ul>
      * Y por venta de la red de convenios en la que somos la vendedora, con tope en el valor de la venta: lo que la
-     * empresa del funcionario avisó como descontado (DESCUENTO_APLICADO vigente, que manda recien al pagar su
+     * empresa del funcionario avisó como descontado (DESCUENTO_APLICADO vigente, que manda al aprobar su
      * liquidacion) y lo que se corrigio a menos con «Corregir monto» (no se va a cobrar).
-     * El borrador y la aprobada no cuentan: se pueden rehacer o volver atras, y devolver el credito ahi dejaba comprar
-     * el doble del limite (2026-12-16). Una sola consulta por cliente.
+     * El borrador no cuenta: se rehace solo y devolver el credito ahi dejaba comprar el doble del limite (2026-12-16).
+     * La aprobada si (decision de Gabriel, 16/12): entre aprobar y pagar pueden pasar dias; si vuelve a borrador o se
+     * anula, deja de contar y el credito se vuelve a ocupar. Una sola consulta por cliente.
      */
     public BigDecimal cobradoDeVentasAbiertas(Long clienteId) {
         if (jdbc == null || clienteId == null) return BigDecimal.ZERO;
@@ -171,11 +172,11 @@ public class CreditoConvenioService {
                 + "     on q.venta_credito_id = vc.id and q.sucursal_id = vc.sucursal_id"
                 + "   where vc.cliente_id = ? and vc.estado = 'ABIERTO' and q.cobro_id is null and q.activo is not false),"
                 + " m as (select i.referencia_id as id, i.referencia_sucursal_id as suc, sum(coalesce(i.monto_moneda, i.monto)) as cobrado"
-                + "   from rrhh.liquidacion_item i join rrhh.liquidacion_sueldo l on l.id = i.liquidacion_id and l.estado = 'PAGADA'"
+                + "   from rrhh.liquidacion_item i join rrhh.liquidacion_sueldo l on l.id = i.liquidacion_id and l.estado in ('APROBADA', 'PAGADA')"
                 + "   join q on q.id = i.referencia_id and q.sucursal_id = i.referencia_sucursal_id"
                 + "   where i.referencia_tipo = 'CREDITO_CONVENIO_CUOTA' group by 1, 2),"
                 + " f as (select i.referencia_id as id, i.referencia_sucursal_id as suc, sum(coalesce(i.monto_moneda, i.monto)) as cobrado"
-                + "   from rrhh.liquidacion_final_item i join rrhh.liquidacion_final l on l.id = i.liquidacion_final_id and l.estado = 'PAGADA'"
+                + "   from rrhh.liquidacion_final_item i join rrhh.liquidacion_final l on l.id = i.liquidacion_final_id and l.estado in ('APROBADA', 'PAGADA')"
                 + "   join q on q.id = i.referencia_id and q.sucursal_id = i.referencia_sucursal_id"
                 + "   where i.referencia_tipo = 'CREDITO_CONVENIO_CUOTA' group by 1, 2),"
                 + " c as (select q.vid, q.vsuc, sum(coalesce(q.valor, 0)) as valor, sum(least(coalesce(q.valor, 0),"

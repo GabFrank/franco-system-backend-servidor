@@ -745,6 +745,9 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
         liq.setEstado(LiquidacionSueldoEstado.APROBADA);
         liq.setFechaAprobacion(LocalDateTime.now());
         if (aprobadoPorId != null) liq.setAprobadoPor(usuarioService.findById(aprobadoPorId).orElse(null));
+        // Red de convenios (16/12): el descuento se avisa al aprobar; la vendedora devuelve el crédito ahí.
+        com.franco.dev.convenio.VentaRedDescuentos red = creditoConvenioService == null ? null : creditoConvenioService.ventaRed();
+        if (red != null) red.avisarAprobacion("MENSUAL", liq.getId());
         return repository.save(liq);
     }
 
@@ -768,6 +771,9 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
         liq.setEstado(LiquidacionSueldoEstado.BORRADOR);
         liq.setFechaAprobacion(null);
         liq.setAprobadoPor(null);
+        // Vuelve a borrador: se retira el aviso y la vendedora vuelve a ocupar el crédito.
+        com.franco.dev.convenio.VentaRedDescuentos red = creditoConvenioService == null ? null : creditoConvenioService.ventaRed();
+        if (red != null) red.retirarAviso("MENSUAL", liq.getId(), "VUELTA_A_BORRADOR");
         return repository.save(liq);
     }
 
@@ -986,12 +992,10 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
                     break;
             }
         }
-        // Red de convenios: la empresa que vendió recién cuenta el descuento (y devuelve el crédito) cuando se paga.
+        // Red de convenios: el aviso sale al aprobar. Al pagar se reasegura (idempotente, cubre las aprobadas antes de
+        // este cambio). Si el pago se deshace y vuelve a APROBADA el aviso se mantiene; si se anula, lo retira revertirRed.
         com.franco.dev.convenio.VentaRedDescuentos red = creditoConvenioService == null ? null : creditoConvenioService.ventaRed();
-        if (red != null) {
-            if (pagar) red.avisarPago("MENSUAL", liq.getId());
-            else red.retirarAviso("MENSUAL", liq.getId(), "PAGO_ANULADO");
-        }
+        if (red != null && pagar) red.avisarAprobacion("MENSUAL", liq.getId());
     }
 
     /** Genera borradores para todos los funcionarios activos en un periodo. */

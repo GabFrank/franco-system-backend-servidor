@@ -289,7 +289,7 @@ class ConvenioVentaRedIT {
         assertEquals(0, bJdbc.queryForObject("select count(*) from convenio.bandeja_salida where empresa_par_id = ?",
                 Integer.class, PAR_EN_BODEGA));
         assertEquals(350000.0, saldoEnFarmacia(a[1]), 0.001);
-        enBodega(() -> bDescuentos.avisarPago("MENSUAL", -1L));
+        enBodega(() -> bDescuentos.avisarAprobacion("MENSUAL", -1L));
         assertEquals(java.util.Arrays.asList("DESCUENTO_APLICADO", "DESCUENTO_APLICADO"), bJdbc.queryForList(
                 "select tipo from convenio.bandeja_salida where empresa_par_id = ? and estado = 'PENDIENTE' order by id", String.class, PAR_EN_BODEGA));
         bodegaEnvia(); // DESCUENTO_APLICADO x2 (100.000 + 20.000); el conteo de procesar() incluye reintentos
@@ -662,7 +662,7 @@ class ConvenioVentaRedIT {
         r.put("monto", new BigDecimal("40000"));
         r.put("item_id", null);
         enBodega(() -> { bDescuentos.sincronizar("MENSUAL", -31L, a[0], "2026-11", Collections.singletonList(r)); return null; });
-        enBodega(() -> bDescuentos.avisarPago("MENSUAL", -31L));
+        enBodega(() -> bDescuentos.avisarAprobacion("MENSUAL", -31L));
         ConvenioConfig apagada = new ConvenioConfig(false, farmacia.getEnvironment());
         RestTemplate rt = new RestTemplate(new SimpleClientHttpRequestFactory());
         new ConvenioBandejaScheduler(apagada, bBandeja, bEmpresas, new ConvenioParCliente(rt, objectMapper, apagada)).ejecutar();

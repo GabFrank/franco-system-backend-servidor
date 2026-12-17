@@ -99,21 +99,21 @@ class VentaRedDescuentoAlPagarIT {
         assertEquals(0, mensajes(VentaRedDescuentos.DESCUENTO_REVERTIDO));
         assertEquals(0, new BigDecimal("40000").compareTo((BigDecimal) vigentes().get(0).get("monto_descontado")));
 
-        assertEquals(1, red.avisarPago("MENSUAL", LIQ));
+        assertEquals(1, red.avisarAprobacion("MENSUAL", LIQ));
         assertEquals(1, mensajes(VentaRedDescuentos.DESCUENTO_APLICADO));
         assertNotNull(vigentes().get(0).get("avisado_en"));
         String uuid = String.valueOf(vigentes().get(0).get("uuid"));
         assertEquals(uuid, jdbc.queryForObject("select payload->>'descuentoUuid' from convenio.bandeja_salida where empresa_par_id = ?"
                 + " and tipo = ?", String.class, PAR, VentaRedDescuentos.DESCUENTO_APLICADO));
 
-        assertEquals(0, red.avisarPago("MENSUAL", LIQ), "pagar dos veces (tesorería reentra) no repite el aviso");
+        assertEquals(0, red.avisarAprobacion("MENSUAL", LIQ), "pagar dos veces (tesorería reentra) no repite el aviso");
         assertEquals(1, mensajes(VentaRedDescuentos.DESCUENTO_APLICADO));
     }
 
     @Test
     void anularElPagoRevierteYVolverAPagarAvisaConOtroUuid() {
         borrador(30000);
-        red.avisarPago("MENSUAL", LIQ);
+        red.avisarAprobacion("MENSUAL", LIQ);
         String primero = String.valueOf(vigentes().get(0).get("uuid"));
 
         assertEquals(1, red.retirarAviso("MENSUAL", LIQ, "PAGO_ANULADO"));
@@ -123,7 +123,7 @@ class VentaRedDescuentoAlPagarIT {
         String segundo = String.valueOf(vigentes().get(0).get("uuid"));
         assertNotEquals(primero, segundo, "la vendedora no acepta dos veces el mismo uuid");
 
-        red.avisarPago("MENSUAL", LIQ);
+        red.avisarAprobacion("MENSUAL", LIQ);
         assertEquals(2, mensajes(VentaRedDescuentos.DESCUENTO_APLICADO));
         assertEquals(segundo, jdbc.queryForObject("select payload->>'descuentoUuid' from convenio.bandeja_salida where empresa_par_id = ?"
                 + " and tipo = ? order by id desc limit 1", String.class, PAR, VentaRedDescuentos.DESCUENTO_APLICADO));

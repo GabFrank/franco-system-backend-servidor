@@ -19,12 +19,12 @@ import java.util.UUID;
  * neto disponible. Las ventas se toman de la más antigua a la más nueva sin importar el par (fecha, uuid).</li>
  * <li>{@link #sincronizar}: después de guardar los ítems, reparte cada renglón por venta (el anexo) y deja como no
  * vigentes los descuentos anteriores de esa liquidación. Quedan <b>previstos</b> ({@code avisado_en} NULL): no se avisa
- * a nadie, porque el borrador y la aprobada todavía no cobran nada.</li>
- * <li>{@link #avisarPago}: al pagar la liquidación encola DESCUENTO_APLICADO por cada previsto. Recién ahí la vendedora
- * cuenta lo descontado y el crédito del funcionario vuelve (2026-12-16: antes se avisaba con el borrador y el crédito
- * volvía sin que nadie hubiera cobrado).</li>
- * <li>{@link #retirarAviso}: se deshace el pago (anulado en tesorería): encola DESCUENTO_REVERTIDO y el descuento vuelve
- * a quedar previsto, con otro uuid, para avisarlo si se vuelve a pagar.</li>
+ * a nadie, porque el borrador todavía se rehace.</li>
+ * <li>{@link #avisarAprobacion}: al aprobar la liquidación (y de nuevo, idempotente, al pagarla) encola DESCUENTO_APLICADO
+ * por cada previsto. Ahí la vendedora cuenta lo descontado y el crédito del funcionario vuelve (decisión de Gabriel,
+ * 16/12: antes con el borrador devolvía crédito de más; solo al pagar lo dejaba bloqueado días).</li>
+ * <li>{@link #retirarAviso}: la liquidación vuelve a BORRADOR: encola DESCUENTO_REVERTIDO y el descuento vuelve a quedar
+ * previsto, con otro uuid, para avisarlo si se vuelve a aprobar.</li>
  * <li>{@link #revertir}: al anular la liquidación o volver a armar: DESCUENTO_REVERTIDO solo por los ya avisados.</li>
  * </ul>
  * El descuento manual y «no descontar» se avisan en el acto: son la empresa declarando lo que ya decidió.
@@ -255,11 +255,11 @@ public class VentaRedDescuentos {
     }
 
     /**
-     * La liquidación se pagó: avisa DESCUENTO_APLICADO por cada descuento previsto. Idempotente (el pago por tesorería
+     * La liquidación se aprobó (o se pagó): avisa DESCUENTO_APLICADO por cada descuento previsto. Idempotente (el pago por tesorería
      * puede reentrar): los ya avisados no se repiten.
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public int avisarPago(String liqTipo, Long liqId) {
+    public int avisarAprobacion(String liqTipo, Long liqId) {
         List<Map<String, Object>> l = jdbc.queryForList("select d.id, d.uuid::text as uuid, d.periodo, d.monto_descontado, d.remanente,"
                 + " d.descontado_al_funcionario, d.liquidacion_tipo, d.liquidacion_id, v.uuid::text as venta_uuid, v.empresa_par_id"
                 + " from convenio.venta_red_descuento d join convenio.venta_red v on v.id = d.venta_red_id where d.rol = 'EMPLEADORA'"
@@ -277,9 +277,9 @@ public class VentaRedDescuentos {
     }
 
     /**
-     * Se deshizo el pago de la liquidación (anulado en tesorería; vuelve a APROBADA o se anula): avisa DESCUENTO_REVERTIDO
+     * La liquidación volvió a BORRADOR: avisa DESCUENTO_REVERTIDO
      * por los ya avisados y cada uno queda otra vez previsto, con otro uuid (la vendedora no acepta dos veces el mismo),
-     * para que {@link #avisarPago} lo vuelva a avisar si se paga de nuevo.
+     * para que {@link #avisarAprobacion} lo vuelva a avisar si se aprueba de nuevo.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public int retirarAviso(String liqTipo, Long liqId, String motivo) {
@@ -305,7 +305,7 @@ public class VentaRedDescuentos {
         bandeja.encolar(((Number) d.get("empresa_par_id")).longValue(), DESCUENTO_REVERTIDO, p);
     }
 
-    /** {@code avisar}: false = previsto (lo avisa {@link #avisarPago}); true = se avisa ya (manual, no descontar). */
+    /** {@code avisar}: false = previsto (lo avisa {@link #avisarAprobacion}); true = se avisa ya (manual, no descontar). */
     private void aplicar(Long ventaId, String ventaUuid, Long par, String periodo, BigDecimal monto, BigDecimal remanente,
                          boolean alFuncionario, String liqTipo, Long liqId, Long itemId, boolean avisar) {
         String uuid = UUID.randomUUID().toString();

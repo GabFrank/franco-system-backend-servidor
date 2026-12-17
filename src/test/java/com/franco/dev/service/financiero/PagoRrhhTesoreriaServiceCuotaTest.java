@@ -163,6 +163,26 @@ class PagoRrhhTesoreriaServiceCuotaTest {
         verify(motor, never()).pagarLoteMixtoObligacionesRrhh(any(), any());
     }
 
+    /** 16/12/2026: la que aprobo el sistema el dia 1 no se paga por tesoreria sin la marca Revisado de RRHH. */
+    @Test
+    void aprobadaPorElSistemaSinRevisarNoSePagaPorTesoreria() {
+        LiquidacionSueldo auto = liquidacion(5L, 1_000_000, null);
+        auto.setAprobacionAutomatica(true);
+
+        GraphQLException e = assertThrows(GraphQLException.class,
+                () -> service.pagarRrhhMixto(List.of(pago(5L, 1_000_000)), null));
+        assertTrue(e.getMessage().contains("no esta revisada"), e.getMessage());
+        verify(solicitudPagoService, never()).crearSolicitudVale(any(), any(), any(), any());
+        verify(motor, never()).pagarLoteMixtoObligacionesRrhh(any(), any());
+
+        // Con la marca, o aprobada a mano sin marca, se paga como siempre.
+        auto.setRevisadoEn(java.time.LocalDateTime.now());
+        LiquidacionSueldo manual = liquidacion(6L, 500_000, null);
+        manual.setAprobacionAutomatica(false);
+        service.pagarRrhhMixto(List.of(pago(5L, 1_000_000), pago(6L, 500_000)), null);
+        verify(motor).pagarLoteMixtoObligacionesRrhh(any(), any());
+    }
+
     @Test
     void finiquitoNegativoNoSeListaNiSePaga() {
         LiquidacionFinal negativo = new LiquidacionFinal();

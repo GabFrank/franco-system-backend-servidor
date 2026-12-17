@@ -3,7 +3,7 @@
 Se usa si después del despliegue hay que sacar la red venta por venta. Es **bilateral**: se hace en las dos empresas del par.
 
 ## 1. Apagar (sin tocar la base)
-1. En las dos empresas: `convenio.red.enabled=false` y `rrhh.liquidacion.auto.enabled=false`; reiniciar el central.
+1. En las dos empresas: `convenio.red.enabled=false` y `rrhh.liquidacion.auto-aprobar.enabled=false`; reiniciar el central.
    Con la red apagada no se emiten ni se reciben mensajes; lo encolado queda en `convenio.bandeja_salida` y sale al prender.
 2. Si el problema es solo de un par: `convenio.empresa_par.activo = false` en las dos.
 Muchas veces alcanza con esto. Lo que sigue es solo para quitar las tablas.

@@ -28,6 +28,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.same;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
@@ -35,6 +38,8 @@ import static org.mockito.Mockito.*;
  * Caso real: bodega, vale #140 confirmado por caja dejo SP-000062 abierta para siempre.
  */
 class ValeServiceConfirmarTest {
+
+    private static final com.franco.dev.domain.personas.Usuario QUIEN = new com.franco.dev.domain.personas.Usuario();
 
     private ValeRepository repository;
     private PagoSolicitudDetalleRepository detalleRepository;
@@ -80,7 +85,7 @@ class ValeServiceConfirmarTest {
     void confirmarRechazaUnValeConPagoPendienteEnTesoreria() {
         Vale v = vale(ValeEstado.SOLICITADO, 62L);
 
-        GraphQLException ex = assertThrows(GraphQLException.class, () -> service.confirmar(140L, 5L, null));
+        GraphQLException ex = assertThrows(GraphQLException.class, () -> service.confirmar(140L, 5L, null, QUIEN));
 
         assertTrue(ex.getMessage().contains("tesoreria"));
         assertEquals(ValeEstado.SOLICITADO, v.getEstado());
@@ -92,7 +97,7 @@ class ValeServiceConfirmarTest {
     void confirmarSinSolicitudSigueEgresandoPorCaja() {
         Vale v = vale(ValeEstado.SOLICITADO, null);
 
-        service.confirmar(140L, 5L, null);
+        service.confirmar(140L, 5L, null, QUIEN);
 
         assertEquals(ValeEstado.CONFIRMADO, v.getEstado());
         assertEquals(900L, v.getMovimientoCajaVirtualId());
@@ -107,7 +112,7 @@ class ValeServiceConfirmarTest {
 
         Vale v = repository.findById(140L).get();
 
-        assertThrows(GraphQLException.class, () -> service.anular(140L));
+        assertThrows(GraphQLException.class, () -> service.anular(140L, QUIEN));
         assertEquals(ValeEstado.CONFIRMADO, v.getEstado());
         verify(repository, never()).save(any());
         verify(movimientoService, never()).revertirMovimiento(anyLong(), anyString(), any());
@@ -120,7 +125,7 @@ class ValeServiceConfirmarTest {
         v.setCajaVirtualId(5L); v.setMovimientoCajaVirtualId(777L);
         when(detalleRepository.findBySolicitudPagoIdOrderByCreadoEnAsc(62L)).thenReturn(List.of(detalle(true)));
 
-        service.anular(140L);
+        service.anular(140L, QUIEN);
 
         assertEquals(ValeEstado.ANULADO, v.getEstado());
         verify(movimientoService).revertirMovimiento(eq(777L), anyString(), any());
@@ -133,7 +138,7 @@ class ValeServiceConfirmarTest {
         sp.setId(62L); sp.setEstado(SolicitudPagoEstado.SOLICITADO);
         when(solicitudRepository.findById(62L)).thenReturn(Optional.of(sp));
 
-        service.anular(140L);
+        service.anular(140L, QUIEN);
 
         assertEquals(ValeEstado.ANULADO, v.getEstado());
         assertEquals(SolicitudPagoEstado.CANCELADO, sp.getEstado());
@@ -147,7 +152,23 @@ class ValeServiceConfirmarTest {
         vale(ValeEstado.SOLICITADO, 62L);
         when(detalleRepository.findBySolicitudPagoIdOrderByCreadoEnAsc(62L)).thenReturn(List.of(detalle(false)));
 
-        assertThrows(GraphQLException.class, () -> service.anular(140L));
+        assertThrows(GraphQLException.class, () -> service.anular(140L, QUIEN));
         verify(solicitudRepository, never()).save(any());
+    }
+
+    /** #794: en un vale pedido por la app, vale.usuario es el funcionario; la caja la firma quien mueve la plata. */
+    @Test
+    void laCajaLaFirmaQuienConfirmaYQuienAnula() {
+        Vale v = vale(ValeEstado.SOLICITADO, null);
+        v.setUsuario(new com.franco.dev.domain.personas.Usuario());
+        v.getUsuario().setId(77L);
+        com.franco.dev.domain.personas.Usuario rrhh = new com.franco.dev.domain.personas.Usuario();
+        rrhh.setId(1L);
+
+        service.confirmar(140L, 5L, null, rrhh);
+        verify(movimientoService).registrarMovimiento(argThat(m -> m.getUsuario() == rrhh));
+
+        service.anular(140L, rrhh);
+        verify(movimientoService).revertirMovimiento(eq(900L), anyString(), same(rrhh));
     }
 }

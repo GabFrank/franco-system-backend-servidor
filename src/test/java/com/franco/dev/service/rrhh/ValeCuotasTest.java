@@ -41,6 +41,8 @@ import static org.mockito.Mockito.*;
  */
 class ValeCuotasTest {
 
+    private static final com.franco.dev.domain.personas.Usuario QUIEN = new com.franco.dev.domain.personas.Usuario();
+
     private ValeRepository repository;
     private ValeCuotaRepository cuotaRepository;
     private LiquidacionItemRepository liquidacionItemRepository;
@@ -186,7 +188,7 @@ class ValeCuotasTest {
         v.setEstado(ValeEstado.SOLICITADO);
         when(repository.findById(1L)).thenReturn(Optional.of(v));
 
-        assertThrows(GraphQLException.class, () -> service.confirmar(1L, 3L, null));
+        assertThrows(GraphQLException.class, () -> service.confirmar(1L, 3L, null, QUIEN));
         verify(movimientoCajaVirtualService, never()).registrarMovimiento(any(MovimientoCajaVirtual.class));
     }
 
@@ -204,7 +206,7 @@ class ValeCuotasTest {
         cuotas.get(0).setEstado(ValeCuotaEstado.DESCONTADA);
         cuotas.get(0).setLiquidacionId(77L);
 
-        GraphQLException ex = assertThrows(GraphQLException.class, () -> service.anular(v.getId()));
+        GraphQLException ex = assertThrows(GraphQLException.class, () -> service.anular(v.getId(), QUIEN));
 
         assertTrue(ex.getMessage().contains("1/2"), ex.getMessage());
         assertEquals(ValeEstado.CONFIRMADO, v.getEstado());
@@ -215,7 +217,7 @@ class ValeCuotasTest {
         Vale v = confirmadoEnEspecieConCuotas();
         when(liquidacionItemRepository.findLiquidacionesVivasConCuotasDeVale(anyCollection())).thenReturn(List.of(55L));
 
-        GraphQLException ex = assertThrows(GraphQLException.class, () -> service.anular(v.getId()));
+        GraphQLException ex = assertThrows(GraphQLException.class, () -> service.anular(v.getId(), QUIEN));
 
         assertTrue(ex.getMessage().contains("#55"), ex.getMessage());
     }
@@ -224,7 +226,7 @@ class ValeCuotasTest {
     void anularSinDescuentosAnulaLasCuotas() {
         Vale v = confirmadoEnEspecieConCuotas();
 
-        service.anular(v.getId());
+        service.anular(v.getId(), QUIEN);
 
         assertEquals(ValeEstado.ANULADO, v.getEstado());
         assertTrue(cuotas.stream().allMatch(c -> c.getEstado() == ValeCuotaEstado.ANULADA));

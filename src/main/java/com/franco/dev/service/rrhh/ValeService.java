@@ -187,7 +187,7 @@ public class ValeService extends CrudService<Vale, ValeRepository, Long> {
      * mezclaba criterios de signo con VENTA_CREDITO. Ver issue #159.
      */
     @Transactional
-    public Vale confirmar(Long valeId, Long cajaVirtualId, Long autorizadoPorId) {
+    public Vale confirmar(Long valeId, Long cajaVirtualId, Long autorizadoPorId, Usuario quien) {
         Vale vale = repository.findById(valeId)
                 .orElseThrow(() -> new GraphQLException("Vale no encontrado"));
         if (Boolean.TRUE.equals(vale.getEnEspecie())) {
@@ -202,7 +202,7 @@ public class ValeService extends CrudService<Vale, ValeRepository, Long> {
             throw new GraphQLException("El vale #" + vale.getId() + " tiene su pago pendiente en tesoreria:"
                     + " pagalo desde tesoreria (Pagar vales)");
         }
-        registrarEgresoCaja(vale, cajaVirtualId);
+        registrarEgresoCaja(vale, cajaVirtualId, quien);
         vale.setEstado(ValeEstado.CONFIRMADO);
         vale.setCajaVirtualId(cajaVirtualId);
         if (autorizadoPorId != null) {
@@ -215,14 +215,14 @@ public class ValeService extends CrudService<Vale, ValeRepository, Long> {
      * Crea un vale ya CONFIRMADO en una sola transaccion (atajo desde Caja Mayor).
      */
     @Transactional
-    public Vale crearConfirmado(Vale vale, Long cajaVirtualId, Long autorizadoPorId) {
+    public Vale crearConfirmado(Vale vale, Long cajaVirtualId, Long autorizadoPorId, Usuario quien) {
         if (vale.getEstado() == null) vale.setEstado(ValeEstado.SOLICITADO);
         if (vale.getEsAdelanto() == null) vale.setEsAdelanto(false);
         if (vale.getCreadoEn() == null) vale.setCreadoEn(LocalDateTime.now());
         vale.setEnEspecie(false);
         // save() y no repository.save(): genera las cuotas si el vale va en cuotas.
         vale = save(vale);
-        return confirmar(vale.getId(), cajaVirtualId, autorizadoPorId);
+        return confirmar(vale.getId(), cajaVirtualId, autorizadoPorId, quien);
     }
 
     /**
@@ -230,7 +230,7 @@ public class ValeService extends CrudService<Vale, ValeRepository, Long> {
      * la caja (nunca borra el original).
      */
     @Transactional
-    public Vale anular(Long valeId) {
+    public Vale anular(Long valeId, Usuario quien) {
         Vale vale = repository.findById(valeId)
                 .orElseThrow(() -> new GraphQLException("Vale no encontrado"));
         if (vale.getEstado() == ValeEstado.ANULADO) {
@@ -253,7 +253,7 @@ public class ValeService extends CrudService<Vale, ValeRepository, Long> {
                     + "movimiento de caja (Anular pago) y el vale vuelve a quedar pendiente");
         }
         if (vale.getEstado() == ValeEstado.CONFIRMADO) {
-            revertirEgresoCaja(vale);
+            revertirEgresoCaja(vale, quien);
         }
         for (ValeCuota c : cuotaRepository.findByValeIdOrderByNumeroAsc(vale.getId())) {
             if (c.getEstado() == ValeCuotaEstado.PENDIENTE) {
@@ -373,7 +373,8 @@ public class ValeService extends CrudService<Vale, ValeRepository, Long> {
         }
     }
 
-    private void registrarEgresoCaja(Vale vale, Long cajaVirtualId) {
+    /** Firma quien mueve la plata, no {@code vale.usuario}: en un vale pedido por la app, ese es el funcionario. */
+    private void registrarEgresoCaja(Vale vale, Long cajaVirtualId, Usuario quien) {
         CajaVirtual caja = cajaVirtualService.findById(cajaVirtualId)
                 .orElseThrow(() -> new GraphQLException("Caja Mayor no encontrada"));
         Moneda moneda = vale.getMoneda();
@@ -386,13 +387,13 @@ public class ValeService extends CrudService<Vale, ValeRepository, Long> {
         mov.setOrigenTipo(OrigenMovimientoTipo.RRHH_VALE);
         mov.setOrigenId(vale.getId());
         mov.setDescripcion("VALE #" + vale.getId() + nombreFuncionario(vale.getFuncionario()));
-        mov.setUsuario(vale.getUsuario());
+        mov.setUsuario(quien);
         mov.setActivo(true);
         mov = movimientoCajaVirtualService.registrarMovimiento(mov);
         vale.setMovimientoCajaVirtualId(mov.getId());
     }
 
-    private void revertirEgresoCaja(Vale vale) {
+    private void revertirEgresoCaja(Vale vale, Usuario quien) {
         if (vale.getCajaVirtualId() == null) return;
         if (vale.getMovimientoCajaVirtualId() == null) {
             throw new GraphQLException("El vale #" + vale.getId() + " esta confirmado contra una caja"
@@ -402,7 +403,7 @@ public class ValeService extends CrudService<Vale, ValeRepository, Long> {
         // y marca el original como inactivo. Copiar el monto a mano en un AJUSTE solo revierte
         // cuando el monto es positivo, y deja el movimiento original sin tachar.
         movimientoCajaVirtualService.revertirMovimiento(vale.getMovimientoCajaVirtualId(),
-                "ANULACION VALE #" + vale.getId(), vale.getUsuario());
+                "ANULACION VALE #" + vale.getId(), quien);
     }
 
     /**

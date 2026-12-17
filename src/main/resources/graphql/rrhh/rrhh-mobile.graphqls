@@ -8,7 +8,32 @@ type ResumenRrhhMobile {
     ultimoReciboNeto: Float
 }
 
+type MisDatosMobile {
+    documento: String
+    "yyyy-MM-dd"
+    nacimiento: String
+    sexo: String
+    direccion: String
+    telefono: String
+    ubicacionUrl: String
+    "DOCUMENTO, NACIMIENTO, SEXO, DIRECCION, TELEFONO, UBICACION: lo que falta para pedir un vale"
+    faltantes: [String!]!
+}
+
+"Solo se guarda lo que viene con valor. Con latitud y longitud, el enlace lo arma el central."
+input MisDatosMobileInput {
+    documento: String
+    nacimiento: String
+    sexo: String
+    direccion: String
+    telefono: String
+    ubicacionUrl: String
+    latitud: Float
+    longitud: Float
+}
+
 extend type Query {
+    misDatosMobile: MisDatosMobile!
     misRecibosMobile(usuarioId: ID!, page: Int, size: Int): [LiquidacionSueldo]
     misValesMobile(usuarioId: ID!, page: Int, size: Int): [Vale]
     misVacacionesMobile(usuarioId: ID!): [Vacacion]
@@ -19,7 +44,8 @@ extend type Query {
 }
 
 extend type Mutation {
-    solicitarValeMobile(usuarioId: ID!, motivoId: ID, monto: Float!, esAdelanto: Boolean): Vale
+    guardarMisDatosMobile(input: MisDatosMobileInput!): MisDatosMobile!
+    solicitarValeMobile(usuarioId: ID!, motivoId: ID, monto: Float!, esAdelanto: Boolean, claveIdempotencia: String): Vale
     solicitarVacacionMobile(usuarioId: ID!, desde: String!, hasta: String!): VacacionPeriodo
     aprobarVacacionMobile(periodoId: ID!, aprobadorUsuarioId: ID): VacacionPeriodo
 }

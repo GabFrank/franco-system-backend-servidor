@@ -81,6 +81,18 @@ public class LiquidacionSueldo implements Identifiable<Long> {
     @Column(name = "fecha_pago")
     private LocalDateTime fechaPago;
 
+    /** La aprobó el sistema el día 1 (no una persona): sin la marca «Revisado» no se paga. */
+    @Column(name = "aprobacion_automatica", nullable = false)
+    private Boolean aprobacionAutomatica = false;
+
+    /** Marca de RRHH: revisada. Obligatoria para pagar las aprobadas por el sistema (16/12/2026). */
+    @Column(name = "revisado_en")
+    private LocalDateTime revisadoEn;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "revisado_por_id", nullable = true)
+    private Usuario revisadoPor;
+
     // FKs planas al egreso real de dinero
     @Column(name = "caja_virtual_id")
     private Long cajaVirtualId;

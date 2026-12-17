@@ -285,13 +285,18 @@ class ConvenioVentaRedIT {
             bDescuentos.sincronizar("MENSUAL", -1L, a[0], "2026-11", Collections.singletonList(r));
             return null;
         });
+        // El borrador no avisa nada: la vendedora no se entera hasta que se paga la liquidación (2026-12-16).
+        assertEquals(0, bJdbc.queryForObject("select count(*) from convenio.bandeja_salida where empresa_par_id = ?",
+                Integer.class, PAR_EN_BODEGA));
+        assertEquals(350000.0, saldoEnFarmacia(a[1]), 0.001);
+        enBodega(() -> bDescuentos.avisarAprobacion("MENSUAL", -1L));
         assertEquals(java.util.Arrays.asList("DESCUENTO_APLICADO", "DESCUENTO_APLICADO"), bJdbc.queryForList(
                 "select tipo from convenio.bandeja_salida where empresa_par_id = ? and estado = 'PENDIENTE' order by id", String.class, PAR_EN_BODEGA));
         bodegaEnvia(); // DESCUENTO_APLICADO x2 (100.000 + 20.000); el conteo de procesar() incluye reintentos
         assertEquals(0, bJdbc.queryForObject("select count(*) from convenio.bandeja_salida where empresa_par_id = ? and estado <> 'ENVIADO'",
                 Integer.class, PAR_EN_BODEGA));
         monto(120000, fJdbc.queryForObject("select sum(monto_descontado) from convenio.venta_red_descuento where rol = 'VENDEDORA' and vigente", BigDecimal.class));
-        // Decisión 4b: el crédito en la vendedora se repone al generar el borrador, por lo que entró en el descuento.
+        // Liquidación pagada: lo descontado ya se cobró y el crédito vuelve en la vendedora (500.000 − 150.000 + 120.000).
         assertEquals(470000.0, saldoEnFarmacia(a[1]), 0.001);
         // Anexo del recibo: una fila por venta con lo descontado y el remanente (prioridad por fecha).
         List<Map<String, Object>> anexo = bDescuentos.anexo("MENSUAL", -1L);
@@ -315,8 +320,8 @@ class ConvenioVentaRedIT {
         bodegaEnvia(); // la confirmación de la deuda vuelve a Farmacia
         assertEquals(0, bJdbc.queryForObject("select count(*) from convenio.bandeja_salida where empresa_par_id = ? and estado <> 'ENVIADO'",
                 Integer.class, PAR_EN_BODEGA));
-        // Revertir (borrador rearmado): el crédito vuelve a ocuparse.
-        enBodega(() -> bDescuentos.revertir("MENSUAL", -1L, "BORRADOR_REARMADO"));
+        // Anular la liquidación pagada: el crédito vuelve a ocuparse.
+        enBodega(() -> bDescuentos.revertir("MENSUAL", -1L, "LIQUIDACION_ANULADA"));
         assertEquals(java.util.Arrays.asList("DESCUENTO_REVERTIDO", "DESCUENTO_REVERTIDO"), bJdbc.queryForList(
                 "select tipo from convenio.bandeja_salida where empresa_par_id = ? and estado = 'PENDIENTE' order by id", String.class, PAR_EN_BODEGA));
         bodegaEnvia();
@@ -657,6 +662,7 @@ class ConvenioVentaRedIT {
         r.put("monto", new BigDecimal("40000"));
         r.put("item_id", null);
         enBodega(() -> { bDescuentos.sincronizar("MENSUAL", -31L, a[0], "2026-11", Collections.singletonList(r)); return null; });
+        enBodega(() -> bDescuentos.avisarAprobacion("MENSUAL", -31L));
         ConvenioConfig apagada = new ConvenioConfig(false, farmacia.getEnvironment());
         RestTemplate rt = new RestTemplate(new SimpleClientHttpRequestFactory());
         new ConvenioBandejaScheduler(apagada, bBandeja, bEmpresas, new ConvenioParCliente(rt, objectMapper, apagada)).ejecutar();

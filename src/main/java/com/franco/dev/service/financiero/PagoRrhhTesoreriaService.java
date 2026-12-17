@@ -207,6 +207,8 @@ public class PagoRrhhTesoreriaService {
         d.setMonto(l.getTotalNeto());
         d.setSaldoPendiente(saldoPendiente(l.getTotalNeto(), l.getSolicitudPagoId()));
         d.setDescripcion(descripcionLiquidacion(l));
+        d.setRevisada(l.getRevisadoEn() != null);
+        d.setRequiereRevision(Boolean.TRUE.equals(l.getAprobacionAutomatica()) && l.getRevisadoEn() == null);
         d.setMoneda(l.getMoneda() != null ? l.getMoneda() : monedaPrincipal());
         return d;
     }
@@ -254,6 +256,7 @@ public class PagoRrhhTesoreriaService {
                             + l.getEstado() + ")");
                 }
                 com.franco.dev.service.rrhh.LiquidacionSueldoService.exigirNetoNoNegativo(l);
+                com.franco.dev.service.rrhh.LiquidacionSueldoService.exigirRevisada(l);
                 // Antes de crear la obligacion y de que el motor postee: cuotas cobradas por caja despues del
                 // borrador se cobrarian dos veces (issue #300).
                 prestamoCuotaDescuentoService.validarLiquidacion(id);

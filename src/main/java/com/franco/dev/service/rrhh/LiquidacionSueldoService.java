@@ -737,6 +737,16 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
 
     @Transactional
     public LiquidacionSueldo aprobar(Long id, Long aprobadoPorId) {
+        return aprobar(id, aprobadoPorId, false);
+    }
+
+    /** La aprobación del día 1: sin persona que apruebe, queda marcada y pide «Revisado» para pagarse. */
+    @Transactional
+    public LiquidacionSueldo aprobarAutomatica(Long id) {
+        return aprobar(id, null, true);
+    }
+
+    private LiquidacionSueldo aprobar(Long id, Long aprobadoPorId, boolean automatica) {
         LiquidacionSueldo liq = repository.findById(id).orElseThrow(() -> new GraphQLException("Liquidacion no encontrada"));
         if (liq.getEstado() != LiquidacionSueldoEstado.BORRADOR) throw new GraphQLException("Solo se aprueba desde BORRADOR");
         // Aprobada con neto negativo no se puede pagar ni cerrar: sus vales no se marcan
@@ -744,7 +754,11 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
         exigirNetoNoNegativo(liq);
         liq.setEstado(LiquidacionSueldoEstado.APROBADA);
         liq.setFechaAprobacion(LocalDateTime.now());
+        liq.setAprobacionAutomatica(automatica);
         if (aprobadoPorId != null) liq.setAprobadoPor(usuarioService.findById(aprobadoPorId).orElse(null));
+        // Red de convenios (16/12): el descuento se avisa al aprobar; la vendedora devuelve el crédito ahí.
+        com.franco.dev.convenio.VentaRedDescuentos red = creditoConvenioService == null ? null : creditoConvenioService.ventaRed();
+        if (red != null) red.avisarAprobacion("MENSUAL", liq.getId());
         return repository.save(liq);
     }
 
@@ -761,6 +775,50 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
         }
     }
 
+    /**
+     * Sin la marca de RRHH no se paga la que aprobó el sistema (16/12/2026): el día 1 se aprueban todas solas para
+     * liberar el crédito, y la revisión queda como este paso aparte. La aprobada a mano ya la revisó quien la aprobó.
+     * Lo comparten pagar y el pago por tesorería.
+     */
+    public static void exigirRevisada(LiquidacionSueldo liq) {
+        if (Boolean.TRUE.equals(liq.getAprobacionAutomatica()) && liq.getRevisadoEn() == null) {
+            throw new GraphQLException("La liquidacion #" + liq.getId() + " no esta revisada por RRHH:"
+                    + " falta marcarla como revisada antes de pagarla.");
+        }
+    }
+
+    /** RRHH marca la liquidación APROBADA como revisada (queda quién y cuándo). */
+    @Transactional
+    public LiquidacionSueldo marcarRevisada(Long id, Usuario usuario) {
+        LiquidacionSueldo liq = repository.findById(id).orElseThrow(() -> new GraphQLException("Liquidacion no encontrada"));
+        if (liq.getEstado() != LiquidacionSueldoEstado.APROBADA) throw new GraphQLException("Solo se marca como revisada una APROBADA");
+        liq.setRevisadoEn(LocalDateTime.now());
+        liq.setRevisadoPor(usuario);
+        return repository.save(liq);
+    }
+
+    @Transactional
+    public LiquidacionSueldo desmarcarRevisada(Long id) {
+        LiquidacionSueldo liq = repository.findById(id).orElseThrow(() -> new GraphQLException("Liquidacion no encontrada"));
+        if (liq.getEstado() != LiquidacionSueldoEstado.APROBADA) throw new GraphQLException("Solo se desmarca una APROBADA");
+        liq.setRevisadoEn(null);
+        liq.setRevisadoPor(null);
+        return repository.save(liq);
+    }
+
+    /**
+     * Vuelve a armar las cuotas de convenio y la red de un BORRADOR (lo usa la aprobación automática del día 1: un
+     * borrador armado a mitad de mes no tiene las compras posteriores). No toca los demás ítems.
+     */
+    @Transactional
+    public LiquidacionSueldo rearmarConvenioDe(Long id) {
+        LiquidacionSueldo liq = repository.findById(id).orElseThrow(() -> new GraphQLException("Liquidacion no encontrada"));
+        if (liq.getEstado() != LiquidacionSueldoEstado.BORRADOR) throw new GraphQLException("Solo se rearma un BORRADOR");
+        rearmarConvenio(monedas(liq), liq);
+        aplicarTotales(liq, itemRepository.findByLiquidacionIdOrderByIdAsc(liq.getId()));
+        return repository.save(liq);
+    }
+
     @Transactional
     public LiquidacionSueldo volverBorrador(Long id) {
         LiquidacionSueldo liq = repository.findById(id).orElseThrow(() -> new GraphQLException("Liquidacion no encontrada"));
@@ -768,6 +826,12 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
         liq.setEstado(LiquidacionSueldoEstado.BORRADOR);
         liq.setFechaAprobacion(null);
         liq.setAprobadoPor(null);
+        liq.setAprobacionAutomatica(false);
+        liq.setRevisadoEn(null);
+        liq.setRevisadoPor(null);
+        // Vuelve a borrador: se retira el aviso y la vendedora vuelve a ocupar el crédito.
+        com.franco.dev.convenio.VentaRedDescuentos red = creditoConvenioService == null ? null : creditoConvenioService.ventaRed();
+        if (red != null) red.retirarAviso("MENSUAL", liq.getId(), "VUELTA_A_BORRADOR");
         return repository.save(liq);
     }
 
@@ -783,6 +847,7 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
         // Sin este corte el egreso se postea con la cantidad negada (EGRESO entra por
         // abs().negate()) y termina sacando de la caja justamente la plata que habria que cobrar.
         exigirNetoNoNegativo(liq);
+        exigirRevisada(liq);
 
         // Antes de mover plata: si una cuota descontada se cobro por caja despues de generar el borrador,
         // el neto ya la trae descontada y pagar la cobraria dos veces (issue #300). Toma las cuotas con
@@ -846,6 +911,8 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
             aplicarEfectosCruzados(liq, false);
         }
         revertirRed(liq);
+        liq.setRevisadoEn(null);
+        liq.setRevisadoPor(null);
         liq.setEstado(LiquidacionSueldoEstado.ANULADA);
         return repository.save(liq);
     }
@@ -986,6 +1053,10 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
                     break;
             }
         }
+        // Red de convenios: el aviso sale al aprobar. Al pagar se reasegura (idempotente, cubre las aprobadas antes de
+        // este cambio). Si el pago se deshace y vuelve a APROBADA el aviso se mantiene; si se anula, lo retira revertirRed.
+        com.franco.dev.convenio.VentaRedDescuentos red = creditoConvenioService == null ? null : creditoConvenioService.ventaRed();
+        if (red != null && pagar) red.avisarAprobacion("MENSUAL", liq.getId());
     }
 
     /** Genera borradores para todos los funcionarios activos en un periodo. */

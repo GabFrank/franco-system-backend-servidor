@@ -43,6 +43,10 @@ type LiquidacionSueldo {
     estado: LiquidacionSueldoEstado
     aprobadoPor: Usuario
     fechaAprobacion: Date
+    # La aprobo el sistema el dia 1: necesita la marca Revisado para pagarse.
+    aprobacionAutomatica: Boolean
+    revisadoEn: Date
+    revisadoPor: Usuario
     fechaPago: Date
     cajaVirtualId: Int
     observacion: String
@@ -87,6 +91,9 @@ extend type Mutation {
     eliminarItemLiquidacion(itemId: ID!): Boolean
     aprobarLiquidacion(id: ID!, aprobadoPorId: ID): LiquidacionSueldo
     volverBorradorLiquidacion(id: ID!): LiquidacionSueldo
+    marcarLiquidacionRevisada(id: ID!): LiquidacionSueldo
+    desmarcarLiquidacionRevisada(id: ID!): LiquidacionSueldo
+    ejecutarLiquidacionAuto(periodo: String!): String
     pagarLiquidacion(id: ID!, cajaVirtualId: ID!): LiquidacionSueldo
     anularLiquidacion(id: ID!, anulacionCheque: AnulacionChequeInput): LiquidacionSueldo
     generarLiquidacionesMes(periodo: String!, monedaId: ID): Int

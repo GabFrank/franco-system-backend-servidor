@@ -31,7 +31,7 @@ Transporte, bandeja, duplicados (F1), deudas/pagos/compensación (F2) y padrón 
 
 ## Estados, período, liquidación, crédito y deuda
 Ver la página Loom (texto completo). Resumen: entra VIGENTE (o PENDIENTE_VINCULO); EN_RECLAMO no se descuenta y pasa al período siguiente;
-NO_DESCONTAR entra en la deuda pero no en el recibo; borradores automáticos 00:01 del día 1 (flag `rrhh.liquidacion.auto.enabled`, apagado);
+NO_DESCONTAR entra en la deuda pero no en el recibo; liquidaciones generadas y aprobadas solas a las 00:01 del día 1 (flag `rrhh.liquidacion.auto-aprobar.enabled`, apagado);
 una línea por empresa + anexo; crédito repuesto por DESCUENTO_APLICADO y reajustado con DESCUENTO_REVERTIDO; límite por empresa con LIMITE_ASIGNADO
 (suma ≤ descontable); una deuda CONVENIO por par y período tras CIERRE_CONFIRMADO.
 

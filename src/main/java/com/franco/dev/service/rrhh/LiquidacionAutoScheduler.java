@@ -26,7 +26,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * </ol>
  * La revisión de RRHH queda como la marca «Revisado», obligatoria para pagar. No toca APROBADAS, PAGADAS ni ANULADAS.
  * Cada funcionario va en su transacción: el que falla (neto negativo, por ejemplo) queda en BORRADOR y va al log.
- * Apagado por defecto: {@code rrhh.liquidacion.auto.enabled}. Los finiquitos no pasan por acá.
+ * Apagado por defecto: {@code rrhh.liquidacion.auto-aprobar.enabled}. Es una bandera nueva a propósito (17/12/2026): la
+ * vieja {@code rrhh.liquidacion.auto.enabled} solo generaba borradores; si quedó encendida en algún central, no tiene
+ * que pasar a aprobar sola. La vieja ya no hace nada. Los finiquitos no pasan por acá.
  */
 @Component
 public class LiquidacionAutoScheduler {
@@ -40,7 +42,7 @@ public class LiquidacionAutoScheduler {
     /** Una sola corrida a la vez (el cron y la mutation manual en el mismo central). */
     private final AtomicBoolean corriendo = new AtomicBoolean(false);
 
-    public LiquidacionAutoScheduler(@Value("${rrhh.liquidacion.auto.enabled:false}") boolean habilitado,
+    public LiquidacionAutoScheduler(@Value("${rrhh.liquidacion.auto-aprobar.enabled:false}") boolean habilitado,
                                     LiquidacionSueldoService liquidaciones, JdbcTemplate jdbc) {
         this.habilitado = habilitado;
         this.liquidaciones = liquidaciones;
@@ -76,7 +78,7 @@ public class LiquidacionAutoScheduler {
      * corre dos veces a la vez.
      */
     public Resultado ejecutar(String periodo) {
-        if (!habilitado) throw new GraphQLException("La aprobacion automatica esta apagada (rrhh.liquidacion.auto.enabled)");
+        if (!habilitado) throw new GraphQLException("La aprobacion automatica esta apagada (rrhh.liquidacion.auto-aprobar.enabled)");
         YearMonth ym;
         try {
             ym = YearMonth.parse(periodo);

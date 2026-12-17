@@ -1,6 +1,6 @@
 -- Vuelta atrás de V300.8 (convenio F4 v2: red venta por venta).
 -- ORDEN BILATERAL (ver docs/convenios/runbook-volver-atras-f4v2.md):
--- 1) apagar la red en las DOS empresas (convenio.red.enabled=false) y rrhh.liquidacion.auto.enabled=false;
+-- 1) apagar la red en las DOS empresas (convenio.red.enabled=false) y rrhh.liquidacion.auto-aprobar.enabled=false;
 -- 2) verificar en las dos que no hay descuentos de la red vigentes ni cierres CONFIRMADO: las liquidaciones con
 --    renglones «COMPRAS EN ...» se rearman o se anulan antes;
 -- 3) recién entonces correr este script en cada base.

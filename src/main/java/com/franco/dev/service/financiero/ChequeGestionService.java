@@ -87,7 +87,7 @@ public class ChequeGestionService {
     /** numeric(18,4): 14 enteros. */
     private static final BigDecimal TOPE = new BigDecimal("100000000000000");
 
-    private static void validarTotal(Cheque cheque) {
+    static void validarTotal(Cheque cheque) {
         Double total = cheque.getTotal();
         if (total == null || total.isNaN() || total.isInfinite() || total <= 0) {
             throw new GraphQLException("El monto del cheque debe ser mayor a cero.");
@@ -416,7 +416,8 @@ public class ChequeGestionService {
         }
         com.franco.dev.domain.financiero.enums.AccionChequeInutilizado a =
                 accion != null ? accion : com.franco.dev.domain.financiero.enums.AccionChequeInutilizado.NINGUNA;
-        Cheque cheque = chequeRepository.findFirstByChequeraIdAndNumero(chequeraId, numero.doubleValue()).orElse(null);
+        // El que OCUPA el número: un anulado que liberó su número ya no cuenta (issue #786).
+        Cheque cheque = ocupante(chequeraId, numero);
         if (cheque != null && cheque.getEstado() != EstadoCheque.ANULADO
                 && a == com.franco.dev.domain.financiero.enums.AccionChequeInutilizado.NINGUNA) {
             throw new GraphQLException("El número " + numero + " tiene un cheque: elegí anularlo o pasarlo a otro número.");
@@ -430,14 +431,15 @@ public class ChequeGestionService {
                     .filter(d -> !Boolean.TRUE.equals(d.getAnulado()))
                     .ifPresent(d -> { throw new GraphQLException("El cheque Nº " + numero + " es del pago #" + d.getPagoId()
                             + ": revertí el pago desde la caja mayor, o pasá el cheque a otro número."); });
-            // Misma lógica que la anulación por pago: libera la reserva o revierte el débito si ya era COBRADO.
-            anularPorPago(cheque.getId(), razon, anulacionCheque, usuario);
+            // Misma lógica que la anulación por pago: libera la reserva o revierte el débito si ya era COBRADO. Sin
+            // liberar el número: acá se inutiliza.
+            anularPorPago(cheque.getId(), razon, sinLiberarHoja(anulacionCheque), usuario);
         } else if (a == com.franco.dev.domain.financiero.enums.AccionChequeInutilizado.RENUMERADO) {
             if (numeroNuevo == null) throw new GraphQLException("Indicá el número al que pasa el cheque.");
             exigirEnRango(chequera, numeroNuevo);
             if (numeroNuevo.equals(numero)
                     || inutilizadoRepository.findFirstByChequeraIdAndNumeroAndRevertidoEnIsNull(chequeraId, numeroNuevo).isPresent()
-                    || chequeRepository.findFirstByChequeraIdAndNumero(chequeraId, numeroNuevo.doubleValue()).isPresent()) {
+                    || ocupante(chequeraId, numeroNuevo) != null) {
                 throw new GraphQLException("El número " + numeroNuevo + " no está libre.");
             }
             Cheque bloqueado = chequeRepository.lockById(cheque.getId()).orElse(cheque);
@@ -474,7 +476,18 @@ public class ChequeGestionService {
         return guardado;
     }
 
-    private static void exigirEnRango(Chequera chequera, Long numero) {
+    /** El cheque que ocupa un número de la chequera, o null (issue #786: no cuenta los anulados que lo liberaron). */
+    Cheque ocupante(Long chequeraId, Long numero) {
+        List<Cheque> l = chequeRepository.ocupantesDelNumero(chequeraId, numero.doubleValue());
+        return l == null || l.isEmpty() ? null : l.get(0);
+    }
+
+    private static AnulacionChequeInput sinLiberarHoja(AnulacionChequeInput a) {
+        if (a == null || !Boolean.TRUE.equals(a.getHojaReutilizable())) return a;
+        return new AnulacionChequeInput(a.getMotivo(), a.getObservacion(), null);
+    }
+
+    static void exigirEnRango(Chequera chequera, Long numero) {
         Long desde = chequera.getRangoDesde() != null ? chequera.getRangoDesde().longValue() : null;
         Long hasta = chequera.getRangoHasta() != null ? chequera.getRangoHasta().longValue() : null;
         if ((desde != null && numero < desde) || (hasta != null && numero > hasta)) {
@@ -484,7 +497,7 @@ public class ChequeGestionService {
     }
 
     /** ACTIVA ↔ AGOTADA según queden números libres (inutilizar el último la agota; revertirlo la reactiva). */
-    private void actualizarAgotada(Chequera chequera) {
+    void actualizarAgotada(Chequera chequera) {
         if (chequera.getRangoHasta() == null) return;
         boolean sinLibres = hojasLibres(chequera) == 0;
         if (sinLibres && chequera.getEstado() == EstadoChequera.ACTIVA) {
@@ -536,6 +549,7 @@ public class ChequeGestionService {
     @Transactional
     public Cheque anular(Long chequeId, String motivo, AnulacionChequeInput anulacion, Usuario usuario) {
         validarAnulacionCheque(anulacion);
+        bloquearChequeraSiLibera(chequeId, anulacion);
         Cheque cheque = chequeRepository.lockById(chequeId).orElseThrow(
                 () -> new GraphQLException("Cheque no encontrado: " + chequeId));
         if (cheque.getEstado() == EstadoCheque.COBRADO) {
@@ -551,6 +565,7 @@ public class ChequeGestionService {
             bancoLedgerService.ajustarReservado(cheque.getCuentaBancaria().getId(), monto.negate());
         }
         marcarAnulado(cheque, motivo, anulacion, usuario);
+        if (hojaReutilizable(anulacion)) liberarNumero(cheque);
         return chequeService.save(cheque);
     }
 
@@ -567,9 +582,12 @@ public class ChequeGestionService {
     /** El input lo valida quien llama, antes de sus locks ({@link #validarAnulacionCheque}). */
     @Transactional
     public Cheque anularPorPago(Long chequeId, String motivo, AnulacionChequeInput anulacion, Usuario usuario) {
+        bloquearChequeraSiLibera(chequeId, anulacion);
         Cheque cheque = chequeRepository.lockById(chequeId).orElseThrow(
                 () -> new GraphQLException("Cheque no encontrado: " + chequeId));
         if (cheque.getEstado() == EstadoCheque.ANULADO) return cheque;
+        // Un cobrado ya pasó por el banco: su hoja no se vuelve a usar aunque el pedido diga que sí.
+        boolean liberar = cheque.getEstado() != EstadoCheque.COBRADO && hojaReutilizable(anulacion);
         if (cheque.getEstado() == EstadoCheque.COBRADO) {
             if (cheque.getMovimientoBancarioId() != null) {
                 movimientoBancarioRepository.findById(cheque.getMovimientoBancarioId())
@@ -580,7 +598,40 @@ public class ChequeGestionService {
             bancoLedgerService.ajustarReservado(cheque.getCuentaBancaria().getId(), monto.negate());
         }
         marcarAnulado(cheque, motivo, anulacion, usuario);
+        if (liberar) liberarNumero(cheque);
         return chequeService.save(cheque);
+    }
+
+    /** Liberar el número toca la chequera: se bloquea antes que el cheque, en el orden del módulo (chequera → cheque). */
+    private void bloquearChequeraSiLibera(Long chequeId, AnulacionChequeInput anulacion) {
+        if (!hojaReutilizable(anulacion)) return;
+        chequeRepository.findById(chequeId).map(Cheque::getChequera)
+                .ifPresent(ch -> chequeraRepository.lockById(ch.getId()));
+    }
+
+    private static boolean hojaReutilizable(AnulacionChequeInput anulacion) {
+        return anulacion != null && Boolean.TRUE.equals(anulacion.getHojaReutilizable());
+    }
+
+    /**
+     * Deja libre el número de un cheque anulado cuya hoja no se usó (issue #786): sigue mostrándolo, pero ya no lo
+     * ocupa, y la chequera vuelve a ese número para que lo tome la próxima emisión. La emisión saltea los ocupados, así
+     * que bajar el correlativo no repite ningún número. Reactiva la chequera si estaba agotada.
+     */
+    void liberarNumero(Cheque cheque) {
+        if (cheque.getNumero() == null || cheque.getChequera() == null) return;
+        Chequera chequera = chequeraRepository.lockById(cheque.getChequera().getId()).orElse(null);
+        if (chequera == null) return;
+        // Lo pendiente primero: el refresh descartaría un correlativo ya bajado en esta misma transacción.
+        entityManager.flush();
+        entityManager.refresh(chequera);
+        cheque.setNumeroLiberado(true);
+        long numero = cheque.getNumero().longValue();
+        if (chequera.getSiguienteNumero() == null || numero < chequera.getSiguienteNumero()) {
+            chequera.setSiguienteNumero(numero);
+            chequeraService.save(chequera);
+        }
+        actualizarAgotada(chequera);
     }
 
     /**

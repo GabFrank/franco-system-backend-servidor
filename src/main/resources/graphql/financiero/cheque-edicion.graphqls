@@ -1,0 +1,43 @@
+# Editar un cheque mal cargado sin anularlo (issue #786).
+
+# Qué hacer si el número nuevo ya lo tiene otro cheque. Sin indicarlo, la edición se rechaza.
+# ANULAR_OTRO: anula el otro (con anulacionOtro) o, si ya estaba anulado, libera su número.
+# INTERCAMBIAR: los dos cheques cambian de número entre sí.
+enum ConflictoNumeroCheque {
+    ANULAR_OTRO INTERCAMBIAR
+}
+
+# Un campo null no se toca. Fechas como en la emisión.
+input EdicionChequeInput {
+    chequeId: ID!
+    numero: Float
+    total: Float
+    beneficiario: String
+    proveedorId: Int
+    quitarProveedor: Boolean
+    # "" lo borra.
+    concepto: String
+    fechaEmision: String
+    fechaPago: String
+    conflicto: ConflictoNumeroCheque
+    anulacionOtro: AnulacionChequeInput
+}
+
+# Un dato cambiado por una edición: NUMERO, MONTO, BENEFICIARIO, PROVEEDOR, CONCEPTO, FECHA_EMISION o FECHA_PAGO.
+type ChequeEdicion {
+    id: ID!
+    campo: String
+    valorAnterior: String
+    valorNuevo: String
+    usuario: Usuario
+    creadoEn: Date
+}
+
+extend type Query {
+    chequeEnNumero(chequeId: ID!, numero: Float!): Cheque
+    chequeEdiciones(chequeId: ID!): [ChequeEdicion!]!
+}
+
+extend type Mutation {
+    editarCheque(edicion: EdicionChequeInput!): Cheque!
+}

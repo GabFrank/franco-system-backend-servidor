@@ -94,6 +94,13 @@ public class Cheque implements Identifiable<Long> {
     @Column(name = "movimiento_bancario_id")
     private Long movimientoBancarioId;
 
+    /**
+     * Anulado con la hoja sin usar (issue #786): el número queda libre y lo toma la próxima emisión. Null o false =
+     * el cheque ocupa su número (todos los anteriores a V305.3).
+     */
+    @Column(name = "numero_liberado")
+    private Boolean numeroLiberado;
+
     /** Nombre del beneficiario/destinatario (editable; default = nombre del proveedor). */
     private String beneficiario;
 

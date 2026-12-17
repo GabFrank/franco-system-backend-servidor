@@ -10,6 +10,8 @@ enum MotivoAnulacionCheque {
 input AnulacionChequeInput {
     motivo: MotivoAnulacionCheque!
     observacion: String
+    # La hoja no se usó (issue #786): el número queda libre y lo toma la próxima emisión. Null/false = sigue ocupado.
+    hojaReutilizable: Boolean
 }
 
 type Cheque {
@@ -47,6 +49,8 @@ type Cheque {
     origen: String
     # Aviso de la emisión (fondos insuficientes en un EMITIDO). Solo en la respuesta de emitir.
     avisoFondos: String
+    # Anulado con la hoja sin usar: muestra su número, pero ya no lo ocupa (issue #786).
+    numeroLiberado: Boolean
 }
 
 input ChequeInput {

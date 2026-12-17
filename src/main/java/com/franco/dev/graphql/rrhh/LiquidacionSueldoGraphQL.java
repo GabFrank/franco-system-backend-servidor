@@ -29,6 +29,9 @@ public class LiquidacionSueldoGraphQL implements GraphQLQueryResolver, GraphQLMu
     private com.franco.dev.service.rrhh.RrhhSecurityService seg;
 
     @Autowired
+    private com.franco.dev.service.rrhh.LiquidacionAutoScheduler autoScheduler;
+
+    @Autowired
     private com.franco.dev.service.financiero.AnulacionPagoRrhhService anulacionPagoRrhhService;
 
     // Rol acotado RRHH SUCURSAL: ve, genera y edita solo lo de los funcionarios de sus sucursales. Lo que
@@ -135,6 +138,22 @@ public class LiquidacionSueldoGraphQL implements GraphQLQueryResolver, GraphQLMu
     public LiquidacionSueldo volverBorradorLiquidacion(Long id) {
         seg.requireAnyRole(seg.LIQUIDAR, seg.APROBAR);
         return service.volverBorrador(id);
+    }
+
+    public LiquidacionSueldo marcarLiquidacionRevisada(Long id) {
+        seg.requireAnyRole("RRHH GESTIONAR"); // la revisión es de RRHH, no de quien liquida o aprueba (plan 16/12; ADMIN pasa siempre)
+        return service.marcarRevisada(id, seg.currentUsuario());
+    }
+
+    public LiquidacionSueldo desmarcarLiquidacionRevisada(Long id) {
+        seg.requireAnyRole("RRHH GESTIONAR"); // la revisión es de RRHH, no de quien liquida o aprueba (plan 16/12; ADMIN pasa siempre)
+        return service.desmarcarRevisada(id);
+    }
+
+    /** Corre a mano la aprobación automática de un período ya cerrado (solo ADMIN, respeta la bandera). */
+    public String ejecutarLiquidacionAuto(String periodo) {
+        seg.requireAnyRole(com.franco.dev.service.rrhh.RrhhSecurityService.ADMIN);
+        return autoScheduler.ejecutar(periodo).toString();
     }
 
     public LiquidacionSueldo pagarLiquidacion(Long id, Long cajaVirtualId) {

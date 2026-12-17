@@ -151,21 +151,47 @@ public class CreditoConvenioService {
     }
 
     /**
-     * Lo que ya no ocupa credito de esta venta (#746 F4 v2, decision 4b): por cada cuota activa sin cobro en el POS,
-     * lo tomado por liquidaciones no anuladas (mensual y finiquito, desde el borrador) mas lo descontado por la red.
-     * Nunca mas que el valor de la cuota.
+     * Lo ya cobrado de verdad de las ventas a credito ABIERTAS del cliente: lo que deja de ocupar su credito.
+     * Por cada cuota activa sin cobro en el POS (esa sigue contando entera, como siempre), con tope en su valor:
+     * <ul>
+     *   <li>el cobro parcial por banco ({@code monto_cobrado});</li>
+     *   <li>lo descontado en liquidaciones mensuales APROBADAS o PAGADAS;</li>
+     *   <li>lo descontado en finiquitos APROBADOS o PAGADOS.</li>
+     * </ul>
+     * Y por venta de la red de convenios en la que somos la vendedora, con tope en el valor de la venta: lo que la
+     * empresa del funcionario avisó como descontado (DESCUENTO_APLICADO vigente, que manda al aprobar su
+     * liquidacion) y lo que se corrigio a menos con «Corregir monto» (no se va a cobrar).
+     * El borrador no cuenta: se rehace solo y devolver el credito ahi dejaba comprar el doble del limite (2026-12-16).
+     * La aprobada si (decision de Gabriel, 16/12): entre aprobar y pagar pueden pasar dias; si vuelve a borrador o se
+     * anula, deja de contar y el credito se vuelve a ocupar. Una sola consulta por cliente.
      */
-    public BigDecimal tomadoPorDescuentos(VentaCredito vc) {
-        BigDecimal tomado = BigDecimal.ZERO;
-        if (vc == null || vc.getId() == null) return tomado;
-        for (VentaCreditoCuota c : ventaCreditoService.cuotasDeVenta(vc)) {
-            if (c.getCobro() != null) continue;                 // pagada en el POS: sin cambios
-            if (Boolean.FALSE.equals(c.getActivo())) continue;
-            BigDecimal valor = c.getValor() != null ? BigDecimal.valueOf(c.getValor()) : BigDecimal.ZERO;
-            BigDecimal remanente = remanenteCuota(c, null, null).max(BigDecimal.ZERO);
-            tomado = tomado.add(valor.subtract(remanente).max(BigDecimal.ZERO));
-        }
-        return tomado;
+    public BigDecimal cobradoDeVentasAbiertas(Long clienteId) {
+        if (jdbc == null || clienteId == null) return BigDecimal.ZERO;
+        BigDecimal r = jdbc.queryForObject("with q as (select vc.id as vid, vc.sucursal_id as vsuc, q.id, q.sucursal_id, q.valor,"
+                + "   q.monto_cobrado from financiero.venta_credito vc join financiero.venta_credito_cuota q"
+                + "     on q.venta_credito_id = vc.id and q.sucursal_id = vc.sucursal_id"
+                + "   where vc.cliente_id = ? and vc.estado = 'ABIERTO' and q.cobro_id is null and q.activo is not false),"
+                + " m as (select i.referencia_id as id, i.referencia_sucursal_id as suc, sum(coalesce(i.monto_moneda, i.monto)) as cobrado"
+                + "   from rrhh.liquidacion_item i join rrhh.liquidacion_sueldo l on l.id = i.liquidacion_id and l.estado in ('APROBADA', 'PAGADA')"
+                + "   join q on q.id = i.referencia_id and q.sucursal_id = i.referencia_sucursal_id"
+                + "   where i.referencia_tipo = 'CREDITO_CONVENIO_CUOTA' group by 1, 2),"
+                + " f as (select i.referencia_id as id, i.referencia_sucursal_id as suc, sum(coalesce(i.monto_moneda, i.monto)) as cobrado"
+                + "   from rrhh.liquidacion_final_item i join rrhh.liquidacion_final l on l.id = i.liquidacion_final_id and l.estado in ('APROBADA', 'PAGADA')"
+                + "   join q on q.id = i.referencia_id and q.sucursal_id = i.referencia_sucursal_id"
+                + "   where i.referencia_tipo = 'CREDITO_CONVENIO_CUOTA' group by 1, 2),"
+                + " c as (select q.vid, q.vsuc, sum(coalesce(q.valor, 0)) as valor, sum(least(coalesce(q.valor, 0),"
+                + "   coalesce(q.monto_cobrado, 0) + coalesce(m.cobrado, 0) + coalesce(f.cobrado, 0))) as cobrado"
+                + "   from q left join m on m.id = q.id and m.suc = q.sucursal_id left join f on f.id = q.id and f.suc = q.sucursal_id"
+                + "   group by 1, 2),"
+                + " r as (select vr.venta_credito_id as vid, vr.sucursal_id as vsuc, sum(coalesce((select sum(d.monto_descontado)"
+                + "   from convenio.venta_red_descuento d where d.venta_red_id = vr.id and d.rol = 'VENDEDORA' and d.vigente), 0)"
+                + "   + greatest(0, vr.monto_original - vr.monto)) as red"
+                + "   from convenio.venta_red vr join c on c.vid = vr.venta_credito_id and c.vsuc = vr.sucursal_id"
+                + "   where vr.rol = 'VENDEDORA' group by 1, 2)"
+                + " select coalesce(sum(least(c.valor, c.cobrado + coalesce(r.red, 0))), 0)"
+                + " from c left join r on r.vid = c.vid and r.vsuc = c.vsuc",
+                BigDecimal.class, clienteId);
+        return nz(r).max(BigDecimal.ZERO);
     }
 
     private static BigDecimal nz(BigDecimal v) { return v != null ? v : BigDecimal.ZERO; }

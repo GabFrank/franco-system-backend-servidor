@@ -65,17 +65,18 @@ public class ClienteResolver implements GraphQLResolver<Cliente> {
     private com.franco.dev.service.rrhh.CreditoConvenioService creditoConvenioService;
 
     /**
-     * Limite efectivo (#735) menos lo que sigue debiendo de las ventas a credito abiertas.
-     * #746 F4 v2 (decision 4b): el credito se repone al generar el borrador, por lo que entra en el descuento:
-     * se resta de cada venta lo ya tomado por liquidaciones no anuladas (borrador, aprobada) y lo que la empresa
-     * del funcionario ya desconto por la red. Las cuotas cobradas en el POS siguen como antes (cuenta la venta entera).
+     * El credito que le queda al cliente, el que valida el POS: limite efectivo (#735) menos lo que sigue debiendo de
+     * sus ventas a credito abiertas. Una venta deja de ocupar credito solo por lo cobrado de verdad (caja, banco,
+     * liquidacion o finiquito PAGADOS): un borrador o una liquidacion aprobada no devuelven nada (2026-12-16).
      */
     public Double saldo(Cliente e) {
         List<VentaCredito> ventaCreditoList = ventaCreditoService.findByClienteId(e.getId(), EstadoVentaCredito.ABIERTO);
         double movimiento = 0.0;
         for (VentaCredito vc : ventaCreditoList) {
             movimiento += vc.getValorTotal() != null ? vc.getValorTotal() : 0;
-            movimiento -= creditoConvenioService.tomadoPorDescuentos(vc).doubleValue();
+        }
+        if (!ventaCreditoList.isEmpty()) {
+            movimiento -= creditoConvenioService.cobradoDeVentasAbiertas(e.getId()).doubleValue();
         }
         return reglasConvenio.limiteEfectivo(e) - movimiento;
     }

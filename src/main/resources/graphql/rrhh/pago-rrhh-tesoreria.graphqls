@@ -19,6 +19,10 @@ type PagoRrhhPendiente {
     moneda: Moneda
     funcionario: Funcionario
     funcionarioNombre: String
+    # Solo LIQUIDACION: tiene la marca Revisado de RRHH (sin ella no se paga). Null en los demas.
+    revisada: Boolean
+    # Solo LIQUIDACION: aprobada por el sistema y sin revisar, no se puede pagar todavia.
+    requiereRevision: Boolean
 }
 
 # Un documento de RRHH con su reparto de formas de pago (espejo de ValeConLineasInput).

@@ -29,23 +29,29 @@ Filial y `frc-mobile`: N/A. Ninguna tabla nueva se publica y `frc-mobile` no pid
 
 ### Reglas
 
-Datos obligatorios: documento, nacimiento, sexo, dirección, teléfono y ubicación del domicilio.
+Ajustadas el 18/12 tras hablar Franco con Gabriel. Datos obligatorios para pedir un vale, **sin excepción**: documento,
+teléfono, nacimiento, sexo, dirección, ciudad, ubicación del domicilio, foto de perfil y contacto de emergencia (nombre
+y teléfono). El correo se puede cargar y es opcional. Se cargan **una sola vez**, sobre todo desde Mi cuenta; después
+cada pedido va directo.
 
 | Dato | Lo carga el funcionario | Lo corrige después |
 |---|---|---|
-| Dirección, ubicación | sí | el funcionario, cuando quiera |
-| Teléfono | solo si está vacío | RRHH |
-| Sexo | sí | el funcionario |
+| Dirección, ciudad, sexo | sí | el funcionario, cuando quiera |
+| Ubicación | sí, **solo con el GPS** estando en la casa | el funcionario, volviendo a tomarla con el GPS (mudanza) |
+| Contacto de emergencia (nombre y teléfono) | sí | el funcionario, cuando quiera |
+| Foto de perfil | sí, **con la cámara** en el momento | solo RRHH (legajo → «Cambiar foto») |
+| Teléfono, nacimiento, correo | solo si están vacíos | RRHH |
 | Documento | no: lo carga RRHH | RRHH |
-| Nacimiento | solo si está vacío | RRHH |
 
 Un nacimiento 31/12/1969 o 01/01/1970 cuenta como vacío.
 
 Cargo, salario y fecha de ingreso no frenan el pedido.
 
-Ubicación válida: coordenadas del GPS, o un enlace `https` de Google Maps. Del GPS, el central arma el enlace
-y las coordenadas quedan ahí: no se guardan aparte porque nadie las leería.
-El central **nunca abre** el enlace.
+Ubicación válida: **solo coordenadas del GPS**; el central arma el enlace y las coordenadas quedan ahí. Desde el 18/12 el
+central rechaza un enlace pegado: «compartir la dirección» no prueba que la persona esté en su casa.
+
+Foto de perfil: la del legajo (`rrhh.funcionario_documento`, tipo `FOTO_PERFIL`). El registro facial de marcación no
+cuenta: es otro dato y lo tiene la mitad de bodega y casi nadie en farmacia.
 
 ### E1.1 — Central: ubicación, regla y operaciones
 
@@ -74,13 +80,13 @@ ON CONFLICT (clave) DO NOTHING;
 
 - `domain/rrhh/FuncionarioUbicacion` + repository (`findByFuncionarioId`, ids con ubicación en una sola consulta).
 - `service/rrhh/builder/DatosFuncionario` (puro, sin Spring):
-  - `faltantesPropios(Persona, boolean tieneUbicacion)`: códigos `DOCUMENTO`, `NACIMIENTO`, `SEXO`, `DIRECCION`, `TELEFONO`, `UBICACION`;
+  - `faltantes(Persona, boolean tieneUbicacion)`: códigos `DOCUMENTO`, `NACIMIENTO`, `SEXO`, `DIRECCION`, `TELEFONO`, `UBICACION`;
   - `etiqueta(codigo)`: el texto que se muestra;
   - `urlDeMaps(String)`: valida `https`, sin usuario ni puerto, y host `maps.app.goo.gl`, `goo.gl/maps`,
     `maps.google.com[.py|.br]` o `[www.]google.com[.py|.br]/maps`. Se compara el host y la ruta ya
     parseados y normalizados, no el texto: `/maps/../url?q=` y `/mapsfoo` no pasan. Un enlace que no se puede leer da un mensaje claro;
   - `urlDeCoordenadas(lat, lng)`: rango válido y distinto de (0,0) (`DistanciaMarcacion.tienePosicion`).
-- `DashboardRrhhService.evaluarCompletitud` usa `faltantesPropios` y le suma cargo, salario y fecha de ingreso:
+- `DashboardRrhhService.evaluarCompletitud` usa `faltantes` y le suma cargo, salario y fecha de ingreso:
   pasa de 8 a 9 datos. Los ids con ubicación se leen una vez, fuera del bucle.
 - `RrhhMobileService` (la persona sale siempre de la sesión, por `miId()`):
   - `misDatos`: los seis datos y la lista `faltantes`;
@@ -170,6 +176,71 @@ Rama `feature/rrhh-vale-datos-completos`, desde `develop`.
 - `manual-rrhh.component.ts`: los legajos por completar también miran la ubicación.
 - Test Karma del bloque: con enlace, sin enlace y con error.
 
+### E1.5 — Ajustes del 18/12 (datos de Gabriel)
+
+Sobre lo ya hecho en E1.1–E1.4 (las tres ramas). **Sin migración nueva**: la foto va en `rrhh.funcionario_documento` y el
+contacto de emergencia en `personas.funcionario` (`V169.0`), las dos ya existen.
+
+Central:
+- `DatosFuncionario`: suma `CIUDAD`, `FOTO_PERFIL`, `EMERGENCIA_NOMBRE` y `EMERGENCIA_TELEFONO`; `faltantes` recibe además
+  el funcionario y si tiene foto. `urlDeMaps` deja de usarse para guardar (se borra si no queda otro uso).
+- `MisDatosMobile` suma `ciudad { id descripcion }` (Ciudad no tiene `nombre`), `email`, `contactoEmergenciaNombre`,
+  `contactoEmergenciaTelefono` y `tieneFoto`. El input suma `ciudadId`, `email`, los dos de emergencia, `fotoBase64` y
+  `precision`, y **pierde `ubicacionUrl`**: ninguna PWA publicada lo usa (la mutation no está en `develop`). Se borran con
+  él `urlDeMaps`, la rama que lo guarda en `MisDatosService` y sus casos de test.
+- `miFotoPerfilMobile: String` (data URI), query aparte: la foto propia, para mostrarla en Mi cuenta. No va dentro de
+  `misDatosMobile`, que corre en Inicio y antes de cada vale. Las lecturas de documentos que existen exigen rol de RRHH.
+- La descripción de `faltantes` en `rrhh-mobile.graphqls` suma los códigos nuevos.
+- Foto: se guarda solo si no hay una `FOTO_PERFIL` sin anular («la corrige RRHH»). JPEG en base64 con tope de tamaño
+  (≈1,5 MB) y validación de que sea imagen; mismo directorio y nombre que `saveFuncionarioDocumento`.
+- Ciudad: debe existir (`general.ciudad`). Correo: formato válido, solo si está vacío (como el teléfono: es un dato de la
+  cuenta, lo corrige RRHH). Se escribe `persona.email`, y solo si `persona.email` y `usuario.email` están vacíos; Mi cuenta
+  muestra el que usa la cuenta. Teléfono de emergencia: entre 6 dígitos y 50 caracteres; nombre: no vacío, hasta 150
+  (los topes de la base, `V169.0`, para no dar un error genérico).
+- Orden: se valida todo antes de asignar nada (como hoy). El archivo de la foto se escribe al final, justo antes de insertar
+  la fila, y se borra si el insert o el commit fallan. Errores de disco o de base64: mensaje fijo, el detalle al log.
+- Foto, validación en este orden: largo del texto antes de decodificar; bytes de JPEG; ancho y alto leídos sin decodificar
+  la imagen, con tope de 2000 px. Tipo y extensión (`image/jpeg`, `.jpg`) los fija el servidor, no el nombre que mande el
+  cliente. Dos envíos simultáneos no dejan dos fotos: bloqueo por funcionario (`pg_advisory_xact_lock`) antes de mirar si
+  ya hay una. Si RRHH anula la foto, el funcionario puede volver a sacarla. **Si ya hay foto, la que llega se ignora sin
+  error** y se guarda el resto: un reenvío tras un corte de red no tiene que trabar el guardado. Se guarda con
+  `mime_type='image/jpeg'`, `tamano_bytes`, nombre terminado en `.jpg` (el desktop arma la imagen con `mime_type`) y
+  `observacion='CARGADA DESDE LA APP'`.
+- Contacto de emergencia: `UPDATE` solo de esas dos columnas, para no reenviar el funcionario entero ni pisar lo que RRHH
+  esté editando.
+- GPS: el input suma `precision` (metros) y el central rechaza más de 80 m, como la marcación. Se guarda en
+  `rrhh.funcionario_ubicacion.precision_m` (columna nula en `V306.1`, que todavía no está en `develop`; en las bases locales
+  donde ya corrió, `flyway repair`). El legajo muestra «tomada el …». No prueba que la persona esté en su casa: queda quién
+  y cuándo la tomó. Al mudarse se pisa la anterior y la vieja va al log.
+- Persona y funcionario se replican a las filiales (como cuando RRHH los edita en el desktop): no cambia nada del filial.
+- `DashboardRrhhService`: «Legajos por completar» suma ciudad, foto y contacto de emergencia (pasa de 9 a 13 datos). Los
+  ids con foto se leen de una vez, fuera del bucle, como la ubicación (`tipo='FOTO_PERFIL'` y no anulada).
+- Tests: cada faltante nuevo, foto repetida rechazada (también dos a la vez), foto no imagen, grande o de dimensiones
+  enormes rechazada, doble envío con foto guarda el resto, enlace pegado rechazado, precisión mayor a 80 m, ciudad inexistente, correo inválido o ya cargado.
+
+PWA:
+- **Mi cuenta → Mis datos**: el formulario muestra todos los datos (los que corrige RRHH, de solo lectura) y se guarda desde
+  ahí. Ciudad con buscador (`ciudadesSearch`, desde 2 letras: con texto vacío el central falla).
+- Un código de faltante que la PWA no conoce no frena el guardado (central más nuevo que la app).
+- **Aviso al entrar**: si faltan datos, una tarjeta en Inicio «Completá tus datos para poder pedir vales» que lleva a Mi
+  cuenta. No bloquea el resto de la app, y si la consulta falla (central viejo, o un usuario que no es funcionario) la
+  tarjeta no aparece, sin aviso, e Inicio sigue igual.
+- Ubicación: solo el botón del GPS; se sacan el campo para pegar el enlace y el texto que lo explicaba. Se ve la precisión y
+  «Ver en el mapa» de lo ya cargado.
+- Foto: `<input type="file" accept="image/*" capture="user">` (cámara frontal, `core/dispositivo/imagen.ts`, reducida a
+  ~800 px en JPEG). Una vez guardada, se muestra (`miFotoPerfilMobile`) y no se puede cambiar desde la app. ⚠️ `capture` en un navegador de PC abre
+  el selector de archivos: es aceptable, el uso real es el teléfono.
+- Pedir vale sin datos completos abre el mismo formulario con lo que falta, como hoy.
+- vitest (también Inicio con la consulta fallida) y bloque 8 del plan manual actualizados.
+
+Desktop:
+- `manual-rrhh.component.ts`: la lista de datos obligatorios, y que sin foto de perfil el legajo muestra la del registro
+  facial aunque «Legajos por completar» diga que falta.
+- El legajo ya muestra foto, ciudad, correo y contacto de emergencia: sin cambios.
+
+Activación: `VALE_EXIGIR_DATOS` sigue apagado al desplegar. Hoy casi nadie tiene foto ni contacto de
+emergencia: se prende cuando la mayoría haya completado, mirando «Legajos por completar».
+
 ## E2 — Solo se pagan vales pedidos por la app
 
 - Migración (número siguiente): `rrhh.vale.motivo_rechazo` nula y el parámetro `VALE_SOLO_POR_APP` = `false`.
@@ -201,8 +272,11 @@ Se detalla por archivo antes de empezarla.
 
 | Dato | Escribe | Lee |
 |---|---|---|
-| `funcionario_ubicacion.url` | `guardarMisDatos` (PWA) | `faltantesPropios`, Mi cuenta (PWA), legajo (desktop) |
-| `funcionario_ubicacion.usuario_id/actualizado_en` | `guardarMisDatos` | auditoría, por SQL |
+| `funcionario_ubicacion.url` | `guardarMisDatos` (PWA) | `faltantes`, Mi cuenta (PWA), legajo (desktop) |
+| `funcionario_ubicacion.usuario_id/actualizado_en/precision_m` | `guardarMisDatos` | legajo («tomada el …»), auditoría |
+| `persona.ciudad_id`, `persona.email` (E1.5) | `guardarMisDatos` (PWA), además de los de siempre | `faltantes`, Mi cuenta, legajo; el correo también la cuenta |
+| `funcionario.contacto_emergencia_*` (E1.5) | `guardarMisDatos` (PWA), legajo (desktop) | `faltantes`, Mi cuenta, legajo |
+| `funcionario_documento` `FOTO_PERFIL` (E1.5) | `guardarMisDatos` (PWA, solo si no hay), legajo (desktop) | `faltantes`, `miFotoPerfilMobile`, legajo |
 | `VALE_EXIGIR_DATOS` | Configuración de RRHH | `solicitarVale` |
 | `vale.monto_solicitado` | `solicitarVale`, desde E1 | **recién en E2**: tope de `saveVale`, `pedidoPorApp`, desktop, PWA |
 | `vale.motivo_rechazo` (E2) | anular con motivo | PWA y lista del desktop |
@@ -228,14 +302,18 @@ vale pedido; confirmarlo desde RRHH y ver el responsable en la caja; legajo con 
 ## Sin verificar
 
 - Si algún vale de prueba pedido por la app existe en alpha: con E1 no cambia, sigue sin moneda.
-- Formato exacto que comparte Google Maps en iPhone: se mira en el teléfono antes de cerrar E1.3.
 - Legajo abierto en el desktop mientras el funcionario se actualiza: guardar reenvía la persona completa y puede pisar
-  dirección o teléfono. Ya pasa hoy entre dos usuarios; no se resuelve acá.
+  dirección o teléfono. Ya pasa hoy entre dos usuarios; no se resuelve acá. Desde E1.5 vale también para ciudad, correo y
+  contacto de emergencia (los guardados del desktop y del filial solo escriben lo que viene con valor: no borran).
+- Si `deploy.sh` toca el directorio de documentos del funcionario al desplegar.
+- Si «Cambiar foto» del desktop anula la foto anterior o solo agrega otra.
 
-## Decidido por Franco (17/12)
+## Decidido por Franco (17/12 y 18/12)
 
 - Plan aprobado; se empieza por E1.
 - Un teléfono ya cargado lo corrige RRHH; el sexo lo corrige el funcionario.
+- 18/12: lista de datos de Gabriel (arriba). Sexo sigue obligatorio; ciudad obligatoria; correo opcional; la foto la
+  cambia solo RRHH; la ubicación solo por GPS y el funcionario la vuelve a tomar si se muda.
 
 ## Auditoría del plan (paso 5, dos revisores independientes)
 
@@ -252,6 +330,14 @@ vale pedido; confirmarlo desde RRHH y ver el responsable en la caja; legajo con 
 | Enlace que sale de `/maps` al normalizarse | Se normaliza antes de validar |
 | Sin pantalla para aprobar un monto menor | Agregada a E2 |
 | RRHH SUCURSAL no ve la ubicación | Se deja así: la issue dice RRHH |
+
+## Auditoría del ajuste E1.5 (paso 5, 18/12, dos revisores independientes)
+
+Ninguno bloquea. Incorporado arriba: ciudad con `descripcion`; query aparte para que la app lea su foto; reenvío con foto no
+traba el guardado; correo como dato de la cuenta (solo si está vacío); validación de la foto por tamaño, tipo y
+dimensiones antes de decodificar, bloqueo por funcionario y archivo escrito al final; `UPDATE` solo del contacto de
+emergencia, con los topes de la base; precisión del GPS guardada y con tope; tarjeta de Inicio que se oculta si la consulta
+falla; `ubicacionUrl` fuera del input (ninguna PWA publicada lo usa); códigos de faltante desconocidos no frenan a la PWA.
 
 ## Auditoría del diff de E1 (paso 8, dos revisores independientes)
 

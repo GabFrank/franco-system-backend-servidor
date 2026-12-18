@@ -61,6 +61,7 @@ public class DashboardRrhhService {
     private final ConfiguracionRrhhService configuracionRrhhService;
     private final ValeService valeService;
     private final com.franco.dev.repository.rrhh.FuncionarioUbicacionRepository ubicacionRepository;
+    private final com.franco.dev.repository.rrhh.FuncionarioDocumentoRepository documentoRepository;
 
     @Transactional(readOnly = true)
     public DashboardRrhhKpisDto getKpis(String periodo) {
@@ -264,10 +265,13 @@ public class DashboardRrhhService {
     public RrhhIncompletosPageDto getFuncionariosIncompletos(int page, int size) {
         List<RrhhFuncionarioIncompletoDto> todos = new ArrayList<>();
         java.util.Set<Long> conUbicacion = ubicacionRepository.findFuncionariosConUbicacion();
+        java.util.Set<Long> conFoto = documentoRepository.findFuncionariosConDocumento(
+                com.franco.dev.domain.rrhh.enums.FuncionarioDocumentoTipo.FOTO_PERFIL);
         for (Funcionario f : funcionarioService.findAll2()) {
             // Solo funcionarios vigentes: activos y sin egreso registrado.
             if (!Boolean.TRUE.equals(f.getActivo()) || f.getFechaEgreso() != null) continue;
-            RrhhFuncionarioIncompletoDto d = evaluarCompletitud(f, conUbicacion.contains(f.getId()));
+            RrhhFuncionarioIncompletoDto d = evaluarCompletitud(f, conUbicacion.contains(f.getId()),
+                    conFoto.contains(f.getId()));
             if (d != null) todos.add(d);
         }
         todos.sort(Comparator.comparing(RrhhFuncionarioIncompletoDto::getScore)
@@ -282,15 +286,15 @@ public class DashboardRrhhService {
     }
 
     /**
-     * Evalúa 9 campos clave del legajo: 3 que carga RRHH y los que pide {@link DatosFuncionario} para un vale. Devuelve null si está completo (nada que
+     * Evalúa 13 campos clave del legajo: 3 que carga RRHH y los que pide {@link DatosFuncionario} para un vale. Devuelve null si está completo (nada que
      * hacer); si no, arma el DTO con score 1..10 y la lista de faltantes.
      */
-    private RrhhFuncionarioIncompletoDto evaluarCompletitud(Funcionario f, boolean tieneUbicacion) {
+    private RrhhFuncionarioIncompletoDto evaluarCompletitud(Funcionario f, boolean tieneUbicacion, boolean tieneFoto) {
         List<String> faltantes = new ArrayList<>();
         if (f.getCargo() == null) faltantes.add("Cargo");
         if (f.getSueldo() == null || f.getSueldo().signum() <= 0) faltantes.add("Salario");
         if (f.getFechaIngreso() == null) faltantes.add("Fecha ingreso");
-        for (DatosFuncionario.Dato d : DatosFuncionario.faltantes(f.getPersona(), tieneUbicacion))
+        for (DatosFuncionario.Dato d : DatosFuncionario.faltantes(f, tieneUbicacion, tieneFoto))
             faltantes.add(d.getEtiqueta());
 
         final int TOTAL = 3 + DatosFuncionario.Dato.values().length;

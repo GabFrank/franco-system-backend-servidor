@@ -78,6 +78,8 @@ class RrhhMobileGraphQLTest {
         MisDatosMobileInput in = new MisDatosMobileInput();
         resolver.misDatosMobile();
         resolver.guardarMisDatosMobile(in);
+        resolver.miFotoPerfilMobile();
+        verify(service).miFotoPerfil(7L);
         verify(service).misDatos(7L);
         verify(service).guardarMisDatos(7L, in);
     }

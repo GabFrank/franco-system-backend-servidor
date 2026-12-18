@@ -1,13 +1,18 @@
 package com.franco.dev.service.rrhh.builder;
 
+import com.franco.dev.domain.general.Ciudad;
+import com.franco.dev.domain.personas.Funcionario;
 import com.franco.dev.domain.personas.Persona;
 import com.franco.dev.service.rrhh.builder.DatosFuncionario.Dato;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
 
@@ -15,34 +20,92 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class DatosFuncionarioTest {
 
-    private static Persona completa() {
+    private static Funcionario completo() {
         Persona p = new Persona();
         p.setDocumento("4043581");
         p.setNacimiento(LocalDateTime.of(1990, 5, 20, 0, 0));
         p.setSexo("F");
         p.setDireccion("CALLE 1");
+        p.setCiudad(new Ciudad());
         p.setTelefono("0981123456");
-        return p;
+        Funcionario f = new Funcionario();
+        f.setPersona(p);
+        f.setContactoEmergenciaNombre("MARIA");
+        f.setContactoEmergenciaTelefono("0981654321");
+        return f;
     }
 
     @Test
-    void completaNoLeFaltaNada() {
-        assertTrue(DatosFuncionario.faltantes(completa(), true).isEmpty());
+    void completoNoLeFaltaNada() {
+        assertTrue(DatosFuncionario.faltantes(completo(), true, true).isEmpty());
     }
 
     @Test
-    void sinPersonaOVaciaLeFaltaTodo() {
+    void sinFuncionarioOVacioLeFaltaTodo() {
         List<Dato> todos = Arrays.asList(Dato.values());
-        assertEquals(todos, DatosFuncionario.faltantes(null, false));
+        assertEquals(todos, DatosFuncionario.faltantes(null, false, false));
         Persona blancos = new Persona();
         blancos.setDocumento(" ");
         blancos.setSexo("");
-        assertEquals(todos, DatosFuncionario.faltantes(blancos, false));
+        Funcionario f = new Funcionario();
+        f.setPersona(blancos);
+        f.setContactoEmergenciaNombre(" ");
+        assertEquals(todos, DatosFuncionario.faltantes(f, false, false));
     }
 
     @Test
-    void soloLaUbicacion() {
-        assertEquals(Collections.singletonList(Dato.UBICACION), DatosFuncionario.faltantes(completa(), false));
+    void soloUbicacionYFoto() {
+        assertEquals(Collections.singletonList(Dato.UBICACION), DatosFuncionario.faltantes(completo(), false, true));
+        assertEquals(Collections.singletonList(Dato.FOTO_PERFIL), DatosFuncionario.faltantes(completo(), true, false));
+    }
+
+    @Test
+    void ciudadYEmergencia() {
+        Funcionario f = completo();
+        f.getPersona().setCiudad(null);
+        f.setContactoEmergenciaTelefono(null);
+        assertEquals(Arrays.asList(Dato.CIUDAD, Dato.EMERGENCIA_TELEFONO), DatosFuncionario.faltantes(f, true, true));
+    }
+
+    static byte[] jpeg(int ancho, int alto) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(ancho, alto, BufferedImage.TYPE_INT_RGB), "jpg", out);
+        return out.toByteArray();
+    }
+
+    @Test
+    void aceptaUnJpegConOSinPrefijo() throws IOException {
+        byte[] foto = jpeg(10, 10);
+        String b64 = Base64.getEncoder().encodeToString(foto);
+        assertArrayEquals(foto, DatosFuncionario.fotoJpeg(b64));
+        assertArrayEquals(foto, DatosFuncionario.fotoJpeg("data:image/jpeg;base64," + b64));
+    }
+
+    @Test
+    void rechazaUnJpegQueDeclaraDimensionesEnormes() throws IOException {
+        byte[] foto = jpeg(10, 10);
+        // Encabezado SOF0 (FF C0): largo(2) precision(1) alto(2) ancho(2). La imagen sigue siendo de pocos bytes.
+        for (int i = 0; i < foto.length - 8; i++) {
+            if ((foto[i] & 0xFF) == 0xFF && (foto[i + 1] & 0xFF) == 0xC0) {
+                foto[i + 5] = (byte) 0xC3; foto[i + 6] = 0x50;
+                foto[i + 7] = (byte) 0xC3; foto[i + 8] = 0x50;
+                break;
+            }
+        }
+        String b64 = Base64.getEncoder().encodeToString(foto);
+        assertEquals("La foto es demasiado grande",
+                assertThrows(IllegalArgumentException.class, () -> DatosFuncionario.fotoJpeg(b64)).getMessage());
+    }
+
+    @Test
+    void rechazaLoQueNoEsJpegOEsDemasiado() throws IOException {
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(10, 10, BufferedImage.TYPE_INT_RGB), "png", png);
+        String largo = new String(new char[DatosFuncionario.MAX_FOTO_BYTES / 3 * 4 + 8]).replace('\0', 'A');
+        for (String malo : new String[]{Base64.getEncoder().encodeToString(png.toByteArray()), "no es base64 %%", largo,
+                Base64.getEncoder().encodeToString(new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 1, 2})}) {
+            assertThrows(IllegalArgumentException.class, () -> DatosFuncionario.fotoJpeg(malo));
+        }
     }
 
     @Test
@@ -52,47 +115,11 @@ class DatosFuncionarioTest {
         assertFalse(DatosFuncionario.sinNacimiento(LocalDateTime.of(1970, 1, 2, 0, 0)));
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-            "https://maps.app.goo.gl/AbC123",
-            "https://goo.gl/maps/AbC123",
-            "https://www.google.com/maps?q=-25.3,-57.6",
-            "https://www.google.com.py/maps/place/Salto+del+Guair%C3%A1/@-24.05,-54.3,15z/data=!3m1!4b1",
-            "https://maps.google.com/?q=-25.3,-57.6",
-            " https://www.google.com/maps/@-25.3,-57.6,17z "})
-    void aceptaEnlacesDeGoogleMaps(String url) {
-        assertEquals(url.trim(), DatosFuncionario.urlDeMaps(url));
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-            "", "mi casa", "javascript:alert(1)",
-            "http://maps.app.goo.gl/AbC123",
-            "https://google.com.otro.com/maps",
-            "https://google.com@otro.com/maps",
-            "https://otro.com/https://maps.app.goo.gl/x",
-            "https://www.google.com/search?q=maps",
-            "https://www.google.com/mapsfoo",
-            "https://www.google.com/maps/../url?q=https://otro.com",
-            "https://www.google.com/maps/%2e%2e/url?q=https://otro.com",
-            "https://goo.gl/AbC123",
-            "https://www.google.com/maps",
-            "https://www.google.com/maps/",
-            "https://maps.app.goo.gl",
-            "https://goo.gl/maps/",
-            "https://maps.google.com/url?q=https://otro.com",
-            "https://www.google.com:8443/maps",
-            "Mi casa https://maps.app.goo.gl/AbC123"})
-    void rechazaLoDemas(String url) {
-        assertNull(DatosFuncionario.urlDeMaps(url));
-    }
-
     @Test
     void armaElEnlaceDelGps() {
         assertEquals("https://www.google.com/maps?q=-24.0612345,-54.3",
                 DatosFuncionario.urlDeCoordenadas(-24.06123451, -54.3));
         assertEquals("https://www.google.com/maps?q=0.00001,1", DatosFuncionario.urlDeCoordenadas(0.00001, 1d));
-        assertNotNull(DatosFuncionario.urlDeMaps(DatosFuncionario.urlDeCoordenadas(-24.06, -54.3)));
     }
 
     @Test

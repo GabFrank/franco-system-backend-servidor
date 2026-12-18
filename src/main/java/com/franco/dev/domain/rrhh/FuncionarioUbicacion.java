@@ -12,7 +12,8 @@ import javax.persistence.*;
 import java.time.LocalDateTime;
 
 /**
- * Domicilio del funcionario en Google Maps (#794). Vive en {@code rrhh} y no en la persona porque esa tabla
+ * Domicilio del funcionario (#794): enlace de Google Maps armado con las coordenadas del GPS o de un punto marcado en un
+ * mapa (`origen`). Vive en {@code rrhh} y no en la persona porque esa tabla
  * se replica a todas las filiales.
  */
 @Data
@@ -40,6 +41,12 @@ public class FuncionarioUbicacion implements Identifiable<Long> {
     private Funcionario funcionario;
 
     private String url;
+
+    /** GPS o MAPA. */
+    private String origen;
+
+    @Column(name = "precision_m")
+    private Double precisionM;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "usuario_id", nullable = true)

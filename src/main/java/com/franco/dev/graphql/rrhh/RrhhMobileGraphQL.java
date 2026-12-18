@@ -107,6 +107,10 @@ public class RrhhMobileGraphQL implements GraphQLQueryResolver, GraphQLMutationR
         return service.misDatos(miId());
     }
 
+    public String miFotoPerfilMobile() {
+        return service.miFotoPerfil(miId());
+    }
+
     public MisDatosMobileDto guardarMisDatosMobile(MisDatosMobileInput input) {
         return service.guardarMisDatos(miId(), input);
     }

@@ -2,6 +2,8 @@ package com.franco.dev.service.rrhh;
 
 import com.franco.dev.domain.personas.Funcionario;
 import com.franco.dev.domain.personas.Persona;
+import com.franco.dev.domain.rrhh.enums.FuncionarioDocumentoTipo;
+import com.franco.dev.repository.rrhh.FuncionarioDocumentoRepository;
 import com.franco.dev.repository.rrhh.FuncionarioUbicacionRepository;
 import com.franco.dev.service.personas.FuncionarioService;
 import com.franco.dev.service.rrhh.dto.RrhhIncompletosPageDto;
@@ -26,11 +28,14 @@ class DashboardRrhhIncompletosTest {
         p.setNacimiento(LocalDateTime.of(1990, 1, 1, 0, 0));
         p.setSexo("M");
         p.setDireccion("X");
+        p.setCiudad(new com.franco.dev.domain.general.Ciudad());
         p.setTelefono("0981123456");
         Funcionario f = new Funcionario();
         f.setId(id);
         f.setActivo(true);
         f.setPersona(p);
+        f.setContactoEmergenciaNombre("MARIA");
+        f.setContactoEmergenciaTelefono("0981654321");
         f.setCargo(new com.franco.dev.domain.empresarial.Cargo());
         f.setFechaIngreso(LocalDateTime.now());
         if (conSueldo) f.setSueldo(BigDecimal.TEN);
@@ -44,14 +49,18 @@ class DashboardRrhhIncompletosTest {
         when(funcionarios.findAll2()).thenReturn(Arrays.asList(
                 funcionario(1, true), funcionario(2, true), funcionario(3, false)));
         when(ubicaciones.findFuncionariosConUbicacion()).thenReturn(Collections.singleton(1L));
+        FuncionarioDocumentoRepository documentos = mock(FuncionarioDocumentoRepository.class);
+        when(documentos.findFuncionariosConDocumento(FuncionarioDocumentoTipo.FOTO_PERFIL))
+                .thenReturn(new java.util.HashSet<>(Arrays.asList(1L, 2L, 3L)));
         DashboardRrhhService service = new DashboardRrhhService(funcionarios, null, null, null, null, null, null,
-                null, null, null, null, ubicaciones);
+                null, null, null, null, ubicaciones, documentos);
 
         RrhhIncompletosPageDto r = service.getFuncionariosIncompletos(0, 10);
 
         assertEquals(2, r.getTotal());
         assertEquals("Salario, Ubicación del domicilio", r.getItems().get(0).getFaltantes());
         assertEquals("Ubicación del domicilio", r.getItems().get(1).getFaltantes());
+        // 12 de 13
         assertEquals(9, r.getItems().get(1).getScore());
     }
 }

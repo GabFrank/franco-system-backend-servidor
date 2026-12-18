@@ -179,12 +179,18 @@ public class RrhhMobileService {
 
     @Transactional(readOnly = true)
     public MisDatosMobileDto misDatos(Long usuarioId) {
-        return misDatosService.datos(funcionarioDe(usuarioId));
+        return misDatosService.datos(funcionarioDe(usuarioId), usuarioService.findById(usuarioId).orElse(null));
+    }
+
+    @Transactional(readOnly = true)
+    public String miFotoPerfil(Long usuarioId) {
+        return misDatosService.miFoto(funcionarioDe(usuarioId));
     }
 
     @Transactional
     public MisDatosMobileDto guardarMisDatos(Long usuarioId, MisDatosMobileInput input) {
-        return misDatosService.guardar(funcionarioDe(usuarioId), input, usuarioId);
+        return misDatosService.guardar(funcionarioDe(usuarioId), input,
+                usuarioService.findById(usuarioId).orElse(null));
     }
 
     // ---------- Solicitudes ----------

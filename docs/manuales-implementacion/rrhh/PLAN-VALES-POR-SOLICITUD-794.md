@@ -37,7 +37,7 @@ cada pedido va directo.
 | Dato | Lo carga el funcionario | Lo corrige después |
 |---|---|---|
 | Dirección, ciudad, sexo | sí | el funcionario, cuando quiera |
-| Ubicación | sí, **solo con el GPS** estando en la casa | el funcionario, volviendo a tomarla con el GPS (mudanza) |
+| Ubicación | sí: **GPS** estando en la casa, o **marcándola en un mapa** | el funcionario, cuando quiera (mudanza) |
 | Contacto de emergencia (nombre y teléfono) | sí | el funcionario, cuando quiera |
 | Foto de perfil | sí, **con la cámara** en el momento | solo RRHH (legajo → «Cambiar foto») |
 | Teléfono, nacimiento, correo | solo si están vacíos | RRHH |
@@ -47,8 +47,9 @@ Un nacimiento 31/12/1969 o 01/01/1970 cuenta como vacío.
 
 Cargo, salario y fecha de ingreso no frenan el pedido.
 
-Ubicación válida: **solo coordenadas del GPS**; el central arma el enlace y las coordenadas quedan ahí. Desde el 18/12 el
-central rechaza un enlace pegado: «compartir la dirección» no prueba que la persona esté en su casa.
+Ubicación válida: **coordenadas**, del GPS o de un punto marcado en un mapa dentro de la app; el central arma el enlace.
+Se guarda el **origen** (`GPS` o `MAPA`) y RRHH lo ve en el legajo. Desde el 18/12 no se pega un enlace de Google Maps.
+El mapa es para quien completa sus datos fuera de su casa (por ejemplo, en la oficina el día de vales).
 
 Foto de perfil: la del legajo (`rrhh.funcionario_documento`, tipo `FOTO_PERFIL`). El registro facial de marcación no
 cuenta: es otro dato y lo tiene la mitad de bodega y casi nadie en farmacia.
@@ -208,7 +209,8 @@ Central:
   `observacion='CARGADA DESDE LA APP'`.
 - Contacto de emergencia: `UPDATE` solo de esas dos columnas, para no reenviar el funcionario entero ni pisar lo que RRHH
   esté editando.
-- GPS: el input suma `precision` (metros) y el central rechaza más de 80 m, como la marcación. Se guarda en
+- Ubicación: el input suma `origenUbicacion` (`GPS`/`MAPA`) y `precision` (metros). Con `GPS` el central exige la precisión
+  y rechaza más de 80 m, como la marcación; con `MAPA` no lleva precisión. Columna `origen` junto a la precisión. Se guarda en
   `rrhh.funcionario_ubicacion.precision_m` (columna nula en `V306.1`, que todavía no está en `develop`; en las bases locales
   donde ya corrió, `flyway repair`). El legajo muestra «tomada el …». No prueba que la persona esté en su casa: queda quién
   y cuándo la tomó. Al mudarse se pisa la anterior y la vieja va al log.
@@ -225,8 +227,11 @@ PWA:
 - **Aviso al entrar**: si faltan datos, una tarjeta en Inicio «Completá tus datos para poder pedir vales» que lleva a Mi
   cuenta. No bloquea el resto de la app, y si la consulta falla (central viejo, o un usuario que no es funcionario) la
   tarjeta no aparece, sin aviso, e Inicio sigue igual.
-- Ubicación: solo el botón del GPS; se sacan el campo para pegar el enlace y el texto que lo explicaba. Se ve la precisión y
-  «Ver en el mapa» de lo ya cargado.
+- Ubicación: «Estoy en mi casa: usar mi ubicación» (GPS) o «Marcar en el mapa»: un mapa a pantalla completa (Leaflet y
+  OpenStreetMap, como el desktop; cargado aparte, solo al abrirlo) que arranca en la sucursal del funcionario
+  (`sucursal.localizacion`), con un buscador de OpenStreetMap (Nominatim, solo Paraguay, desde 3 letras y con espera
+  entre búsquedas, como pide su política de uso) y un pin que se arrastra o se pone tocando. Se saca el campo para pegar
+  el enlace. Se ve «Ver en el mapa» de lo ya cargado.
 - Foto: `<input type="file" accept="image/*" capture="user">` (cámara frontal, `core/dispositivo/imagen.ts`, reducida a
   ~800 px en JPEG). Una vez guardada, se muestra (`miFotoPerfilMobile`) y no se puede cambiar desde la app. ⚠️ `capture` en un navegador de PC abre
   el selector de archivos: es aceptable, el uso real es el teléfono.
@@ -312,7 +317,8 @@ vale pedido; confirmarlo desde RRHH y ver el responsable en la caja; legajo con 
 
 - Plan aprobado; se empieza por E1.
 - Un teléfono ya cargado lo corrige RRHH; el sexo lo corrige el funcionario.
-- 18/12: lista de datos de Gabriel (arriba). Sexo sigue obligatorio; ciudad obligatoria; correo opcional; la foto la
+- 18/12: lista de datos de Gabriel (arriba). La ubicación también se puede marcar en un mapa (buscador de OpenStreetMap,
+  sin satélite). Sexo sigue obligatorio; ciudad obligatoria; correo opcional; la foto la
   cambia solo RRHH; la ubicación solo por GPS y el funcionario la vuelve a tomar si se muda.
 
 ## Auditoría del plan (paso 5, dos revisores independientes)

@@ -6,6 +6,9 @@ CREATE TABLE IF NOT EXISTS rrhh.funcionario_ubicacion (
     id             BIGSERIAL PRIMARY KEY,
     funcionario_id BIGINT NOT NULL UNIQUE REFERENCES personas.funcionario(id),
     url            VARCHAR(2000) NOT NULL,
+    -- GPS (en la casa) o MAPA (marcada a mano en la app). La precision solo la trae el GPS.
+    origen         VARCHAR(10),
+    precision_m    NUMERIC(8,1),
     usuario_id     BIGINT REFERENCES personas.usuario(id),
     actualizado_en TIMESTAMP NOT NULL DEFAULT now()
 );

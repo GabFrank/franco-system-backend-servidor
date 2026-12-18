@@ -63,10 +63,10 @@ public class FuncionarioRrhhGraphQL implements GraphQLQueryResolver, GraphQLMuta
         return documentoService.findByFuncionarioId(funcionarioId);
     }
 
-    /** Domicilio en Google Maps que cargo el funcionario en la app, o null. */
-    public String funcionarioUbicacionUrl(Long funcionarioId) {
+    /** Domicilio que cargo el funcionario en la app, o null. */
+    public com.franco.dev.domain.rrhh.FuncionarioUbicacion funcionarioUbicacion(Long funcionarioId) {
         seg.requireVer();
-        return misDatosService.ubicacionUrl(funcionarioId);
+        return misDatosService.ubicacion(funcionarioId);
     }
 
     public String funcionarioDocumentoContenido(Long id) {

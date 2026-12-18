@@ -33,6 +33,16 @@ type FuncionarioSalarioHistorico {
     creadoEn: Date
 }
 
+type FuncionarioUbicacion {
+    "Enlace de Google Maps armado con las coordenadas"
+    url: String
+    "GPS (tomada en la casa) o MAPA (marcada a mano en la app)"
+    origen: String
+    "Margen del GPS en metros; null si se marco en el mapa"
+    precisionM: Float
+    actualizadoEn: Date
+}
+
 type FuncionarioDocumento {
     id: ID!
     funcionario: Funcionario
@@ -89,8 +99,8 @@ extend type Query {
     funcionarioSalarioHistoricos(funcionarioId: ID!): [FuncionarioSalarioHistorico]
     funcionarioDocumentos(funcionarioId: ID!): [FuncionarioDocumento]
     funcionarioDocumentoContenido(id: ID!): String
-    "Domicilio en Google Maps que cargo el funcionario en la app (#794). Null = sin cargar."
-    funcionarioUbicacionUrl(funcionarioId: ID!): String
+    "Domicilio que cargo el funcionario en la app (#794). Null = sin cargar."
+    funcionarioUbicacion(funcionarioId: ID!): FuncionarioUbicacion
 }
 
 extend type Mutation {

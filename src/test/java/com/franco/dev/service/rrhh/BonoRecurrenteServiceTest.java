@@ -97,6 +97,26 @@ class BonoRecurrenteServiceTest {
     }
 
     @Test
+    void noGeneraSiOtraReglaDelMismoTipoYaCubrioElMes() {
+        // Bodega 12/2026: la regla vieja (apagada al anular noviembre) ya genero diciembre.
+        plantilla(true, BonoFrecuencia.MENSUAL, funcionario(true, null));
+        when(bonoRepository.existsByFuncionarioIdAndTipoAndPeriodoAndAnuladoFalseAndBonoRecurrenteIdIsNotNull(
+                7L, BonoTipo.PRODUCTIVIDAD, "2026-03")).thenReturn(true);
+
+        assertTrue(service.generarUno(1L, MARZO).isEmpty());
+        verify(bonoRepository, never()).save(any(Bono.class));
+    }
+
+    @Test
+    void consultaElMesCubiertoPorFuncionarioTipoYPeriodoDeLaPlantilla() {
+        plantilla(true, BonoFrecuencia.MENSUAL, funcionario(true, null));
+
+        assertTrue(service.generarUno(1L, MARZO).isPresent());
+        verify(bonoRepository).existsByFuncionarioIdAndTipoAndPeriodoAndAnuladoFalseAndBonoRecurrenteIdIsNotNull(
+                7L, BonoTipo.PRODUCTIVIDAD, "2026-03");
+    }
+
+    @Test
     void dosLlamadasSeguidasGeneranUnSoloBono() {
         plantilla(true, BonoFrecuencia.MENSUAL, funcionario(true, null));
         // Primera llamada genera; a partir de ahi el bono existe.

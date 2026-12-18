@@ -222,7 +222,8 @@ Central:
 
 PWA:
 - **Mi cuenta → Mis datos**: el formulario muestra todos los datos (los que corrige RRHH, de solo lectura) y se guarda desde
-  ahí. Ciudad con buscador (`ciudadesSearch`, desde 2 letras: con texto vacío el central falla).
+  ahí. Ciudad: una lista para tocar, cargada una vez con `ciudadesSearch("")` (son 5 o 6 por instancia). Un campo de
+  texto dejaba que el autocompletado de Chrome escribiera un nombre que no era de la lista y trababa **Guardar**.
 - Un código de faltante que la PWA no conoce no frena el guardado (central más nuevo que la app).
 - **Aviso al entrar**: si faltan datos, una tarjeta en Inicio «Completá tus datos para poder pedir vales» que lleva a Mi
   cuenta. No bloquea el resto de la app, y si la consulta falla (central viejo, o un usuario que no es funcionario) la
@@ -231,7 +232,9 @@ PWA:
   OpenStreetMap, como el desktop; cargado aparte, solo al abrirlo) que arranca en la sucursal del funcionario
   (`sucursal.localizacion`), con un buscador de OpenStreetMap (Nominatim, solo Paraguay, desde 3 letras y con espera
   entre búsquedas, como pide su política de uso) y un pin que se arrastra o se pone tocando. Se saca el campo para pegar
-  el enlace. Se ve «Ver en el mapa» de lo ya cargado.
+  el enlace. Se ve «Ver en el mapa» de lo ya cargado. Con la casa ya guardada dice «Ubicación guardada» y los botones
+  aparecen con «Cambiar mi ubicación». Tomada bien, se avisa con un snack. El reloj del GPS no corre mientras el teléfono
+  pide el permiso (antes se agotaba con el cartel abierto; vale también para la marcación).
 - Foto: `<input type="file" accept="image/*" capture="user">` (cámara frontal, `core/dispositivo/imagen.ts`, reducida a
   ~800 px en JPEG). Una vez guardada, se muestra (`miFotoPerfilMobile`) y no se puede cambiar desde la app. ⚠️ `capture` en un navegador de PC abre
   el selector de archivos: es aceptable, el uso real es el teléfono.
@@ -320,6 +323,9 @@ vale pedido; confirmarlo desde RRHH y ver el responsable en la caja; legajo con 
 - 18/12: lista de datos de Gabriel (arriba). La ubicación también se puede marcar en un mapa (buscador de OpenStreetMap,
   sin satélite). Sexo sigue obligatorio; ciudad obligatoria; correo opcional; la foto la
   cambia solo RRHH; la ubicación solo por GPS y el funcionario la vuelve a tomar si se muda.
+- 18/12, tras probar en el teléfono: la ciudad se elige de una lista; la foto en Mi cuenta arranca oculta; el mapa
+  arranca en la ubicación aproximada del teléfono; al cambiar la ubicación no se guarda historial (la anterior va al
+  log).
 
 ## Auditoría del plan (paso 5, dos revisores independientes)
 

@@ -46,6 +46,10 @@ public class Vale implements Identifiable<Long> {
 
     private BigDecimal monto;
 
+    /** Lo que pidio el funcionario desde la app (#794). Nulo = no se pidio desde la app. */
+    @Column(name = "monto_solicitado")
+    private BigDecimal montoSolicitado;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "moneda_id", nullable = true)
     private Moneda moneda;

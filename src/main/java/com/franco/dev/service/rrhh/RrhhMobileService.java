@@ -14,8 +14,12 @@ import com.franco.dev.domain.personas.Usuario;
 import com.franco.dev.fmc.service.PushNotificationService;
 import com.franco.dev.service.administrativo.JornadaService;
 import com.franco.dev.service.configuracion.NotificacionPreferenciaService;
+import com.franco.dev.service.financiero.MonedaService;
 import com.franco.dev.service.personas.FuncionarioService;
 import com.franco.dev.service.personas.UsuarioService;
+import com.franco.dev.graphql.rrhh.input.MisDatosMobileInput;
+import com.franco.dev.service.rrhh.builder.DatosFuncionario;
+import com.franco.dev.service.rrhh.dto.MisDatosMobileDto;
 import com.franco.dev.service.rrhh.dto.ResumenRrhhMobileDto;
 import graphql.GraphQLException;
 import lombok.AllArgsConstructor;
@@ -52,6 +56,9 @@ public class RrhhMobileService {
     private final JornadaService jornadaService;
     private final PushNotificationService pushNotificationService;
     private final NotificacionPreferenciaService notificacionPreferenciaService;
+    private final MisDatosService misDatosService;
+    private final ConfiguracionRrhhService configuracionRrhhService;
+    private final MonedaService monedaService;
 
     private Funcionario funcionarioDe(Long usuarioId) {
         // OJO: funcionario.usuario_id es "creado_por" (auditoria), NO la cuenta del
@@ -168,19 +175,52 @@ public class RrhhMobileService {
         return r;
     }
 
+    // ---------- Mis datos ----------
+
+    @Transactional(readOnly = true)
+    public MisDatosMobileDto misDatos(Long usuarioId) {
+        return misDatosService.datos(funcionarioDe(usuarioId), usuarioService.findById(usuarioId).orElse(null));
+    }
+
+    @Transactional(readOnly = true)
+    public String miFotoPerfil(Long usuarioId) {
+        return misDatosService.miFoto(funcionarioDe(usuarioId));
+    }
+
+    @Transactional
+    public MisDatosMobileDto guardarMisDatos(Long usuarioId, MisDatosMobileInput input) {
+        return misDatosService.guardar(funcionarioDe(usuarioId), input,
+                usuarioService.findById(usuarioId).orElse(null));
+    }
+
     // ---------- Solicitudes ----------
 
     @Transactional
     public Vale solicitarVale(Long usuarioId, Long motivoId, BigDecimal monto, Boolean esAdelanto) {
         if (monto == null || monto.signum() <= 0) throw new GraphQLException("El monto debe ser mayor a cero");
         Funcionario f = funcionarioDe(usuarioId);
+        if (configuracionRrhhService.getBoolean(ConfiguracionRrhhService.CLAVE_VALE_EXIGIR_DATOS, false)) {
+            List<DatosFuncionario.Dato> faltan = misDatosService.faltantes(f);
+            if (!faltan.isEmpty()) {
+                throw new GraphQLException("Para pedir un vale completá: " + faltan.stream()
+                        .map(DatosFuncionario.Dato::getEtiqueta).collect(Collectors.joining(", ")));
+            }
+        }
         Vale v = new Vale();
         v.setFuncionario(f);
+        // Sin motivo se acepta: una app sin actualizar no lo manda.
         if (motivoId != null) {
             MotivoVale m = motivoValeService.findById(motivoId).orElse(null);
+            if (m == null || Boolean.FALSE.equals(m.getActivo())) {
+                throw new GraphQLException("Ese motivo ya no está disponible: elegí otro");
+            }
             v.setMotivo(m);
         }
         v.setMonto(monto);
+        v.setMontoSolicitado(monto);
+        // Sin moneda, tesoreria no lo puede pagar.
+        v.setMoneda(monedaService.guarani());
+        v.setUsuario(usuarioService.findById(usuarioId).orElse(null));
         v.setFecha(LocalDate.now());
         v.setEsAdelanto(esAdelanto != null ? esAdelanto : false);
         v.setEstado(ValeEstado.SOLICITADO);

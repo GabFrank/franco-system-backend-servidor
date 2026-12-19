@@ -47,6 +47,8 @@ import static org.mockito.Mockito.when;
  */
 class ContraAsientoRrhhTest {
 
+    private static final com.franco.dev.domain.personas.Usuario QUIEN = new com.franco.dev.domain.personas.Usuario();
+
     private static final Long CAJA_ID = 1L;
     private static final Long MONEDA_ID = 10L;
     private static final BigDecimal SALDO_INICIAL = new BigDecimal("5000000");
@@ -258,7 +260,7 @@ class ContraAsientoRrhhTest {
         vale.setMovimientoCajaVirtualId(pago.getId());
         assertEquals(0, new BigDecimal("4700000").compareTo(saldo.getSaldo()));
 
-        valeService.anular(31L);
+        valeService.anular(31L, QUIEN);
 
         assertEquals(0, SALDO_INICIAL.compareTo(saldo.getSaldo()),
                 "la caja quedo en " + saldo.getSaldo());

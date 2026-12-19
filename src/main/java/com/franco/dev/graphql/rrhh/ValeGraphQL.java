@@ -97,18 +97,18 @@ public class ValeGraphQL implements GraphQLQueryResolver, GraphQLMutationResolve
 
     public Vale confirmarVale(Long id, Long cajaVirtualId, Long autorizadoPorId) {
         seg.requireAnyRole(seg.APROBAR);
-        return service.confirmar(id, cajaVirtualId, autorizadoPorId);
+        return service.confirmar(id, cajaVirtualId, autorizadoPorId, seg.currentUsuario());
     }
 
     public Vale crearValeConfirmado(ValeInput input, Long cajaVirtualId, Long autorizadoPorId) {
         seg.requireAnyRole(seg.APROBAR);
         Vale e = mapInput(input, new Vale());
-        return service.crearConfirmado(e, cajaVirtualId, autorizadoPorId);
+        return service.crearConfirmado(e, cajaVirtualId, autorizadoPorId, seg.currentUsuario());
     }
 
     public Vale anularVale(Long id) {
         seg.requireAnyRole(seg.GESTIONAR);
-        return service.anular(id);
+        return service.anular(id, seg.currentUsuario());
     }
 
     private static boolean esProtegido(Vale v) {

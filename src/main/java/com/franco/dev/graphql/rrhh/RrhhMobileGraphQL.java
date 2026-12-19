@@ -6,6 +6,8 @@ import com.franco.dev.domain.rrhh.Vacacion;
 import com.franco.dev.domain.rrhh.VacacionPeriodo;
 import com.franco.dev.domain.rrhh.Vale;
 import com.franco.dev.service.rrhh.RrhhMobileService;
+import com.franco.dev.graphql.rrhh.input.MisDatosMobileInput;
+import com.franco.dev.service.rrhh.dto.MisDatosMobileDto;
 import com.franco.dev.service.rrhh.dto.ResumenRrhhMobileDto;
 import graphql.kickstart.tools.GraphQLMutationResolver;
 import graphql.kickstart.tools.GraphQLQueryResolver;
@@ -26,6 +28,9 @@ public class RrhhMobileGraphQL implements GraphQLQueryResolver, GraphQLMutationR
 
     @Autowired
     private com.franco.dev.service.rrhh.RrhhSecurityService seg;
+
+    @Autowired
+    private com.franco.dev.service.financiero.AltaIdempotenteService altaIdempotente;
 
     /**
      * Id del usuario autenticado (del SecurityContext). Los endpoints "mis*" y
@@ -88,8 +93,26 @@ public class RrhhMobileGraphQL implements GraphQLQueryResolver, GraphQLMutationR
 
     // ----- Solicitudes / aprobaciones -----
 
-    public Vale solicitarValeMobile(Long usuarioId, Long motivoId, BigDecimal monto, Boolean esAdelanto) {
-        return service.solicitarVale(miId(), motivoId, monto, esAdelanto);
+    public Vale solicitarValeMobile(Long usuarioId, Long motivoId, BigDecimal monto, Boolean esAdelanto,
+                                    String claveIdempotencia) {
+        com.franco.dev.domain.personas.Usuario yo = seg.currentUsuario();
+        Long miId = miId();
+        String huella = new com.franco.dev.service.financiero.HuellaPedido()
+                .id(miId).id(motivoId).numero(monto).bandera(esAdelanto).calcular();
+        return altaIdempotente.valeMobile(claveIdempotencia, huella, yo,
+                () -> service.solicitarVale(miId, motivoId, monto, esAdelanto));
+    }
+
+    public MisDatosMobileDto misDatosMobile() {
+        return service.misDatos(miId());
+    }
+
+    public String miFotoPerfilMobile() {
+        return service.miFotoPerfil(miId());
+    }
+
+    public MisDatosMobileDto guardarMisDatosMobile(MisDatosMobileInput input) {
+        return service.guardarMisDatos(miId(), input);
     }
 
     public VacacionPeriodo solicitarVacacionMobile(Long usuarioId, String desde, String hasta) {

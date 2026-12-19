@@ -43,6 +43,9 @@ public class FuncionarioRrhhGraphQL implements GraphQLQueryResolver, GraphQLMuta
     @Autowired
     private com.franco.dev.service.rrhh.RrhhSecurityService seg;
 
+    @Autowired
+    private com.franco.dev.service.rrhh.MisDatosService misDatosService;
+
     // ----- Queries -----
 
     public List<FuncionarioCargoHistorico> funcionarioCargoHistoricos(Long funcionarioId) {
@@ -58,6 +61,12 @@ public class FuncionarioRrhhGraphQL implements GraphQLQueryResolver, GraphQLMuta
     public List<FuncionarioDocumento> funcionarioDocumentos(Long funcionarioId) {
         seg.requireVer();
         return documentoService.findByFuncionarioId(funcionarioId);
+    }
+
+    /** Domicilio que cargo el funcionario en la app, o null. */
+    public com.franco.dev.domain.rrhh.FuncionarioUbicacion funcionarioUbicacion(Long funcionarioId) {
+        seg.requireVer();
+        return misDatosService.ubicacion(funcionarioId);
     }
 
     public String funcionarioDocumentoContenido(Long id) {

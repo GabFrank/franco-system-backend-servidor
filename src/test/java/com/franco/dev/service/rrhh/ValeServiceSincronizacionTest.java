@@ -32,6 +32,8 @@ import static org.mockito.Mockito.*;
  */
 class ValeServiceSincronizacionTest {
 
+    private static final com.franco.dev.domain.personas.Usuario QUIEN = new com.franco.dev.domain.personas.Usuario();
+
     private ValeRepository repository;
     private PagoSolicitudDetalleRepository detalleRepository;
     private ValeService service;
@@ -121,7 +123,7 @@ class ValeServiceSincronizacionTest {
         pago.setAnulado(false);
         when(detalleRepository.findBySolicitudPagoIdOrderByCreadoEnAsc(88L)).thenReturn(List.of(pago));
 
-        GraphQLException ex = assertThrows(GraphQLException.class, () -> service.anular(1L));
+        GraphQLException ex = assertThrows(GraphQLException.class, () -> service.anular(1L, QUIEN));
 
         assertTrue(ex.getMessage().contains("tesoreria"));
         assertEquals(ValeEstado.CONFIRMADO, v.getEstado());

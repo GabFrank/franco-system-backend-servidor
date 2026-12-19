@@ -285,8 +285,8 @@ la app. Los pedidos por la app antes de E1 no lo tienen y se ven como los del de
 - `ValeService.cambiarMonto`: `lockById`, valida, cancela la orden sin pagos y guarda con `save`. Si la orden no está
   SOLICITADO ni CANCELADO, o tiene pagos vivos, no deja. El lock es la primera lectura del vale: el resolver no lo carga antes. `cancelarSolicitudSinPago` recibe el texto de la nota (hoy dice «se anulo el vale»). La orden nueva la emite
   `ValeTesoreriaService.asegurarSolicitud` al pagar, que ya lo hace si la encuentra CANCELADA.
-- `confirmarVale` suma `monto: Float` opcional: el que tenía a la vista quien confirma. Si ya no coincide (tolerancia
-  0,005), no confirma. Si no llega, como hoy, salvo que el monto se haya bajado: ahí pide actualizar, porque un desktop viejo
+- `confirmarVale` suma `monto: Float` opcional: el que tenía a la vista quien confirma. Si ya no es el
+  mismo monto, no confirma. Si no llega, como hoy, salvo que el monto se haya bajado: ahí pide actualizar, porque un desktop viejo
   muestra el monto anterior. En tesorería ya pasa: el pago tiene que cubrir el saldo exacto.
 - `saveVale` de un vale pedido por la app: conserva funcionario, monto, moneda y estado; para el monto está
   `cambiarMontoVale`. La edición lee con lock, en un método transaccional del servicio.

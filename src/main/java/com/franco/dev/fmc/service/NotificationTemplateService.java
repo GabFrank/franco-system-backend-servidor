@@ -56,6 +56,20 @@ public class NotificationTemplateService {
         return request;
     }
 
+    public PushNotificationRequest valeResultado(com.franco.dev.fmc.event.ValeResultadoEvent e) {
+        java.text.NumberFormat nf = java.text.NumberFormat.getInstance(java.util.Locale.GERMANY);
+        nf.setMaximumFractionDigits(2);
+        nf.setMinimumFractionDigits(e.getDecimales() != null ? Math.min(e.getDecimales(), 2) : 0);
+        String vale = "Tu vale de " + (e.getMoneda() != null ? e.getMoneda() + " " : "")
+                + (e.getMonto() != null ? nf.format(e.getMonto()) : "0");
+        PushNotificationRequest request = e.getMotivoRechazo() == null
+                ? base("Vale pagado", vale + " fue pagado.")
+                : base("Vale rechazado", vale + " fue rechazado: " + e.getMotivoRechazo());
+        request.setType("RRHH_VALE_RESULTADO");
+        request.setData("/mi-trabajo");
+        return request;
+    }
+
     public PushNotificationRequest manual(String titulo, String mensaje, String data, String tipo) {
         PushNotificationRequest request = base(titulo, mensaje);
         request.setData(data != null ? data : "/");

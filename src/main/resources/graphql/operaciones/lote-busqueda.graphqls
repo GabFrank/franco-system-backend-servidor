@@ -61,6 +61,39 @@ type LoteVentaItem {
     fechaVencimiento: Date
     cantidad: Float
     anulado: Boolean
+    origenAsignacion: OrigenAsignacionLote
+}
+
+# Un lote asignado en una venta, con el cajero y como se decidio (#798).
+type LoteAsignadoVenta {
+    id: ID
+    sucursalId: ID
+    sucursalNombre: String
+    fecha: Date
+    usuarioId: ID
+    usuarioNombre: String
+    ventaId: ID
+    ventaItemId: ID
+    productoId: ID
+    productoDescripcion: String
+    loteId: ID
+    # "SIN LOTE" si no se atribuyo a ningun lote.
+    numeroLote: String
+    # Unidades, en positivo.
+    cantidad: Float
+    origenAsignacion: OrigenAsignacionLote
+    anulado: Boolean
+}
+
+type LoteAsignadoVentaPage {
+    getTotalPages: Int
+    getTotalElements: Int
+    getNumberOfElements: Int
+    isFirst: Boolean
+    isLast: Boolean
+    hasNext: Boolean
+    hasPrevious: Boolean
+    getContent: [LoteAsignadoVenta]
 }
 
 extend type Query {
@@ -71,4 +104,17 @@ extend type Query {
     buscarLotePorNumero(numeroLote: String!, productoId: ID): ResultadoBusquedaLote
     # De que lote salio cada item de la venta. Mismo permiso que buscarLotePorNumero.
     lotesDeVenta(ventaId: ID!, sucursalId: ID!): [LoteVentaItem]
+
+    # Ventas con lote por cajero y fecha segun quien decidio el lote, de la mas reciente a la mas vieja.
+    # Fechas "yyyy-MM-dd" (fechaFin incluye todo el dia) o con hora. Sin origenes: todos los que
+    # tienen dato. Mismo permiso que lotesDeVenta. size: 100 como maximo.
+    lotesAsignadosEnVentas(
+        fechaInicio: String!
+        fechaFin: String!
+        sucursalId: ID
+        usuarioId: ID
+        origenes: [OrigenAsignacionLote!]
+        page: Int = 0
+        size: Int = 20
+    ): LoteAsignadoVentaPage
 }

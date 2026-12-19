@@ -70,4 +70,28 @@ class BusquedaLoteGraphQLPermisoTest {
         when(service.lotesDeVenta(eq(10L), eq(2L))).thenReturn(r);
         assertSame(r, graphQL.lotesDeVenta(10L, 2L));
     }
+
+    @Test
+    void lotesAsignadosSinPermisoSeRechaza() {
+        roles(true, false);
+        assertThrows(GraphQLException.class, () -> graphQL.lotesAsignadosEnVentas(
+                "2026-12-18", "2026-12-18", null, null, null, 0, 20));
+        org.mockito.Mockito.verifyNoInteractions(service);
+    }
+
+    @Test
+    void lotesAsignadosTomaElDiaCompletoYTopeaLaPagina() {
+        roles(true, true);
+        graphQL.lotesAsignadosEnVentas("2026-12-18", "2026-12-18", 15L, 3L, null, -1, 5000);
+        verify(service).lotesAsignadosEnVentas(
+                java.time.LocalDateTime.of(2026, 12, 18, 0, 0),
+                java.time.LocalDateTime.of(2026, 12, 18, 23, 59, 59, 999_999_000),
+                15L, 3L, null, org.springframework.data.domain.PageRequest.of(0, 100));
+    }
+
+    @Test
+    void lotesAsignadosSinFechasAvisa() {
+        roles(true, true);
+        assertThrows(GraphQLException.class, () -> graphQL.lotesAsignadosEnVentas("", null, null, null, null, 0, 20));
+    }
 }

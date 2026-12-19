@@ -1,6 +1,7 @@
 package com.franco.dev.domain.operaciones;
 
 import com.franco.dev.domain.EmbebedPrimaryKey;
+import com.franco.dev.domain.operaciones.enums.OrigenAsignacionLote;
 import com.franco.dev.domain.personas.Usuario;
 import com.franco.dev.domain.productos.Presentacion;
 import com.franco.dev.domain.productos.Producto;
@@ -103,4 +104,9 @@ public class MovimientoStockLote implements Serializable {
 
     @Column(name = "creado_en", nullable = false)
     private LocalDateTime creadoEn;
+
+    /** Quién decidió el lote de una venta. Null = sin dato. La escribe la filial. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "origen_asignacion")
+    private OrigenAsignacionLote origenAsignacion;
 }

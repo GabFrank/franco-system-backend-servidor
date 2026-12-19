@@ -264,6 +264,79 @@ Implementado (`V307.1`, `rrhh.vale.motivo_rechazo`):
   pago de tesorería y al rechazar. Anular no avisa, ni un vale en especie.
 - Retrocompatible: columna nula; desktop y PWA piden `motivoRechazo`, así que el central va primero en cada canal.
 
+### E2.2 — Origen visible y monto menor
+
+Sin migración: `rrhh.vale.monto_solicitado` existe desde E1, lo escribe solo `solicitarVale` y por eso marca que el vale vino de
+la app. Los pedidos por la app antes de E1 no lo tienen y se ven como los del desktop.
+
+**Reglas**
+
+- Solo un vale SOLICITADO y pedido por la app. El monto nuevo es mayor a 0, no supera `monto_solicitado` y respeta los decimales
+  de la moneda. Se puede volver a subir hasta lo pedido, para corregir un error de tipeo.
+- `monto_solicitado` no cambia nunca: es lo que pidió el funcionario.
+- Rol: RRHH APROBAR (decide cuánta plata sale).
+- No se cambia si el vale ya figura en una liquidación o finiquito no anulado: ese documento guardó el monto anterior. Primero
+  se anula o se vuelve a generar.
+- Bajar el monto no avisa; avisa el pago, y dice los dos montos. Antes de eso se ve en la app.
+
+**Fase 1 — Central**
+
+- `type Vale` suma `montoSolicitado: Float` (nulo = no vino de la app). Mutation `cambiarMontoVale(id: ID!, monto: Float!): Vale`.
+- `ValeService.cambiarMonto`: `lockById`, valida, cancela la orden sin pagos y guarda con `save`. Si la orden no está
+  SOLICITADO ni CANCELADO, o tiene pagos vivos, no deja. El lock es la primera lectura del vale: el resolver no lo carga antes. `cancelarSolicitudSinPago` recibe el texto de la nota (hoy dice «se anulo el vale»). La orden nueva la emite
+  `ValeTesoreriaService.asegurarSolicitud` al pagar, que ya lo hace si la encuentra CANCELADA.
+- `confirmarVale` suma `monto: Float` opcional: el que tenía a la vista quien confirma. Si ya no coincide (tolerancia
+  0,005), no confirma. Si no llega, como hoy, salvo que el monto se haya bajado: ahí pide actualizar, porque un desktop viejo
+  muestra el monto anterior. En tesorería ya pasa: el pago tiene que cubrir el saldo exacto.
+- `saveVale` de un vale pedido por la app: conserva funcionario, monto, moneda y estado; para el monto está
+  `cambiarMontoVale`. La edición lee con lock, en un método transaccional del servicio.
+- `solicitarVale` rechaza decimales que la moneda no tiene, con la misma validación.
+- Aviso de pago: «Se pagó tu vale de X. Habías pedido Y.» si X es menor. El de rechazo
+  nombra lo que pidió, no lo bajado. `ValeResultadoEvent` suma `montoSolicitado`.
+- Tests: baja; sube hasta lo pedido; más de lo pedido; cero; con decimales en guaraníes; vale del desktop; vale ya pagado;
+  orden viva cancelada; orden con pagos; vale en una liquidación o en un finiquito; vale en cuotas; pagar → anular pago → bajar → pagar → CONFIRMADO; confirmar con otro monto a la
+  vista, con el mismo y sin él; `saveVale` campo por campo; texto del aviso; rol.
+
+**Fase 2 — Desktop**
+
+- Lista de Vales: chip **APP** junto al funcionario, y bajo el monto «Pidió 500.000» si se aprobó menos.
+- Acción **Cambiar monto**, solo para un vale SOLICITADO pedido por la app y con rol APROBAR. Diálogo con lo pedido y el campo
+  del monto. `confirmarVale` manda el monto a la vista. Manual de RRHH. Specs de permisos, tope y envío.
+- «Imprimir recibo» recién con el vale pagado: antes se podía firmar un recibo con un monto que después baja.
+
+**Fase 3 — PWA**
+
+- Tarjeta del vale: «Pediste ₲ 500.000» si se aprobó menos. Test de render y plan de testeo manual.
+
+**Orden:** central, después desktop y PWA (los dos piden `montoSolicitado`). Vuelta atrás: el central anterior ignora lo nuevo y
+no hay nada que deshacer en la base; los clientes nuevos contra él no cargan la lista ni operan vales,
+así que vuelven primero la PWA y el desktop.
+
+| Dato | Escribe | Lee |
+|---|---|---|
+| `montoSolicitado` (GraphQL) | `solicitarVale`, desde E1 | lista del desktop, tarjeta de la PWA, aviso, tope de `cambiarMonto` |
+| `cambiarMontoVale` | diálogo del desktop | — |
+| `confirmarVale.monto` | diálogo «Confirmar vale» | `ValeService.confirmar` |
+
+**Fuera:** filtro por origen en la lista; bajar el monto desde Caja Mayor o desde el celular; mostrar lo pedido en el legajo, en
+Pagar Vale y en Aprobaciones de la PWA, que siguen mostrando el monto vigente. Tampoco cambia que se pueda anular el pago de un
+vale que ya está en una liquidación.
+
+**Pruebas de runtime:** por pantalla, bajar y pagar desde RRHH y desde Tesorería; pagar → anular pago → bajar → pagar; dos
+sesiones a la vez, una bajando y otra pagando o confirmando; vale en un borrador; ver la tarjeta y el aviso en la app.
+
+**Auditoría (paso 5, dos revisores independientes)**
+
+| Hallazgo | Qué se hizo |
+|---|---|
+| La liquidación ya generada descontaría el monto anterior | `cambiarMonto` no deja, con test |
+| Un desktop viejo confirma con el monto anterior a la vista | Si el monto se bajó, `confirmarVale` exige el monto |
+| `saveVale` podía deshacer la baja | Conserva los cuatro campos y lee con lock |
+| La cancelación de la orden no avisa si no pudo | `cambiarMonto` valida antes el estado de la orden |
+| Guaraníes con decimales dejan la orden parcial | Misma validación al pedir |
+| El rechazo después de bajar nombra otro monto | El aviso usa lo pedido |
+| Recibo firmable antes de pagar | Se habilita con el vale pagado |
+
 Lo planeado antes del cambio:
 
 - Migración (número siguiente): `rrhh.vale.motivo_rechazo` nula y el parámetro `VALE_SOLO_POR_APP` = `false`.

@@ -251,6 +251,21 @@ emergencia: se prende cuando la mayoría haya completado, mirando «Legajos por 
 
 ## E2 — Solo se pagan vales pedidos por la app
 
+> **Cambio del 19/12 (Franco):** el desktop sigue creando vales y no se hace `VALE_SOLO_POR_APP` ni el bloqueo. De E2 se
+> implementa solo **rechazar con motivo y avisar**; el origen visible y el monto menor quedan para después. El resto de esta
+> sección, en lo que dependa del parámetro, no tiene efecto.
+
+Implementado (`V307.1`, `rrhh.vale.motivo_rechazo`):
+
+- `rechazarVale(id, motivo)`, rol RRHH GESTIONAR o APROBAR: solo un vale SOLICITADO; motivo obligatorio, hasta 200 letras. Anula
+  con el camino de siempre (cancela su orden sin pagos) y guarda el motivo. ANULADO con motivo = rechazado.
+- `confirmar`, `anular`, `rechazar` y `pagarValesMixto` toman el vale con `lockById`, y el lote en orden de id.
+- Aviso `RRHH_VALE_RESULTADO` después del commit, solo al usuario de la persona del vale: al confirmar por caja, al concluir el
+  pago de tesorería y al rechazar. Anular no avisa, ni un vale en especie.
+- Retrocompatible: columna nula; desktop y PWA piden `motivoRechazo`, así que el central va primero en cada canal.
+
+Lo planeado antes del cambio:
+
 - Migración (número siguiente): `rrhh.vale.motivo_rechazo` nula y el parámetro `VALE_SOLO_POR_APP` = `false`.
 - `monto_solicitado` (desde E1) lo escribe solo `solicitarVale` y por eso **marca que el vale vino de la app**. GraphQL expone
   `montoSolicitado` y `pedidoPorApp`.

@@ -140,6 +140,10 @@ public class ValeTesoreriaService {
     public com.franco.dev.domain.operaciones.Pago pagarValesMixto(List<ValeConLineas> pagos, Usuario usuario) {
         if (pagos == null || pagos.isEmpty()) throw new GraphQLException("Seleccione al menos un vale a pagar");
 
+        // Con lock, para que no se paguen y rechacen a la vez; siempre en el mismo orden, para no trabarse entre lotes.
+        pagos.stream().map(ValeConLineas::getValeId).filter(java.util.Objects::nonNull).distinct().sorted()
+                .forEach(valeRepository::lockById);
+
         List<PagoProveedorService.SolicitudConLineas> lote = new ArrayList<>();
         for (ValeConLineas p : pagos) {
             Vale vale = valeRepository.findById(p.getValeId())

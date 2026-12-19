@@ -57,10 +57,12 @@ public class ValeService extends CrudService<Vale, ValeRepository, Long> {
     private final LiquidacionItemRepository liquidacionItemRepository;
     private final LiquidacionFinalItemRepository liquidacionFinalItemRepository;
     private final com.franco.dev.repository.operaciones.SolicitudPagoRepository solicitudPagoRepository;
+    private final org.springframework.context.ApplicationEventPublisher publisher;
 
     /** referenciaTipo de los items de liquidacion/finiquito que descuentan una cuota de vale. */
     public static final String REFERENCIA_CUOTA = "VALE_CUOTA";
     public static final int MAX_CUOTAS = 12;
+    public static final int MAX_MOTIVO_RECHAZO = 200;
 
     @Override
     public ValeRepository getRepository() {
@@ -188,7 +190,7 @@ public class ValeService extends CrudService<Vale, ValeRepository, Long> {
      */
     @Transactional
     public Vale confirmar(Long valeId, Long cajaVirtualId, Long autorizadoPorId, Usuario quien) {
-        Vale vale = repository.findById(valeId)
+        Vale vale = repository.lockById(valeId)
                 .orElseThrow(() -> new GraphQLException("Vale no encontrado"));
         if (Boolean.TRUE.equals(vale.getEnEspecie())) {
             throw new GraphQLException("El vale en especie nace confirmado: no se confirma contra una caja");
@@ -208,7 +210,9 @@ public class ValeService extends CrudService<Vale, ValeRepository, Long> {
         if (autorizadoPorId != null) {
             vale.setAutorizadoPor(usuarioService.findById(autorizadoPorId).orElse(null));
         }
-        return repository.save(vale);
+        vale = repository.save(vale);
+        publisher.publishEvent(new com.franco.dev.fmc.event.ValeResultadoEvent(this, vale));
+        return vale;
     }
 
     /**
@@ -231,7 +235,7 @@ public class ValeService extends CrudService<Vale, ValeRepository, Long> {
      */
     @Transactional
     public Vale anular(Long valeId, Usuario quien) {
-        Vale vale = repository.findById(valeId)
+        Vale vale = repository.lockById(valeId)
                 .orElseThrow(() -> new GraphQLException("Vale no encontrado"));
         if (vale.getEstado() == ValeEstado.ANULADO) {
             return vale;
@@ -264,6 +268,29 @@ public class ValeService extends CrudService<Vale, ValeRepository, Long> {
         if (vale.getEstado() == ValeEstado.SOLICITADO) cancelarSolicitudSinPago(vale);
         vale.setEstado(ValeEstado.ANULADO);
         return repository.save(vale);
+    }
+
+    /**
+     * Rechaza un vale que todavia no se pago: queda ANULADO con el motivo, que ve el funcionario en la app (#794).
+     * Uno ya pagado no se rechaza: se anula, que es lo que devuelve la plata a la caja.
+     */
+    @Transactional
+    public Vale rechazar(Long valeId, String motivo, Usuario quien) {
+        String texto = motivo != null ? motivo.trim() : "";
+        if (texto.isEmpty()) throw new GraphQLException("Escribí el motivo del rechazo");
+        if (texto.length() > MAX_MOTIVO_RECHAZO) {
+            throw new GraphQLException("El motivo no puede pasar de " + MAX_MOTIVO_RECHAZO + " letras");
+        }
+        Vale vale = repository.lockById(valeId)
+                .orElseThrow(() -> new GraphQLException("Vale no encontrado"));
+        if (vale.getEstado() != ValeEstado.SOLICITADO) {
+            throw new GraphQLException("El vale #" + vale.getId() + " ya no está pendiente: está " + vale.getEstado());
+        }
+        vale = anular(valeId, quien);
+        vale.setMotivoRechazo(texto);
+        vale = repository.save(vale);
+        publisher.publishEvent(new com.franco.dev.fmc.event.ValeResultadoEvent(this, vale));
+        return vale;
     }
 
     /**
@@ -318,9 +345,13 @@ public class ValeService extends CrudService<Vale, ValeRepository, Long> {
             vale.setMovimientoCajaVirtualId(null);
             vale.setCajaVirtualId(null);
         }
-        if (vale.getEstado() != destino || pagado) {
+        boolean cambia = vale.getEstado() != destino;
+        if (cambia || pagado) {
             vale.setEstado(destino);
             repository.save(vale);
+        }
+        if (cambia && pagado) {
+            publisher.publishEvent(new com.franco.dev.fmc.event.ValeResultadoEvent(this, vale));
         }
     }
 

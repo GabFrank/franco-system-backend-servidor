@@ -4,6 +4,7 @@ import com.franco.dev.domain.financiero.CajaVirtual;
 import com.franco.dev.domain.financiero.MovimientoCajaVirtual;
 import com.franco.dev.domain.financiero.PagoSolicitudDetalle;
 import com.franco.dev.domain.rrhh.Vale;
+import com.franco.dev.fmc.event.ValeResultadoEvent;
 import com.franco.dev.domain.rrhh.enums.ValeEstado;
 import com.franco.dev.domain.operaciones.SolicitudPago;
 import com.franco.dev.domain.operaciones.enums.SolicitudPagoEstado;
@@ -45,6 +46,8 @@ class ValeServiceConfirmarTest {
     private PagoSolicitudDetalleRepository detalleRepository;
     private MovimientoCajaVirtualService movimientoService;
     private SolicitudPagoRepository solicitudRepository;
+    private final org.springframework.context.ApplicationEventPublisher publisher =
+            mock(org.springframework.context.ApplicationEventPublisher.class);
     private ValeService service;
 
     @BeforeEach
@@ -57,7 +60,7 @@ class ValeServiceConfirmarTest {
         when(cajaService.findById(5L)).thenReturn(Optional.of(new CajaVirtual()));
         service = new ValeService(repository, cajaService, movimientoService, mock(UsuarioService.class),
                 detalleRepository, mock(ValeCuotaRepository.class), mock(LiquidacionItemRepository.class),
-                mock(LiquidacionFinalItemRepository.class), solicitudRepository);
+                mock(LiquidacionFinalItemRepository.class), solicitudRepository, publisher);
         when(repository.save(any(Vale.class))).thenAnswer(i -> i.getArgument(0));
         when(movimientoService.registrarMovimiento(any())).thenAnswer(i -> {
             MovimientoCajaVirtual m = i.getArgument(0);
@@ -71,7 +74,7 @@ class ValeServiceConfirmarTest {
         Vale v = new Vale();
         v.setId(140L); v.setEstado(estado); v.setMonto(BigDecimal.valueOf(200_000));
         v.setSolicitudPagoId(solicitudPagoId);
-        when(repository.findById(140L)).thenReturn(Optional.of(v));
+        when(repository.lockById(140L)).thenReturn(Optional.of(v));
         return v;
     }
 
@@ -110,7 +113,7 @@ class ValeServiceConfirmarTest {
         when(detalleRepository.findBySolicitudPagoIdOrderByCreadoEnAsc(62L))
                 .thenReturn(List.of(detalle(true), detalle(false)));
 
-        Vale v = repository.findById(140L).get();
+        Vale v = repository.lockById(140L).get();
 
         assertThrows(GraphQLException.class, () -> service.anular(140L, QUIEN));
         assertEquals(ValeEstado.CONFIRMADO, v.getEstado());
@@ -154,6 +157,47 @@ class ValeServiceConfirmarTest {
 
         assertThrows(GraphQLException.class, () -> service.anular(140L, QUIEN));
         verify(solicitudRepository, never()).save(any());
+    }
+
+    @Test
+    void rechazarGuardaElMotivoCancelaLaSolicitudYAvisa() {
+        Vale v = vale(ValeEstado.SOLICITADO, 62L);
+        SolicitudPago sp = new SolicitudPago();
+        sp.setId(62L); sp.setEstado(SolicitudPagoEstado.SOLICITADO);
+        when(solicitudRepository.findById(62L)).thenReturn(Optional.of(sp));
+
+        service.rechazar(140L, "  Ya tenés dos vales este mes ", QUIEN);
+
+        assertEquals(ValeEstado.ANULADO, v.getEstado());
+        assertEquals("Ya tenés dos vales este mes", v.getMotivoRechazo());
+        assertEquals(SolicitudPagoEstado.CANCELADO, sp.getEstado());
+        verify(publisher).publishEvent(argThat((org.springframework.context.ApplicationEvent e) ->
+                "Ya tenés dos vales este mes".equals(((ValeResultadoEvent) e).getMotivoRechazo())));
+        verifyNoInteractions(movimientoService);
+    }
+
+    @Test
+    void rechazarExigeMotivoYQueSigaPendiente() {
+        Vale v = vale(ValeEstado.SOLICITADO, null);
+        assertThrows(GraphQLException.class, () -> service.rechazar(140L, "   ", QUIEN));
+        assertThrows(GraphQLException.class, () -> service.rechazar(140L, "x".repeat(201), QUIEN));
+        assertEquals(ValeEstado.SOLICITADO, v.getEstado());
+
+        for (ValeEstado e : new ValeEstado[]{ValeEstado.CONFIRMADO, ValeEstado.DESCONTADO, ValeEstado.ANULADO}) {
+            v.setEstado(e);
+            assertThrows(GraphQLException.class, () -> service.rechazar(140L, "No corresponde", QUIEN));
+            assertEquals(e, v.getEstado());
+        }
+        assertNull(v.getMotivoRechazo());
+        verifyNoInteractions(publisher, movimientoService);
+    }
+
+    @Test
+    void confirmarAvisaYAnularNo() {
+        vale(ValeEstado.SOLICITADO, null);
+        service.confirmar(140L, 5L, null, QUIEN);
+        service.anular(140L, QUIEN);
+        verify(publisher, times(1)).publishEvent(any(ValeResultadoEvent.class));
     }
 
     /** #794: en un vale pedido por la app, vale.usuario es el funcionario; la caja la firma quien mueve la plata. */

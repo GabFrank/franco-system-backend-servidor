@@ -64,7 +64,8 @@ class ValeCuotasTest {
         service = new ValeService(repository, mock(CajaVirtualService.class), movimientoCajaVirtualService,
                 mock(UsuarioService.class), detalleRepository, cuotaRepository,
                 liquidacionItemRepository, liquidacionFinalItemRepository,
-                mock(com.franco.dev.repository.operaciones.SolicitudPagoRepository.class));
+                mock(com.franco.dev.repository.operaciones.SolicitudPagoRepository.class),
+                mock(org.springframework.context.ApplicationEventPublisher.class));
 
         when(repository.save(any(Vale.class))).thenAnswer(i -> {
             Vale v = i.getArgument(0);
@@ -186,6 +187,7 @@ class ValeCuotasTest {
         v.setId(1L);
         v.setEnEspecie(true);
         v.setEstado(ValeEstado.SOLICITADO);
+        when(repository.lockById(1L)).thenReturn(Optional.of(v));
         when(repository.findById(1L)).thenReturn(Optional.of(v));
 
         assertThrows(GraphQLException.class, () -> service.confirmar(1L, 3L, null, QUIEN));
@@ -196,6 +198,7 @@ class ValeCuotasTest {
 
     private Vale confirmadoEnEspecieConCuotas() {
         Vale v = service.crearEnEspecie(valeEnCuotas(300_000, 2, LocalDate.of(2026, 9, 15)), null);
+        when(repository.lockById(v.getId())).thenReturn(Optional.of(v));
         when(repository.findById(v.getId())).thenReturn(Optional.of(v));
         return v;
     }
@@ -286,6 +289,7 @@ class ValeCuotasTest {
     @Test
     void unDesktopViejoQueNoMandaCuotasLasConserva() {
         Vale v = service.save(valeEnCuotas(300_000, 2, LocalDate.of(2026, 9, 15)));
+        when(repository.lockById(v.getId())).thenReturn(Optional.of(v));
         when(repository.findById(v.getId())).thenReturn(Optional.of(v));
         ValeInput in = input(v.getId());
         in.setObservacion("talle M");
@@ -305,6 +309,18 @@ class ValeCuotasTest {
         resolver().saveVale(in);
 
         assertEquals(ValeEstado.CONFIRMADO, v.getEstado());
+    }
+
+    @Test
+    void saveValeNoReviveUnValeAnulado() {
+        Vale v = service.save(valeEnCuotas(300_000, 1, LocalDate.of(2026, 9, 15)));
+        v.setEstado(ValeEstado.ANULADO);
+        when(repository.findById(v.getId())).thenReturn(Optional.of(v));
+        ValeInput in = input(v.getId());
+        in.setEstado(ValeEstado.SOLICITADO);
+
+        assertThrows(GraphQLException.class, () -> resolver().saveVale(in));
+        assertEquals(ValeEstado.ANULADO, v.getEstado());
     }
 
     @Test

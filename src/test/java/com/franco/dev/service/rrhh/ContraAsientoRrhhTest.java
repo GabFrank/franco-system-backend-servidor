@@ -148,7 +148,8 @@ class ContraAsientoRrhhTest {
                 mock(ValeCuotaRepository.class),
                 mock(LiquidacionItemRepository.class),
                 mock(LiquidacionFinalItemRepository.class),
-                mock(com.franco.dev.repository.operaciones.SolicitudPagoRepository.class));
+                mock(com.franco.dev.repository.operaciones.SolicitudPagoRepository.class),
+                mock(org.springframework.context.ApplicationEventPublisher.class));
     }
 
     // ─────────────────────────────── finiquito ───────────────────────────────
@@ -252,7 +253,7 @@ class ContraAsientoRrhhTest {
         vale.setEstado(ValeEstado.CONFIRMADO);
         vale.setMonto(new BigDecimal("300000"));
         vale.setMoneda(gs);
-        when(valeRepository.findById(31L)).thenReturn(Optional.of(vale));
+        when(valeRepository.lockById(31L)).thenReturn(Optional.of(vale));
 
         MovimientoCajaVirtual pago = posteaEgreso(vale.getMonto(),
                 com.franco.dev.domain.financiero.enums.OrigenMovimientoTipo.RRHH_VALE, vale.getId());

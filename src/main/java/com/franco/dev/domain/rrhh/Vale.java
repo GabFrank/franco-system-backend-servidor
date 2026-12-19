@@ -50,6 +50,10 @@ public class Vale implements Identifiable<Long> {
     @Column(name = "monto_solicitado")
     private BigDecimal montoSolicitado;
 
+    /** Por que RRHH rechazo el vale (#794). Nulo = no se rechazo: un ANULADO sin motivo se anulo. */
+    @Column(name = "motivo_rechazo")
+    private String motivoRechazo;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "moneda_id", nullable = true)
     private Moneda moneda;

@@ -111,6 +111,11 @@ public class ValeGraphQL implements GraphQLQueryResolver, GraphQLMutationResolve
         return service.anular(id, seg.currentUsuario());
     }
 
+    public Vale rechazarVale(Long id, String motivo) {
+        seg.requireAnyRole(seg.GESTIONAR, seg.APROBAR);
+        return service.rechazar(id, motivo, seg.currentUsuario());
+    }
+
     private static boolean esProtegido(Vale v) {
         return ValeService.tieneCuotas(v) || Boolean.TRUE.equals(v.getEnEspecie());
     }
@@ -121,6 +126,9 @@ public class ValeGraphQL implements GraphQLQueryResolver, GraphQLMutationResolve
      */
     private void validarEdicion(Vale actual, ValeInput input) {
         if (actual.getEstado() == ValeEstado.SOLICITADO) return;
+        if (actual.getEstado() == ValeEstado.ANULADO) {
+            throw new GraphQLException("El vale #" + actual.getId() + " esta anulado: no se edita");
+        }
         boolean cambiaCuotas = input.getCantidadCuotas() != null
                 && !input.getCantidadCuotas().equals(actual.getCantidadCuotas());
         if (cambiaCuotas) {

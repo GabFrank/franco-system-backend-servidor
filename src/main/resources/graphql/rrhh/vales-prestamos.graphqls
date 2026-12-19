@@ -62,6 +62,8 @@ type Vale {
     movimientoCajaVirtualId: Int
     autorizadoPor: Usuario
     observacion: String
+    # por que se rechazo; nulo si no se rechazo
+    motivoRechazo: String
     comprobanteUrl: String
     usuario: Usuario
     creadoEn: Date
@@ -196,6 +198,8 @@ extend type Mutation {
     confirmarVale(id: ID!, cajaVirtualId: ID!, autorizadoPorId: ID): Vale
     crearValeConfirmado(vale: ValeRrhhInput!, cajaVirtualId: ID!, autorizadoPorId: ID): Vale
     anularVale(id: ID!): Vale
+    # solo un vale sin pagar: queda ANULADO con el motivo, y se le avisa al funcionario
+    rechazarVale(id: ID!, motivo: String!): Vale
     # vale entregado en bienes (ej. uniforme): nace CONFIRMADO, sin caja
     crearValeEnEspecie(vale: ValeRrhhInput!, autorizadoPorId: ID): Vale
 

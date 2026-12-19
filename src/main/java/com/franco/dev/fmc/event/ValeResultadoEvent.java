@@ -10,6 +10,8 @@ public class ValeResultadoEvent extends ApplicationEvent {
     private final Long valeId;
     private final Long personaId;
     private final java.math.BigDecimal monto;
+    /** Lo que pidio desde la app. Nulo = no lo pidio por ahi. */
+    private final java.math.BigDecimal montoSolicitado;
     private final String moneda;
     private final Integer decimales;
     /** Nulo = se pago. */
@@ -21,6 +23,7 @@ public class ValeResultadoEvent extends ApplicationEvent {
         this.personaId = vale.getFuncionario() != null && vale.getFuncionario().getPersona() != null
                 ? vale.getFuncionario().getPersona().getId() : null;
         this.monto = vale.getMonto();
+        this.montoSolicitado = vale.getMontoSolicitado();
         this.moneda = vale.getMoneda() != null ? vale.getMoneda().getSimbolo() : null;
         this.decimales = vale.getMoneda() != null ? vale.getMoneda().getDecimales() : null;
         this.motivoRechazo = vale.getMotivoRechazo();

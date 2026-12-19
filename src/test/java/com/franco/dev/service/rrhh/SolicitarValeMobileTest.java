@@ -88,6 +88,13 @@ class SolicitarValeMobileTest {
     }
 
     @Test
+    void rechazaDecimalesEnGuaranies() {
+        guarani.setDecimales(0);
+        assertThrows(GraphQLException.class, () -> service.solicitarVale(1L, null, new BigDecimal("1000.5"), false));
+        assertNotNull(service.solicitarVale(1L, null, new BigDecimal("1000.0"), false));
+    }
+
+    @Test
     void naceEnGuaraniesConUsuarioYMontoPedido() {
         Vale v = service.solicitarVale(1L, null, MONTO, true);
         assertSame(guarani, v.getMoneda());

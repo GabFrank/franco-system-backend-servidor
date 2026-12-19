@@ -60,11 +60,13 @@ public class NotificationTemplateService {
         java.text.NumberFormat nf = java.text.NumberFormat.getInstance(java.util.Locale.GERMANY);
         nf.setMaximumFractionDigits(2);
         nf.setMinimumFractionDigits(e.getDecimales() != null ? Math.min(e.getDecimales(), 2) : 0);
-        String vale = "Tu vale de " + (e.getMoneda() != null ? e.getMoneda() + " " : "")
-                + (e.getMonto() != null ? nf.format(e.getMonto()) : "0");
+        String simbolo = e.getMoneda() != null ? e.getMoneda() + " " : "";
+        String pagado = simbolo + (e.getMonto() != null ? nf.format(e.getMonto()) : "0");
+        String pedido = e.getMontoSolicitado() != null ? simbolo + nf.format(e.getMontoSolicitado()) : pagado;
         PushNotificationRequest request = e.getMotivoRechazo() == null
-                ? base("Vale pagado", vale + " fue pagado.")
-                : base("Vale rechazado", vale + " fue rechazado: " + e.getMotivoRechazo());
+                ? base("Vale pagado", "Tu vale de " + pagado + " fue pagado."
+                        + (pedido.equals(pagado) ? "" : " Habías pedido " + pedido + "."))
+                : base("Vale rechazado", "Tu vale de " + pedido + " fue rechazado: " + e.getMotivoRechazo());
         request.setType("RRHH_VALE_RESULTADO");
         request.setData("/mi-trabajo");
         return request;

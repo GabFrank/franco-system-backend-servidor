@@ -1,11 +1,16 @@
 package com.franco.dev.service.operaciones;
 
 import com.franco.dev.domain.operaciones.dto.EntradaSinLoteDto;
+import com.franco.dev.domain.operaciones.dto.LoteAsignadoVentaDto;
 import com.franco.dev.domain.operaciones.dto.LoteEncontradoDto;
 import com.franco.dev.domain.operaciones.dto.LoteVentaItemDto;
 import com.franco.dev.domain.operaciones.dto.ResultadoBusquedaLoteDto;
 import com.franco.dev.domain.operaciones.dto.TrazabilidadProductoDto;
+import com.franco.dev.domain.operaciones.enums.OrigenAsignacionLote;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -14,8 +19,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
 
 /**
  * Buscar un lote por su numero para responder un reclamo (#429, fase 2, entrega 1).
@@ -217,7 +224,8 @@ public class BusquedaLoteService {
             "       COALESCE(l.numero_lote, msl.numero_lote) AS numero_lote, " +
             "       COALESCE(l.fecha_vencimiento, msl.fecha_vencimiento) AS fecha_vencimiento, " +
             "       CAST(-msl.cantidad AS double precision) AS cantidad, " +
-            "       (msl.estado IS NOT TRUE OR CAST(v.estado AS text) = 'CANCELADA') AS anulado " +
+            "       (msl.estado IS NOT TRUE OR CAST(v.estado AS text) = 'CANCELADA') AS anulado, " +
+            "       msl.origen_asignacion " +
             "FROM operaciones.venta_item vi " +
             "JOIN operaciones.venta v ON v.id = vi.venta_id AND v.sucursal_id = vi.sucursal_id " +
             "JOIN operaciones.movimiento_stock ms " +
@@ -238,7 +246,78 @@ public class BusquedaLoteService {
                     rs.getLong("venta_item_id"), rs.getLong("producto_id"), loteId,
                     loteId == null ? LoteFefoService.NUMERO_LOTE_SIN_TRAZAR : numero,
                     vto == null ? null : vto.toLocalDate(),
-                    rs.getDouble("cantidad"), rs.getBoolean("anulado"));
+                    rs.getDouble("cantidad"), rs.getBoolean("anulado"),
+                    origen(rs.getString("origen_asignacion")));
         });
+    }
+
+    private static OrigenAsignacionLote origen(String valor) {
+        return valor == null ? null : OrigenAsignacionLote.valueOf(valor);
+    }
+
+    // ---------------------------------------------------- Quién decidió el lote (#798)
+
+    static final String FROM_ASIGNADOS =
+            "FROM operaciones.movimiento_stock_lote msl " +
+            "LEFT JOIN operaciones.venta_item vi ON vi.id = msl.referencia AND vi.sucursal_id = msl.sucursal_id " +
+            "LEFT JOIN operaciones.venta v ON v.id = vi.venta_id AND v.sucursal_id = vi.sucursal_id ";
+
+    /** origen_asignacion solo se escribe en ventas: alcanza para dejar afuera los demás movimientos. */
+    static final String WHERE_ASIGNADOS =
+            "WHERE msl.origen_asignacion IS NOT NULL " +
+            "  AND msl.creado_en >= :desde AND msl.creado_en <= :hasta " +
+            "  AND (CAST(:sucursalId AS bigint) IS NULL OR msl.sucursal_id = :sucursalId) " +
+            "  AND (CAST(:usuarioId AS bigint) IS NULL OR msl.usuario_id = :usuarioId) " +
+            "  AND msl.origen_asignacion IN (:origenes) ";
+
+    static final String ORDEN_ASIGNADOS = "ORDER BY msl.creado_en DESC, msl.id DESC, msl.sucursal_id DESC ";
+
+    /**
+     * Lotes asignados en ventas según quién los decidió, para controlar por cajero y por día el lote
+     * automático. Incluye las anuladas, marcadas.
+     *
+     * @param origenes null o vacío = todos los que tienen dato.
+     */
+    @Transactional(readOnly = true)
+    public Page<LoteAsignadoVentaDto> lotesAsignadosEnVentas(LocalDateTime desde, LocalDateTime hasta,
+                                                             Long sucursalId, Long usuarioId,
+                                                             List<OrigenAsignacionLote> origenes, Pageable pageable) {
+        List<String> nombres = (origenes == null || origenes.isEmpty()
+                ? java.util.Arrays.asList(OrigenAsignacionLote.values()) : origenes)
+                .stream().map(Enum::name).collect(Collectors.toList());
+        MapSqlParameterSource p = new MapSqlParameterSource()
+                .addValue("desde", Timestamp.valueOf(desde))
+                .addValue("hasta", Timestamp.valueOf(hasta))
+                .addValue("sucursalId", sucursalId, java.sql.Types.BIGINT)
+                .addValue("usuarioId", usuarioId, java.sql.Types.BIGINT)
+                .addValue("origenes", nombres)
+                .addValue("limite", pageable.getPageSize())
+                .addValue("salto", pageable.getOffset());
+
+        Long total = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM operaciones.movimiento_stock_lote msl " + WHERE_ASIGNADOS, p, Long.class);
+        List<LoteAsignadoVentaDto> filas = jdbc.query(
+                "SELECT msl.id, msl.sucursal_id, s.nombre AS sucursal_nombre, msl.creado_en, msl.usuario_id, " +
+                "       COALESCE(u.nickname, pe.nombre) AS usuario_nombre, vi.venta_id, msl.referencia, " +
+                "       msl.producto_id, pr.descripcion AS producto_descripcion, msl.lote_id, " +
+                "       COALESCE(l.numero_lote, msl.numero_lote) AS numero_lote, " +
+                "       CAST(-msl.cantidad AS double precision) AS cantidad, msl.origen_asignacion, " +
+                "       (msl.estado IS NOT TRUE OR COALESCE(CAST(v.estado AS text), '') = 'CANCELADA') AS anulado " +
+                FROM_ASIGNADOS +
+                "LEFT JOIN operaciones.lote l ON l.id = msl.lote_id " +
+                "LEFT JOIN productos.producto pr ON pr.id = msl.producto_id " +
+                "LEFT JOIN empresarial.sucursal s ON s.id = msl.sucursal_id " +
+                "LEFT JOIN personas.usuario u ON u.id = msl.usuario_id " +
+                "LEFT JOIN personas.persona pe ON pe.id = u.persona_id " +
+                WHERE_ASIGNADOS + ORDEN_ASIGNADOS + "LIMIT :limite OFFSET :salto",
+                p, (rs, n) -> new LoteAsignadoVentaDto(
+                        rs.getLong("id"), rs.getLong("sucursal_id"), rs.getString("sucursal_nombre"),
+                        rs.getTimestamp("creado_en").toLocalDateTime(),
+                        (Long) rs.getObject("usuario_id"), rs.getString("usuario_nombre"),
+                        (Long) rs.getObject("venta_id"), (Long) rs.getObject("referencia"),
+                        rs.getLong("producto_id"), rs.getString("producto_descripcion"),
+                        (Long) rs.getObject("lote_id"), rs.getString("numero_lote"), rs.getDouble("cantidad"),
+                        origen(rs.getString("origen_asignacion")), rs.getBoolean("anulado")));
+        return new PageImpl<>(filas, pageable, total == null ? 0 : total);
     }
 }

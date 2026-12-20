@@ -24,7 +24,8 @@ type SolicitudFuncionario {
     fechaHasta: String
     estado: SolicitudFuncionarioEstado
     respuesta: String
-    resueltoPor: Usuario
+    "Nickname de quien respondio"
+    resueltoPorNombre: String
     resueltoEn: Date
     creadoEn: Date
 }

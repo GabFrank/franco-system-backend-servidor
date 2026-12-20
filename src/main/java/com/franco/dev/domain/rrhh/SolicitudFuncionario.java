@@ -64,4 +64,9 @@ public class SolicitudFuncionario implements Identifiable<Long> {
 
     @Column(name = "creado_en")
     private LocalDateTime creadoEn;
+
+    /** Para mostrar quien respondio: solo el nickname. */
+    public String getResueltoPorNombre() {
+        return resueltoPor != null ? resueltoPor.getNickname() : null;
+    }
 }

@@ -130,4 +130,10 @@ public interface LiquidacionItemRepository extends HelperRepository<LiquidacionI
     List<Long> findReferenciasEnOtrasLiquidaciones(@Param("tipo") String tipo,
                                                    @Param("ids") Collection<Long> ids,
                                                    @Param("excludeLiqId") Long excludeLiqId);
+
+    /** Liquidaciones no ANULADAS que descuentan este vale entero (VALE o ADELANTO). */
+    @Query("select distinct i.liquidacion.id from LiquidacionItem i " +
+            "where i.referenciaTipo in ('VALE', 'ADELANTO') and i.referenciaId = :valeId " +
+            "and i.liquidacion.estado <> com.franco.dev.domain.rrhh.enums.LiquidacionSueldoEstado.ANULADA")
+    List<Long> findLiquidacionesVivasConVale(@Param("valeId") Long valeId);
 }

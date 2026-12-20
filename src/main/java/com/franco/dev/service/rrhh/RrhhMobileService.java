@@ -197,7 +197,7 @@ public class RrhhMobileService {
 
     @Transactional
     public Vale solicitarVale(Long usuarioId, Long motivoId, BigDecimal monto, Boolean esAdelanto) {
-        if (monto == null || monto.signum() <= 0) throw new GraphQLException("El monto debe ser mayor a cero");
+        ValeService.validarMonto(monto, monedaService.guarani());
         Funcionario f = funcionarioDe(usuarioId);
         if (configuracionRrhhService.getBoolean(ConfiguracionRrhhService.CLAVE_VALE_EXIGIR_DATOS, false)) {
             List<DatosFuncionario.Dato> faltan = misDatosService.faltantes(f);

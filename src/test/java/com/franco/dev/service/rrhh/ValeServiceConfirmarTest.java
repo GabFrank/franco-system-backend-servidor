@@ -48,6 +48,8 @@ class ValeServiceConfirmarTest {
     private SolicitudPagoRepository solicitudRepository;
     private final org.springframework.context.ApplicationEventPublisher publisher =
             mock(org.springframework.context.ApplicationEventPublisher.class);
+    private final LiquidacionItemRepository liquidacionItems = mock(LiquidacionItemRepository.class);
+    private final LiquidacionFinalItemRepository finiquitoItems = mock(LiquidacionFinalItemRepository.class);
     private ValeService service;
 
     @BeforeEach
@@ -59,8 +61,8 @@ class ValeServiceConfirmarTest {
         CajaVirtualService cajaService = mock(CajaVirtualService.class);
         when(cajaService.findById(5L)).thenReturn(Optional.of(new CajaVirtual()));
         service = new ValeService(repository, cajaService, movimientoService, mock(UsuarioService.class),
-                detalleRepository, mock(ValeCuotaRepository.class), mock(LiquidacionItemRepository.class),
-                mock(LiquidacionFinalItemRepository.class), solicitudRepository, publisher);
+                detalleRepository, mock(ValeCuotaRepository.class), liquidacionItems,
+                finiquitoItems, solicitudRepository, publisher);
         when(repository.save(any(Vale.class))).thenAnswer(i -> i.getArgument(0));
         when(movimientoService.registrarMovimiento(any())).thenAnswer(i -> {
             MovimientoCajaVirtual m = i.getArgument(0);
@@ -88,7 +90,7 @@ class ValeServiceConfirmarTest {
     void confirmarRechazaUnValeConPagoPendienteEnTesoreria() {
         Vale v = vale(ValeEstado.SOLICITADO, 62L);
 
-        GraphQLException ex = assertThrows(GraphQLException.class, () -> service.confirmar(140L, 5L, null, QUIEN));
+        GraphQLException ex = assertThrows(GraphQLException.class, () -> service.confirmar(140L, 5L, null, null, QUIEN));
 
         assertTrue(ex.getMessage().contains("tesoreria"));
         assertEquals(ValeEstado.SOLICITADO, v.getEstado());
@@ -100,7 +102,7 @@ class ValeServiceConfirmarTest {
     void confirmarSinSolicitudSigueEgresandoPorCaja() {
         Vale v = vale(ValeEstado.SOLICITADO, null);
 
-        service.confirmar(140L, 5L, null, QUIEN);
+        service.confirmar(140L, 5L, null, null, QUIEN);
 
         assertEquals(ValeEstado.CONFIRMADO, v.getEstado());
         assertEquals(900L, v.getMovimientoCajaVirtualId());
@@ -195,7 +197,7 @@ class ValeServiceConfirmarTest {
     @Test
     void confirmarAvisaYAnularNo() {
         vale(ValeEstado.SOLICITADO, null);
-        service.confirmar(140L, 5L, null, QUIEN);
+        service.confirmar(140L, 5L, null, null, QUIEN);
         service.anular(140L, QUIEN);
         verify(publisher, times(1)).publishEvent(any(ValeResultadoEvent.class));
     }
@@ -209,7 +211,7 @@ class ValeServiceConfirmarTest {
         com.franco.dev.domain.personas.Usuario rrhh = new com.franco.dev.domain.personas.Usuario();
         rrhh.setId(1L);
 
-        service.confirmar(140L, 5L, null, rrhh);
+        service.confirmar(140L, 5L, null, null, rrhh);
         verify(movimientoService).registrarMovimiento(argThat(m -> m.getUsuario() == rrhh));
 
         service.anular(140L, rrhh);
@@ -221,5 +223,106 @@ class ValeServiceConfirmarTest {
         Vale v = vale(ValeEstado.SOLICITADO, null);
         service.crearConfirmado(v, 5L, null, QUIEN);
         verify(movimientoService).registrarMovimiento(argThat(m -> m.getUsuario() == QUIEN));
+    }
+
+    // ---- #794: RRHH aprueba menos de lo pedido desde la app ----
+
+    private Vale pedidoPorApp(Long solicitudPagoId) {
+        Vale v = vale(ValeEstado.SOLICITADO, solicitudPagoId);
+        com.franco.dev.domain.financiero.Moneda gs = new com.franco.dev.domain.financiero.Moneda();
+        gs.setDecimales(0);
+        v.setMoneda(gs);
+        v.setMontoSolicitado(new BigDecimal("200000.00"));
+        return v;
+    }
+
+    private SolicitudPago orden(SolicitudPagoEstado estado) {
+        SolicitudPago sp = new SolicitudPago();
+        sp.setId(62L); sp.setEstado(estado);
+        when(solicitudRepository.findById(62L)).thenReturn(Optional.of(sp));
+        return sp;
+    }
+
+    @Test
+    void cambiarMontoBajaYVuelveASubirHastaLoPedido() {
+        Vale v = pedidoPorApp(null);
+        service.cambiarMonto(140L, new BigDecimal("50000.0"), QUIEN);
+        assertEquals(0, new BigDecimal(50_000).compareTo(v.getMonto()));
+        assertSame(QUIEN, v.getAutorizadoPor());
+        service.cambiarMonto(140L, new BigDecimal("200000.0"), QUIEN);
+        assertEquals(0, v.getMontoSolicitado().compareTo(v.getMonto()));
+        assertEquals(ValeEstado.SOLICITADO, v.getEstado());
+        verifyNoInteractions(publisher, movimientoService);
+    }
+
+    @Test
+    void cambiarMontoRechazaMontosInvalidos() {
+        Vale v = pedidoPorApp(null);
+        for (BigDecimal m : new BigDecimal[]{null, BigDecimal.ZERO, BigDecimal.valueOf(-1), BigDecimal.valueOf(200_001),
+                new BigDecimal("1000.5")}) {
+            assertThrows(GraphQLException.class, () -> service.cambiarMonto(140L, m, QUIEN));
+        }
+        assertEquals(BigDecimal.valueOf(200_000), v.getMonto());
+    }
+
+    @Test
+    void cambiarMontoSoloEnUnoPendienteYPedidoPorLaApp() {
+        Vale v = pedidoPorApp(null);
+        for (ValeEstado e : new ValeEstado[]{ValeEstado.CONFIRMADO, ValeEstado.DESCONTADO, ValeEstado.ANULADO}) {
+            v.setEstado(e);
+            assertThrows(GraphQLException.class, () -> service.cambiarMonto(140L, BigDecimal.TEN, QUIEN));
+        }
+        v.setEstado(ValeEstado.SOLICITADO);
+        v.setMontoSolicitado(null);
+        assertThrows(GraphQLException.class, () -> service.cambiarMonto(140L, BigDecimal.TEN, QUIEN));
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void cambiarMontoNoTocaUnValeQueYaEstaEnUnaLiquidacionOFiniquito() {
+        Vale v = pedidoPorApp(null);
+        when(liquidacionItems.findLiquidacionesVivasConVale(140L)).thenReturn(List.of(8L));
+        assertTrue(assertThrows(GraphQLException.class, () -> service.cambiarMonto(140L, BigDecimal.TEN, QUIEN))
+                .getMessage().contains("liquidación #8"));
+        when(liquidacionItems.findLiquidacionesVivasConVale(140L)).thenReturn(List.of());
+        when(finiquitoItems.findFiniquitosVivosConVale(140L)).thenReturn(List.of(9L));
+        assertTrue(assertThrows(GraphQLException.class, () -> service.cambiarMonto(140L, BigDecimal.TEN, QUIEN))
+                .getMessage().contains("finiquito #9"));
+        assertEquals(BigDecimal.valueOf(200_000), v.getMonto());
+    }
+
+    /** El pago se anulo: la orden vieja tiene el total anterior y pagarla dejaria el vale sin confirmar. */
+    @Test
+    void cambiarMontoCancelaLaOrdenSinPagos() {
+        Vale v = pedidoPorApp(62L);
+        SolicitudPago sp = orden(SolicitudPagoEstado.SOLICITADO);
+        when(detalleRepository.findBySolicitudPagoIdOrderByCreadoEnAsc(62L)).thenReturn(List.of(detalle(true)));
+        service.cambiarMonto(140L, BigDecimal.valueOf(50_000), QUIEN);
+        assertEquals(SolicitudPagoEstado.CANCELADO, sp.getEstado());
+        assertEquals(BigDecimal.valueOf(50_000), v.getMonto());
+    }
+
+    @Test
+    void cambiarMontoNoTocaUnaOrdenConPagos() {
+        Vale v = pedidoPorApp(62L);
+        SolicitudPago sp = orden(SolicitudPagoEstado.PARCIAL);
+        assertThrows(GraphQLException.class, () -> service.cambiarMonto(140L, BigDecimal.TEN, QUIEN));
+        sp.setEstado(SolicitudPagoEstado.SOLICITADO);
+        when(detalleRepository.findBySolicitudPagoIdOrderByCreadoEnAsc(62L)).thenReturn(List.of(detalle(false)));
+        assertThrows(GraphQLException.class, () -> service.cambiarMonto(140L, BigDecimal.TEN, QUIEN));
+        assertEquals(SolicitudPagoEstado.SOLICITADO, sp.getEstado());
+        assertEquals(BigDecimal.valueOf(200_000), v.getMonto());
+    }
+
+    @Test
+    void confirmarExigeElMontoQueSeVe() {
+        Vale v = pedidoPorApp(null);
+        v.setMonto(new BigDecimal("50000.00"));
+        assertThrows(GraphQLException.class, () -> service.confirmar(140L, 5L, null, BigDecimal.valueOf(200_000), QUIEN));
+        // Un desktop viejo no lo manda: puede estar mostrando el monto anterior.
+        assertThrows(GraphQLException.class, () -> service.confirmar(140L, 5L, null, null, QUIEN));
+        verifyNoInteractions(movimientoService);
+        service.confirmar(140L, 5L, null, new BigDecimal("50000.0"), QUIEN);
+        assertEquals(ValeEstado.CONFIRMADO, v.getEstado());
     }
 }

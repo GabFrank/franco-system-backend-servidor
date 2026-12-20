@@ -189,7 +189,7 @@ public class ValeService extends CrudService<Vale, ValeRepository, Long> {
      * mezclaba criterios de signo con VENTA_CREDITO. Ver issue #159.
      */
     @Transactional
-    public Vale confirmar(Long valeId, Long cajaVirtualId, Long autorizadoPorId, Usuario quien) {
+    public Vale confirmar(Long valeId, Long cajaVirtualId, Long autorizadoPorId, BigDecimal montoVisto, Usuario quien) {
         Vale vale = repository.lockById(valeId)
                 .orElseThrow(() -> new GraphQLException("Vale no encontrado"));
         if (Boolean.TRUE.equals(vale.getEnEspecie())) {
@@ -204,6 +204,7 @@ public class ValeService extends CrudService<Vale, ValeRepository, Long> {
             throw new GraphQLException("El vale #" + vale.getId() + " tiene su pago pendiente en tesoreria:"
                     + " pagalo desde tesoreria (Pagar vales)");
         }
+        validarMontoVisto(vale, montoVisto);
         registrarEgresoCaja(vale, cajaVirtualId, quien);
         vale.setEstado(ValeEstado.CONFIRMADO);
         vale.setCajaVirtualId(cajaVirtualId);
@@ -226,7 +227,7 @@ public class ValeService extends CrudService<Vale, ValeRepository, Long> {
         vale.setEnEspecie(false);
         // save() y no repository.save(): genera las cuotas si el vale va en cuotas.
         vale = save(vale);
-        return confirmar(vale.getId(), cajaVirtualId, autorizadoPorId, quien);
+        return confirmar(vale.getId(), cajaVirtualId, autorizadoPorId, vale.getMonto(), quien);
     }
 
     /**
@@ -265,7 +266,7 @@ public class ValeService extends CrudService<Vale, ValeRepository, Long> {
                 cuotaRepository.save(c);
             }
         }
-        if (vale.getEstado() == ValeEstado.SOLICITADO) cancelarSolicitudSinPago(vale);
+        if (vale.getEstado() == ValeEstado.SOLICITADO) cancelarSolicitudSinPago(vale, "se anulo el vale #" + vale.getId());
         vale.setEstado(ValeEstado.ANULADO);
         return repository.save(vale);
     }
@@ -291,6 +292,64 @@ public class ValeService extends CrudService<Vale, ValeRepository, Long> {
         vale = repository.save(vale);
         publisher.publishEvent(new com.franco.dev.fmc.event.ValeResultadoEvent(this, vale));
         return vale;
+    }
+
+    /**
+     * RRHH aprueba menos de lo pedido desde la app (#794). Se puede volver a subir, nunca por encima de lo pedido.
+     */
+    @Transactional
+    public Vale cambiarMonto(Long valeId, BigDecimal monto, Usuario quien) {
+        Vale vale = repository.lockById(valeId)
+                .orElseThrow(() -> new GraphQLException("Vale no encontrado"));
+        if (vale.getEstado() != ValeEstado.SOLICITADO) {
+            throw new GraphQLException("El vale #" + vale.getId() + " ya no está pendiente: está " + vale.getEstado());
+        }
+        if (vale.getMontoSolicitado() == null) {
+            throw new GraphQLException("Solo se cambia el monto de un vale pedido desde la app");
+        }
+        validarMonto(monto, vale.getMoneda());
+        if (monto.compareTo(vale.getMontoSolicitado()) > 0) {
+            throw new GraphQLException("No se puede aprobar más de lo que pidió: "
+                    + vale.getMontoSolicitado().stripTrailingZeros().toPlainString());
+        }
+        String bloqueo = motivoEnLiquidacion(vale);
+        if (bloqueo != null) {
+            throw new GraphQLException("No se puede cambiar el monto del vale #" + vale.getId() + ": " + bloqueo);
+        }
+        if (vale.getSolicitudPagoId() != null) {
+            boolean cancelable = solicitudPagoRepository.findById(vale.getSolicitudPagoId())
+                    .map(sp -> sp.getEstado() == com.franco.dev.domain.operaciones.enums.SolicitudPagoEstado.SOLICITADO
+                            || sp.getEstado() == com.franco.dev.domain.operaciones.enums.SolicitudPagoEstado.CANCELADO)
+                    .orElse(true);
+            if (!cancelable || pagadoDesdeTesoreria(vale)) {
+                throw new GraphQLException("El vale #" + vale.getId() + " tiene un pago en tesorería: anulá el pago antes");
+            }
+            // Al pagar, tesoreria emite otra con el monto nuevo.
+            cancelarSolicitudSinPago(vale, "cambio el monto del vale #" + vale.getId());
+        }
+        vale.setMonto(monto);
+        vale.setAutorizadoPor(quien);
+        return save(vale);
+    }
+
+    /**
+     * Alta o edicion desde RRHH. El lock es la primera lectura: la fila se guarda entera, y sin el se pisaria un pago
+     * o un cambio de monto hecho mientras tanto.
+     */
+    @Transactional
+    public Vale editar(Long valeId, java.util.function.Consumer<Vale> cambios) {
+        Vale vale = valeId != null ? repository.lockById(valeId).orElseGet(Vale::new) : new Vale();
+        cambios.accept(vale);
+        return save(vale);
+    }
+
+    /** Positivo y sin mas decimales que los de la moneda: la obligacion de pago redondea y quedaria un saldo. */
+    public static void validarMonto(BigDecimal monto, Moneda moneda) {
+        if (monto == null || monto.signum() <= 0) throw new GraphQLException("El monto debe ser mayor a cero");
+        if (com.franco.dev.service.operaciones.SolicitudPagoNotaRecepcionService
+                .montoEnMoneda(monto.doubleValue(), moneda).compareTo(monto) != 0) {
+            throw new GraphQLException("El monto tiene más decimales de los que usa la moneda");
+        }
     }
 
     /**
@@ -356,6 +415,34 @@ public class ValeService extends CrudService<Vale, ValeRepository, Long> {
     }
 
     // ---- helpers ----
+
+    /**
+     * Quien confirma entrega lo que tiene en pantalla: si RRHH cambio el monto despues, no se confirma. Un desktop viejo
+     * no manda el monto; eso solo importa si el vale se bajo.
+     */
+    private static void validarMontoVisto(Vale vale, BigDecimal visto) {
+        boolean bajado = vale.getMontoSolicitado() != null && vale.getMonto() != null
+                && vale.getMonto().compareTo(vale.getMontoSolicitado()) < 0;
+        if (visto == null ? bajado : vale.getMonto() == null || visto.compareTo(vale.getMonto()) != 0) {
+            throw new GraphQLException("El monto del vale #" + vale.getId() + " cambió: actualizá la lista antes de"
+                    + " confirmar" + (visto == null ? ". Si sigue igual, actualizá el sistema" : ""));
+        }
+    }
+
+    /** Una liquidacion o finiquito no anulado que ya tiene este vale: guardo el monto de cuando se genero. */
+    private String motivoEnLiquidacion(Vale vale) {
+        String cuotas = motivoCuotasBloqueadas(vale);
+        if (cuotas != null) return cuotas;
+        List<Long> liqs = liquidacionItemRepository.findLiquidacionesVivasConVale(vale.getId());
+        if (!liqs.isEmpty()) {
+            return "ya está en la liquidación #" + liqs.get(0) + " (anulala o volvé a generarla antes)";
+        }
+        List<Long> fins = liquidacionFinalItemRepository.findFiniquitosVivosConVale(vale.getId());
+        if (!fins.isEmpty()) {
+            return "ya está en el finiquito #" + fins.get(0) + " (anulalo o volvé a generarlo antes)";
+        }
+        return null;
+    }
 
     private void validarCuotas(Vale vale) {
         int n = vale.getCantidadCuotas();
@@ -448,16 +535,16 @@ public class ValeService extends CrudService<Vale, ValeRepository, Long> {
     }
 
     /**
-     * Un vale anulado antes de pagarse no debe dejar su obligacion abierta en tesoreria.
+     * Un vale anulado, o con otro monto, antes de pagarse no debe dejar su obligacion abierta en tesoreria.
      * SolicitudPagoService.cancelar solo acepta compras: por eso se cancela aca.
      */
-    private void cancelarSolicitudSinPago(Vale vale) {
+    private void cancelarSolicitudSinPago(Vale vale, String porque) {
         if (vale.getSolicitudPagoId() == null) return;
         solicitudPagoRepository.findById(vale.getSolicitudPagoId())
                 .filter(sp -> sp.getEstado() == com.franco.dev.domain.operaciones.enums.SolicitudPagoEstado.SOLICITADO)
                 .ifPresent(sp -> {
                     sp.setEstado(com.franco.dev.domain.operaciones.enums.SolicitudPagoEstado.CANCELADO);
-                    String nota = "CANCELADA: se anulo el vale #" + vale.getId();
+                    String nota = "CANCELADA: " + porque;
                     String obs = sp.getObservaciones();
                     sp.setObservaciones(obs != null && !obs.trim().isEmpty() ? obs.trim() + " | " + nota : nota);
                     solicitudPagoRepository.save(sp);

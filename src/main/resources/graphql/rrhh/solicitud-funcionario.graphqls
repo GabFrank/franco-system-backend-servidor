@@ -1,0 +1,67 @@
+enum SolicitudFuncionarioTipo {
+    UNIFORME
+    CONSTANCIA_TRABAJO
+    PERMISO
+    CAMBIO_HORARIO
+    RECLAMO_MARCACION
+    OTRO
+}
+
+enum SolicitudFuncionarioEstado {
+    PENDIENTE
+    APROBADA
+    RECHAZADA
+}
+
+"Lo que el funcionario pide desde la app y no es vale ni vacacion. Aprobarlo no cambia horarios, marcaciones ni sueldos."
+type SolicitudFuncionario {
+    id: ID!
+    funcionario: Funcionario
+    tipo: SolicitudFuncionarioTipo
+    detalle: String
+    "yyyy-MM-dd"
+    fechaDesde: String
+    fechaHasta: String
+    estado: SolicitudFuncionarioEstado
+    respuesta: String
+    resueltoPor: Usuario
+    resueltoEn: Date
+    creadoEn: Date
+}
+
+type SolicitudFuncionarioPage {
+    getTotalPages: Int
+    getTotalElements: Int
+    getNumberOfElements: Int
+    isFirst: Boolean
+    isLast: Boolean
+    hasNext: Boolean
+    hasPrevious: Boolean
+    getContent: [SolicitudFuncionario]
+    getPageable: Pageable
+}
+
+"PERMISO lleva fechaDesde y fechaHasta; CAMBIO_HORARIO y RECLAMO_MARCACION, fechaDesde; los demas, ninguna."
+input SolicitudFuncionarioInput {
+    tipo: SolicitudFuncionarioTipo!
+    "Hasta 500 letras"
+    detalle: String!
+    "yyyy-MM-dd"
+    fechaDesde: String
+    fechaHasta: String
+}
+
+extend type Query {
+    "Los pedidos propios, del mas nuevo al mas viejo"
+    misSolicitudesMobile(page: Int, size: Int): [SolicitudFuncionario]
+    "Los pedidos de vacaciones propios"
+    misVacacionPeriodosMobile: [VacacionPeriodo]
+    "Bandeja de RRHH. Sin estado o tipo, todos. Rol RRHH VER, GESTIONAR o APROBAR."
+    solicitudesFuncionario(estado: SolicitudFuncionarioEstado, tipo: SolicitudFuncionarioTipo, page: Int, size: Int): SolicitudFuncionarioPage
+}
+
+extend type Mutation {
+    crearSolicitudMobile(input: SolicitudFuncionarioInput!): SolicitudFuncionario
+    "Rechazar exige respuesta. Rol RRHH GESTIONAR o APROBAR; la propia, solo ADMIN."
+    responderSolicitudFuncionario(id: ID!, aprobar: Boolean!, respuesta: String): SolicitudFuncionario
+}

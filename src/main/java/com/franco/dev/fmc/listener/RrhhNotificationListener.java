@@ -1,6 +1,7 @@
 package com.franco.dev.fmc.listener;
 
 import com.franco.dev.domain.personas.Usuario;
+import com.franco.dev.fmc.event.SolicitudResultadoEvent;
 import com.franco.dev.fmc.event.ValeResultadoEvent;
 import com.franco.dev.fmc.model.PushNotificationRequest;
 import com.franco.dev.fmc.service.NotificationTemplateService;
@@ -16,6 +17,7 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.util.Collections;
+import java.util.function.Supplier;
 
 @Component
 @AllArgsConstructor
@@ -34,15 +36,28 @@ public class RrhhNotificationListener {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onValeResultado(ValeResultadoEvent event) {
-        if (event.getPersonaId() == null) return;
+        avisar(event.getPersonaId(), () -> notificationTemplateService.valeResultado(event),
+                "el resultado del vale #" + event.getValeId());
+    }
+
+    /** Solo a quien hizo el pedido. Mismas reglas que el aviso del vale. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onSolicitudResultado(SolicitudResultadoEvent event) {
+        avisar(event.getPersonaId(), notificationTemplateService::solicitudRespondida,
+                "la respuesta del pedido #" + event.getSolicitudId());
+    }
+
+    private void avisar(Long personaId, Supplier<PushNotificationRequest> aviso, String que) {
+        if (personaId == null) return;
         try {
-            Usuario usuario = usuarioService.findByPersonaId(event.getPersonaId());
+            Usuario usuario = usuarioService.findByPersonaId(personaId);
             if (usuario == null) return;
-            PushNotificationRequest request = notificationTemplateService.valeResultado(event);
+            PushNotificationRequest request = aviso.get();
             request.setUsuarioIds(Collections.singletonList(usuario.getId()));
             pushNotificationService.sendPushNotificationToToken(request);
         } catch (Exception e) {
-            LOGGER.warn("No se pudo avisar el resultado del vale #{}: {}", event.getValeId(), e.getMessage());
+            LOGGER.warn("No se pudo avisar {}: {}", que, e.getMessage());
         }
     }
 }

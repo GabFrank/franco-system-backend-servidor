@@ -47,6 +47,8 @@ type Vale {
     funcionario: Funcionario
     motivo: MotivoVale
     monto: Float
+    # lo que pidio el funcionario desde la app; nulo si no se pidio por ahi
+    montoSolicitado: Float
     moneda: Moneda
     fecha: String
     estado: ValeEstado
@@ -195,7 +197,10 @@ extend type Mutation {
     deleteMotivoVale(id: ID!): Boolean!
 
     saveVale(vale: ValeRrhhInput!): Vale!
-    confirmarVale(id: ID!, cajaVirtualId: ID!, autorizadoPorId: ID): Vale
+    # monto: el que ve quien confirma; si RRHH lo cambio mientras tanto, no se confirma
+    confirmarVale(id: ID!, cajaVirtualId: ID!, autorizadoPorId: ID, monto: Float): Vale
+    # solo un vale sin pagar pedido desde la app, hasta lo que pidio
+    cambiarMontoVale(id: ID!, monto: Float!): Vale
     crearValeConfirmado(vale: ValeRrhhInput!, cajaVirtualId: ID!, autorizadoPorId: ID): Vale
     anularVale(id: ID!): Vale
     # solo un vale sin pagar: queda ANULADO con el motivo, y se le avisa al funcionario

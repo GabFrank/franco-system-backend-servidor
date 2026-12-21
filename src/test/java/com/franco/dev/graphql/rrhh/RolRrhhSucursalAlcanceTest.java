@@ -280,6 +280,16 @@ class RolRrhhSucursalAlcanceTest {
     }
 
     @Test
+    void soloConElRedondeo_sinEfectivo_noSaldaNada() {
+        gerente();
+
+        noAutorizado(() -> pagoResolver.pagarRrhhMixto(Collections.singletonList(
+                pago(PagoRrhhTesoreriaService.ConceptoRrhh.LIQUIDACION, LIQUIDACION_MIA, FuentePago.AJUSTE, null))));
+
+        verify(pagos, never()).pagarRrhhMixto(anyList(), any());
+    }
+
+    @Test
     void elRedondeoNoAbreLaPuertaAlBancoNiAUnaCajaAjena() {
         gerente();
         for (PagoRrhhTesoreriaGraphQL.PagoRrhhConLineasWrapper w : java.util.List.of(

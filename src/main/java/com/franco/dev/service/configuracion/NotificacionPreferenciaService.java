@@ -36,6 +36,12 @@ public class NotificacionPreferenciaService {
     @Autowired
     private UsuarioRoleService usuarioRoleService;
 
+    @Autowired
+    private NotificacionCargoService notificacionCargoService;
+
+    @Autowired
+    private com.franco.dev.repository.personas.UsuarioRepository usuarioRepository;
+
     public List<ConfiguracionNotificacionDto> obtenerConfiguracionesPorUsuario(Usuario usuario) {
         List<Role> roles = roleService.findByUsuarioId(usuario.getId());
         List<Long> roleIds = roles.stream().map(Role::getId).collect(Collectors.toList());
@@ -123,7 +129,15 @@ public class NotificacionPreferenciaService {
         return true;
     }
 
+    /**
+     * Si el tipo esta configurado por cargo, salen solo los del cargo (ver
+     * {@link NotificacionCargoService}); si no, el mapa tipo → rol de siempre.
+     */
     public List<Usuario> obtenerUsuariosPorTipoNotificacion(String tipoNotificacion) {
+        if (notificacionCargoService.tieneConfiguracion(tipoNotificacion)) {
+            List<Long> ids = notificacionCargoService.usuariosPorTipo(tipoNotificacion);
+            return ids.isEmpty() ? new ArrayList<>() : usuarioRepository.findAllById(ids);
+        }
         List<NotificacionTipoRole> configs = tipoRoleRepository.findByTipoNotificacion(tipoNotificacion);
 
         Set<Usuario> usuariosSet = new HashSet<>();

@@ -1,0 +1,23 @@
+# Avisos push por cargo (rol opcional). Ver NotificacionCargoService.
+type TipoNotificacionAsignable {
+    tipo: String!
+    nombre: String!
+}
+
+type NotificacionCargo {
+    id: ID!
+    tipoNotificacion: String!
+    nombre: String
+    role: Role
+    creadoEn: Date
+}
+
+extend type Query {
+    tiposNotificacionAsignables: [TipoNotificacionAsignable!]!
+    notificacionesPorCargo(cargoId: ID!): [NotificacionCargo!]!
+}
+
+extend type Mutation {
+    agregarNotificacionCargo(cargoId: ID!, tipoNotificacion: String!, roleId: ID): NotificacionCargo!
+    quitarNotificacionCargo(id: ID!): Boolean!
+}

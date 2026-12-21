@@ -261,8 +261,8 @@ public class PagoRrhhTesoreriaService {
     private PagoRrhhPendienteDto toDto(Aguinaldo a) {
         PagoRrhhPendienteDto d = base(ConceptoRrhh.AGUINALDO, a.getId(), a.getFuncionario());
         d.setPeriodo(a.getAnio() != null ? String.valueOf(a.getAnio()) : null);
-        d.setMonto(a.getMontoCalculado());
-        d.setSaldoPendiente(saldoPendiente(a.getMontoCalculado(), a.getSolicitudPagoId()));
+        d.setMonto(montoAguinaldo(a));
+        d.setSaldoPendiente(saldoPendiente(montoAguinaldo(a), a.getSolicitudPagoId()));
         d.setDescripcion(descripcionAguinaldo(a));
         d.setMoneda(monedaAguinaldo(a));
         return d;
@@ -318,7 +318,7 @@ public class PagoRrhhTesoreriaService {
                     throw new GraphQLException("El aguinaldo #" + id + " no esta pendiente de pago (esta "
                             + a.getEstado() + ")");
                 }
-                return saldoPendiente(a.getMontoCalculado(), a.getSolicitudPagoId());
+                return saldoPendiente(montoAguinaldo(a), a.getSolicitudPagoId());
             }
             default:
                 throw new GraphQLException("Concepto de RRHH no soportado: " + concepto);
@@ -375,7 +375,7 @@ public class PagoRrhhTesoreriaService {
                         .orElseThrow(() -> new GraphQLException("Aguinaldo no encontrado: " + id));
                 Long vigente = solicitudVigente(a.getSolicitudPagoId());
                 if (vigente != null) return vigente;
-                Long nueva = crearSolicitud(monedaAguinaldo(a), a.getMontoCalculado(),
+                Long nueva = crearSolicitud(monedaAguinaldo(a), montoAguinaldo(a),
                         descripcionAguinaldo(a), usuario);
                 a.setSolicitudPagoId(nueva);
                 aguinaldoRepository.save(a);
@@ -443,6 +443,19 @@ public class PagoRrhhTesoreriaService {
      * {@code AguinaldoService.pagar} (moneda del funcionario, si no la principal) para que el
      * monto salga en la misma moneda por los dos caminos de pago.
      */
+    /**
+     * El aguinaldo a pagar, en las unidades de su moneda. Un monto cargado con centavos en guaraníes
+     * (21/12/2026: 92 de la planilla) dejaba 0,33 sin cubrir que nadie puede entregar, y el pago se rechazaba.
+     */
+    private BigDecimal montoAguinaldo(Aguinaldo a) {
+        return redondearAMoneda(a.getMontoCalculado(), monedaAguinaldo(a));
+    }
+
+    public static BigDecimal redondearAMoneda(BigDecimal monto, Moneda moneda) {
+        if (monto == null || moneda == null || moneda.getDecimales() == null) return monto;
+        return monto.setScale(moneda.getDecimales(), java.math.RoundingMode.HALF_UP);
+    }
+
     private Moneda monedaAguinaldo(Aguinaldo a) {
         if (a.getFuncionario() != null && a.getFuncionario().getMoneda() != null) {
             return a.getFuncionario().getMoneda();

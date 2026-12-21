@@ -58,6 +58,9 @@ public class PagoRrhhTesoreriaService {
     /** Igual criterio que el motor de pago, para que "pago total" signifique lo mismo de los dos lados. */
     private static final BigDecimal TOLERANCIA = new BigDecimal("0.005");
 
+    /** Redondeo máximo, en guaraníes y por pago, que puede registrar quien paga RRHH acotado (Franco, 21/12/2026). */
+    public static final BigDecimal TOPE_REDONDEO_ACOTADO = new BigDecimal("1000");
+
     private final LiquidacionSueldoRepository liquidacionRepository;
     private final LiquidacionFinalRepository finiquitoRepository;
     private final AguinaldoRepository aguinaldoRepository;
@@ -165,15 +168,25 @@ public class PagoRrhhTesoreriaService {
     }
 
     /**
-     * Para el rol acotado: cada línea sale en la moneda del documento y salda exactamente lo que sale de la
-     * caja. Sin cotización ni ajuste no hay cómo saldar más deuda que el efectivo entregado.
+     * Para el rol acotado: cada línea de efectivo sale en la moneda del documento y salda exactamente lo que sale
+     * de la caja. La única diferencia admitida es el redondeo: líneas AJUSTE en guaraníes que, sumadas en todo
+     * el pedido, no pasan de {@link #TOPE_REDONDEO_ACOTADO} (no hay monedas para entregar ₲ 583).
      */
     @Transactional(readOnly = true)
     public void exigirEfectivoEnLaMonedaDelDocumento(List<PagoRrhhConLineas> pagos) {
+        BigDecimal redondeo = BigDecimal.ZERO;
         for (PagoRrhhConLineas p : pagos) {
             Moneda moneda = monedaDelDocumento(p.getConcepto(), p.getDocumentoId());
             if (p.getLineas() == null) continue;
             for (PagoProveedorService.LineaPago l : p.getLineas()) {
+                if (l.getFuente() == com.franco.dev.domain.financiero.enums.FuentePago.AJUSTE) {
+                    redondeo = redondeo.add(montoDeRedondeo(l, moneda));
+                    if (redondeo.compareTo(TOPE_REDONDEO_ACOTADO) > 0) {
+                        throw new GraphQLException("No autorizado: con tu rol el redondeo no puede pasar de "
+                                + TOPE_REDONDEO_ACOTADO.toPlainString() + " en todo el pago.");
+                    }
+                    continue;
+                }
                 boolean ajuste = Boolean.TRUE.equals(l.getDescuento()) || Boolean.TRUE.equals(l.getAumento());
                 boolean otraMoneda = moneda == null || l.getMonedaId() == null || !l.getMonedaId().equals(moneda.getId());
                 boolean otroMonto = l.getMonto() == null || (l.getMontoSolicitud() != null
@@ -184,6 +197,27 @@ public class PagoRrhhTesoreriaService {
                 }
             }
         }
+    }
+
+    /**
+     * Valida una línea AJUSTE del rol acotado y devuelve cuánto redondea. Solo en la moneda principal (el tope es
+     * en guaraníes), sin mover caja ni nombrar una (la anulación pediría acceso a ella), y como descuento o
+     * aumento, uno solo.
+     */
+    private BigDecimal montoDeRedondeo(PagoProveedorService.LineaPago l, Moneda monedaDocumento) {
+        Moneda principal = monedaPrincipal();
+        boolean enPrincipal = principal != null && monedaDocumento != null && l.getMonedaId() != null
+                && principal.getId().equals(monedaDocumento.getId()) && l.getMonedaId().equals(principal.getId());
+        boolean sinCaja = l.getCajaVirtualId() == null && l.getCuentaBancariaId() == null
+                && (l.getMonto() == null || l.getMonto().signum() == 0);
+        boolean unaMarca = Boolean.TRUE.equals(l.getDescuento()) != Boolean.TRUE.equals(l.getAumento());
+        BigDecimal monto = l.getMontoSolicitud();
+        if (!enPrincipal || !sinCaja || !unaMarca || monto == null || monto.signum() <= 0) {
+            throw new GraphQLException("No autorizado: con tu rol solo podés redondear en "
+                    + (principal != null && principal.getDenominacion() != null ? principal.getDenominacion() : "la moneda principal")
+                    + ", como descuento o aumento y sin mover caja.");
+        }
+        return monto;
     }
 
     private Moneda monedaDelDocumento(ConceptoRrhh concepto, Long id) {

@@ -37,6 +37,7 @@ import java.util.stream.Collectors;
 
 import static com.franco.dev.service.grafico.GraficoPeriodoUtil.agregarDesglose;
 import static com.franco.dev.service.grafico.GraficoPeriodoUtil.agregarDesgloseAnho;
+import static com.franco.dev.service.grafico.GraficoPeriodoUtil.sinPeriodosRepetidos;
 import static com.franco.dev.service.grafico.GraficoPeriodoUtil.esMultiPeriodo;
 import static com.franco.dev.service.grafico.GraficoPeriodoUtil.extraerAnho;
 import static com.franco.dev.service.grafico.GraficoPeriodoUtil.fusionarSucursalesTexto;
@@ -60,7 +61,7 @@ public class GraficoAggregationService {
             List<PeriodoGraficoInput> periodos,
             List<Long> sucIds,
             List<Long> usuarioIds) {
-        validarPeriodos(periodos);
+        periodos = validarPeriodos(periodos);
         boolean multiPeriodo = esMultiPeriodo(periodos);
         List<Long> sucursales = normalizarSucIds(sucIds);
         List<Long> usuarios = normalizarUsuarioIds(usuarioIds);
@@ -85,7 +86,7 @@ public class GraficoAggregationService {
     public List<FormaPagoEstadistica> formaPagoEstadisticasMulti(
             List<PeriodoGraficoInput> periodos,
             List<Long> sucIds) {
-        validarPeriodos(periodos);
+        periodos = validarPeriodos(periodos);
         boolean multiPeriodo = esMultiPeriodo(periodos);
         List<Long> sucursales = normalizarSucIds(sucIds);
 
@@ -109,7 +110,7 @@ public class GraficoAggregationService {
     public List<GastoPorCategoria> gastosPorCategoriaMulti(
             List<PeriodoGraficoInput> periodos,
             List<Long> sucIds) {
-        validarPeriodos(periodos);
+        periodos = validarPeriodos(periodos);
         boolean multiPeriodo = esMultiPeriodo(periodos);
         // Con servidor: los gastos pagados desde la caja mayor viven en la sucursal 0.
         List<Long> sucursales = normalizarSucIdsConServidor(sucIds);
@@ -131,7 +132,7 @@ public class GraficoAggregationService {
     }
 
     public List<VentaPorSucursal> ventasPorSucursalMulti(List<PeriodoGraficoInput> periodos) {
-        validarPeriodos(periodos);
+        periodos = validarPeriodos(periodos);
         boolean multiPeriodo = esMultiPeriodo(periodos);
 
         Map<String, VentaPorSucursal> mapa = new LinkedHashMap<>();
@@ -148,7 +149,7 @@ public class GraficoAggregationService {
     }
 
     public List<VentaPorSucursal> deliveryPorSucursalMulti(List<PeriodoGraficoInput> periodos) {
-        validarPeriodos(periodos);
+        periodos = validarPeriodos(periodos);
         boolean multiPeriodo = esMultiPeriodo(periodos);
 
         Map<String, VentaPorSucursal> mapa = new LinkedHashMap<>();
@@ -165,7 +166,7 @@ public class GraficoAggregationService {
     }
 
     public List<VentaPorCiudad> ventasPorCiudadMulti(List<PeriodoGraficoInput> periodos) {
-        validarPeriodos(periodos);
+        periodos = validarPeriodos(periodos);
         boolean multiPeriodo = esMultiPeriodo(periodos);
 
         Map<String, VentaPorCiudad> mapa = new LinkedHashMap<>();
@@ -189,7 +190,7 @@ public class GraficoAggregationService {
             Long subfamiliaId,
             Boolean ascendente,
             List<Long> productoIds) {
-        validarPeriodos(periodos);
+        periodos = validarPeriodos(periodos);
         boolean multiPeriodo = esMultiPeriodo(periodos);
         List<Long> sucursales = normalizarSucIds(sucIds);
         boolean multiSucursal = sucursales.size() > 1;
@@ -334,7 +335,7 @@ public class GraficoAggregationService {
     public List<VentasPorHoraSerieGrafico> ventasPorHoraMulti(
             List<PeriodoGraficoInput> periodos,
             List<Long> sucIds) {
-        validarPeriodos(periodos);
+        periodos = validarPeriodos(periodos);
         List<Long> sucursales = normalizarSucIds(sucIds);
         List<VentasPorHoraSerieGrafico> series = new ArrayList<>();
 
@@ -735,10 +736,15 @@ public class GraficoAggregationService {
                 .orElse("Sucursal " + sucId);
     }
 
-    private void validarPeriodos(List<PeriodoGraficoInput> periodos) {
+    /**
+     * Valida y devuelve los períodos sin repetidos: el mismo rango dos veces sumaría las ventas
+     * dos veces (pasaba con el rango de días y varios años seleccionados).
+     */
+    private List<PeriodoGraficoInput> validarPeriodos(List<PeriodoGraficoInput> periodos) {
         if (periodos == null || periodos.isEmpty()) {
             throw new IllegalArgumentException("Se requiere al menos un período");
         }
+        return sinPeriodosRepetidos(periodos);
     }
 
     private String extraerFecha(String inicio) {

@@ -50,6 +50,14 @@ public class PushNotificationService {
     @PersistenceContext
     private EntityManager entityManager;
 
+    /**
+     * Un tipo configurado por cargo se envia aunque este suspendido: quien lo
+     * configuro en la lista de Cargos eligio a quien le llega. Va por campo y
+     * no por constructor para no cambiar la firma que usan los tests.
+     */
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.franco.dev.service.configuracion.NotificacionCargoService notificacionCargoService;
+
     public PushNotificationService(
             NotificacionRepository notificacionRepository,
             NotificacionDestinatarioRepository notificacionDestinatarioRepository,
@@ -94,7 +102,8 @@ public class PushNotificationService {
          * suspendida que igual aparece en la lista no esta suspendida.
          */
         String tipoSolicitado = request.getType() != null ? request.getType() : "GENERAL";
-        if (!tipoEstadoService.estaActivo(tipoSolicitado)) {
+        if (!tipoEstadoService.estaActivo(tipoSolicitado)
+                && !notificacionCargoService.tieneConfiguracion(tipoSolicitado)) {
             LOGGER.info("Notificacion de tipo {} suspendida: no se envia", tipoSolicitado);
             return;
         }

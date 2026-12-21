@@ -65,6 +65,7 @@ public class PagoRrhhTesoreriaGraphQL implements GraphQLQueryResolver, GraphQLMu
                 throw new graphql.GraphQLException("No autorizado: con tu rol solo podés pagar liquidaciones y finiquitos.");
             }
             if (p.getLineas() == null) continue;
+            boolean conEfectivo = false;
             for (com.franco.dev.service.financiero.PagoProveedorService.LineaPago l : p.getLineas()) {
                 // El redondeo no tiene caja: lo acota exigirEfectivoEnLaMonedaDelDocumento.
                 if (l.getFuente() == com.franco.dev.domain.financiero.enums.FuentePago.AJUSTE) continue;
@@ -72,6 +73,11 @@ public class PagoRrhhTesoreriaGraphQL implements GraphQLQueryResolver, GraphQLMu
                     throw new graphql.GraphQLException("No autorizado: con tu rol solo podés pagar en efectivo desde tu caja.");
                 }
                 alcance.exigirCajaParaPagar(l.getCajaVirtualId());
+                conEfectivo = true;
+            }
+            // Un documento chico se saldaría solo con el redondeo, sin entrega y sin mirar la caja.
+            if (!conEfectivo) {
+                throw new graphql.GraphQLException("No autorizado: con tu rol el redondeo acompaña un pago en efectivo desde tu caja.");
             }
         }
         service.exigirEfectivoEnLaMonedaDelDocumento(pagos);

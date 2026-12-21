@@ -260,7 +260,7 @@ public class RrhhMobileService {
                     .distinct()
                     .collect(Collectors.toList());
             if (ids.isEmpty()) return;
-            pushNotificationService.enviarNotificacionPersonalizada(titulo, mensaje, "ESPECIFICOS", ids);
+            pushNotificationService.enviarATipo(TIPO_NOTIF_SOLICITUD, titulo, mensaje, ids);
         } catch (Exception e) {
             LOGGER.warn("No se pudo enviar el push a los aprobadores RRHH: {}", e.getMessage());
         }

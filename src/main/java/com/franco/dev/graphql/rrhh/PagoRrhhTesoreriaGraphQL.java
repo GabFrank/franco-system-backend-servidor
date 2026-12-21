@@ -66,6 +66,8 @@ public class PagoRrhhTesoreriaGraphQL implements GraphQLQueryResolver, GraphQLMu
             }
             if (p.getLineas() == null) continue;
             for (com.franco.dev.service.financiero.PagoProveedorService.LineaPago l : p.getLineas()) {
+                // El redondeo no tiene caja: lo acota exigirEfectivoEnLaMonedaDelDocumento.
+                if (l.getFuente() == com.franco.dev.domain.financiero.enums.FuentePago.AJUSTE) continue;
                 if (l.getFuente() != com.franco.dev.domain.financiero.enums.FuentePago.CAJA_MAYOR || l.getCajaVirtualId() == null) {
                     throw new graphql.GraphQLException("No autorizado: con tu rol solo podés pagar en efectivo desde tu caja.");
                 }

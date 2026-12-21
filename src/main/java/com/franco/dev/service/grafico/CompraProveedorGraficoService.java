@@ -120,6 +120,7 @@ public class CompraProveedorGraficoService {
         if (periodos == null || periodos.isEmpty()) {
             throw new IllegalArgumentException("Se requiere al menos un período");
         }
+        periodos = GraficoPeriodoUtil.sinPeriodosRepetidos(periodos);
         boolean multiPeriodo = esMultiPeriodo(periodos);
         List<Long> sucursales = sucursalesFiltro(sucIds);
         Map<Long, CompraPorProveedor> mapa = new LinkedHashMap<>();

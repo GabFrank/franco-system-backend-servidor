@@ -15,6 +15,9 @@ public interface NotificacionCargoRepository extends HelperRepository<Notificaci
 
     List<NotificacionCargo> findByCargoIdOrderByTipoNotificacionAsc(Long cargoId);
 
+    @Query("select distinct n.tipoNotificacion from NotificacionCargo n")
+    List<String> findTiposConfigurados();
+
     /** Misma linea (cargo, tipo, rol), con el rol nulo contado como un valor. */
     @Query("select count(n) > 0 from NotificacionCargo n where n.cargo.id = :cargoId"
             + " and n.tipoNotificacion = :tipo"

@@ -31,14 +31,16 @@ class NotificacionCargoServiceTest {
     private CargoRepository cargoRepository;
     private RoleRepository roleRepository;
     private NotificacionCargoService service;
+    private JdbcTemplate jdbcTemplate;
 
     @BeforeEach
     void setUp() {
         repository = mock(NotificacionCargoRepository.class);
         cargoRepository = mock(CargoRepository.class);
         roleRepository = mock(RoleRepository.class);
+        jdbcTemplate = mock(JdbcTemplate.class);
         service = new NotificacionCargoService(repository, cargoRepository, roleRepository,
-                mock(UsuarioRepository.class), mock(JdbcTemplate.class));
+                mock(UsuarioRepository.class), jdbcTemplate);
         Cargo cargo = new Cargo();
         cargo.setId(1L);
         when(cargoRepository.findById(1L)).thenReturn(Optional.of(cargo));
@@ -86,6 +88,20 @@ class NotificacionCargoServiceTest {
         ArgumentCaptor<NotificacionCargo> captor = ArgumentCaptor.forClass(NotificacionCargo.class);
         verify(repository).save(captor.capture());
         assertEquals(4L, captor.getValue().getRole().getId());
+    }
+
+    @Test
+    void tiposConfigurados_sonLosQueTienenLineas() {
+        when(repository.findTiposConfigurados()).thenReturn(java.util.Arrays.asList("RETIRO", "AJUSTE_STOCK"));
+        assertEquals(new java.util.HashSet<>(java.util.Arrays.asList("RETIRO", "AJUSTE_STOCK")),
+                service.tiposConfigurados());
+    }
+
+    @Test
+    void tiposPorUsuario_usaLaMismaReglaQueLosDestinatarios() {
+        when(jdbcTemplate.queryForList(NotificacionCargoService.SQL_TIPOS_POR_USUARIO, String.class, 7L))
+                .thenReturn(java.util.Collections.singletonList("RETIRO"));
+        assertEquals(java.util.Collections.singletonList("RETIRO"), service.tiposPorUsuario(7L));
     }
 
     @Test

@@ -102,6 +102,35 @@ class PushNotificationServiceBandejaTest {
         return request;
     }
 
+    /**
+     * Los avisos de RRHH salian por el envio personalizado: rotulados
+     * PERSONALIZADA y cortados por su interruptor, asi que configurarlos por
+     * cargo no tenia efecto. Salen con su tipo real.
+     */
+    @Test
+    void enviarATipo_rrhhConfiguradoPorCargo_saleConSuTipo() {
+        when(tipoEstado.estaActivo("RRHH_SOLICITUD")).thenReturn(false);
+        when(tipoEstado.estaActivo("PERSONALIZADA")).thenReturn(false);
+        when(cargoService.tieneConfiguracion("RRHH_SOLICITUD")).thenReturn(true);
+        when(inicioSesionService.findSessionsWithValidTokensByUsuarioIds(anyCollection()))
+                .thenReturn(Collections.emptyList());
+
+        service.enviarATipo("RRHH_SOLICITUD", "VALE SOLICITADO", "mensaje", Arrays.asList(1L, 2L));
+
+        assertEquals("RRHH_SOLICITUD", notificacionGuardada().getTipo());
+        assertEquals(Arrays.asList(1L, 2L), destinatariosGuardados());
+    }
+
+    @Test
+    void enviarATipo_rrhhSuspendidoSinCargo_noSeEnvia() {
+        when(tipoEstado.estaActivo("RRHH_ALERTA")).thenReturn(false);
+        when(cargoService.tieneConfiguracion("RRHH_ALERTA")).thenReturn(false);
+
+        service.enviarATipo("RRHH_ALERTA", "Alertas RRHH", "mensaje", Arrays.asList(1L, 2L));
+
+        verify(notificacionRepository, never()).save(any());
+    }
+
     @Test
     void suspendidoConCargo_seEnvia() {
         when(tipoEstado.estaActivo("RETIRO")).thenReturn(false);

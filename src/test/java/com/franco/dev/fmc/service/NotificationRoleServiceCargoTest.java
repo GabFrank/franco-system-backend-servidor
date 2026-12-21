@@ -4,6 +4,7 @@ import com.franco.dev.domain.configuracion.NotificacionTipoRole;
 import com.franco.dev.domain.personas.Role;
 import com.franco.dev.domain.personas.Usuario;
 import com.franco.dev.domain.personas.UsuarioRole;
+import com.franco.dev.graphql.configuracion.model.ConfiguracionNotificacionDto;
 import com.franco.dev.repository.configuracion.NotificacionTipoRoleRepository;
 import com.franco.dev.repository.personas.UsuarioRepository;
 import com.franco.dev.service.configuracion.NotificacionCargoService;
@@ -17,7 +18,10 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.util.*;
 import java.util.stream.Collectors;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
@@ -34,6 +38,7 @@ class NotificationRoleServiceCargoTest {
     private NotificacionPreferenciaService preferenciaService;
     private NotificacionTipoRoleRepository tipoRoleRepository;
     private UsuarioRepository usuarioRepository;
+    private com.franco.dev.repository.configuracion.NotificacionPreferenciaUsuarioRepository preferenciaUsuarioRepository;
 
     @BeforeEach
     void setUp() {
@@ -57,6 +62,66 @@ class NotificationRoleServiceCargoTest {
         ReflectionTestUtils.setField(preferenciaService, "usuarioRoleService", usuarioRoleService);
         ReflectionTestUtils.setField(preferenciaService, "notificacionCargoService", cargoService);
         ReflectionTestUtils.setField(preferenciaService, "usuarioRepository", usuarioRepository);
+        preferenciaUsuarioRepository = mock(com.franco.dev.repository.configuracion.NotificacionPreferenciaUsuarioRepository.class);
+        ReflectionTestUtils.setField(preferenciaService, "preferenciaUsuarioRepository", preferenciaUsuarioRepository);
+        ReflectionTestUtils.setField(preferenciaService, "roleService", roleService);
+        when(preferenciaUsuarioRepository.findByUsuarioIdAndTipoNotificacion(any(), anyString()))
+                .thenReturn(Optional.empty());
+    }
+
+    // ---- Preferencias (#I1): quien recibe un tipo por cargo lo ve y lo puede apagar ----
+
+    @Test
+    void listado_tipoPorCargo_apareceAunqueSusRolesNoLoTengan() {
+        when(roleService.findByUsuarioId(5L)).thenReturn(Collections.emptyList());
+        when(tipoRoleRepository.findByRoleIdIn(anyList())).thenReturn(Collections.emptyList());
+        when(cargoService.tiposConfigurados()).thenReturn(Collections.singleton("AJUSTE_STOCK"));
+        when(cargoService.tiposPorUsuario(5L)).thenReturn(Collections.singletonList("AJUSTE_STOCK"));
+
+        List<ConfiguracionNotificacionDto> conf = preferenciaService.obtenerConfiguracionesPorUsuario(usuario(5L));
+
+        assertEquals(1, conf.size());
+        assertEquals("AJUSTE_STOCK", conf.get(0).getTipo());
+        assertEquals("Ajuste de stock", conf.get(0).getDescripcion());
+        assertEquals(Boolean.TRUE, conf.get(0).getHabilitado());
+        assertEquals(Boolean.FALSE, conf.get(0).getEsObligatorio());
+    }
+
+    @Test
+    void listado_tipoConfiguradoPorCargo_sinElCargo_noAparecePorSuRol() {
+        when(roleService.findByUsuarioId(5L)).thenReturn(Collections.singletonList(role(25L, "ADMIN")));
+        NotificacionTipoRole porRol = new NotificacionTipoRole();
+        porRol.setRole(role(25L, "ADMIN"));
+        porRol.setTipoNotificacion("AJUSTE_STOCK");
+        porRol.setEsObligatorio(false);
+        when(tipoRoleRepository.findByRoleIdIn(anyList())).thenReturn(Collections.singletonList(porRol));
+        when(cargoService.tiposConfigurados()).thenReturn(Collections.singleton("AJUSTE_STOCK"));
+        when(cargoService.tiposPorUsuario(5L)).thenReturn(Collections.emptyList());
+
+        assertTrue(preferenciaService.obtenerConfiguracionesPorUsuario(usuario(5L)).isEmpty());
+    }
+
+    @Test
+    void actualizar_tipoPorCargo_permiteApagar() {
+        when(roleService.findByUsuarioId(5L)).thenReturn(Collections.emptyList());
+        when(tipoRoleRepository.findByRoleIdIn(anyList())).thenReturn(Collections.emptyList());
+        when(cargoService.tieneConfiguracion("AJUSTE_STOCK")).thenReturn(true);
+        when(cargoService.tiposPorUsuario(5L)).thenReturn(Collections.singletonList("AJUSTE_STOCK"));
+
+        assertTrue(preferenciaService.actualizarPreferencia(usuario(5L), "AJUSTE_STOCK", false));
+        verify(preferenciaUsuarioRepository).save(argThat(p -> Boolean.FALSE.equals(p.getHabilitado())
+                && "AJUSTE_STOCK".equals(p.getTipoNotificacion())));
+    }
+
+    @Test
+    void actualizar_tipoPorCargo_sinElCargo_rechaza() {
+        when(roleService.findByUsuarioId(5L)).thenReturn(Collections.emptyList());
+        when(tipoRoleRepository.findByRoleIdIn(anyList())).thenReturn(Collections.emptyList());
+        when(cargoService.tieneConfiguracion("AJUSTE_STOCK")).thenReturn(true);
+        when(cargoService.tiposPorUsuario(5L)).thenReturn(Collections.emptyList());
+
+        assertFalse(preferenciaService.actualizarPreferencia(usuario(5L), "AJUSTE_STOCK", false));
+        verify(preferenciaUsuarioRepository, never()).save(any());
     }
 
     @Test

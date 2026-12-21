@@ -352,6 +352,28 @@ public class PushNotificationService {
     }
 
     /**
+     * Aviso de un tipo concreto a usuarios ya elegidos. Pasa por el mismo
+     * camino que el resto: interruptor del tipo (o configuracion por cargo),
+     * preferencias del tipo real y bandeja.
+     *
+     * <p>
+     * Los avisos de RRHH salian por {@link #enviarNotificacionPersonalizada}:
+     * rotulados PERSONALIZADA y cortados por su interruptor, asi que ni la
+     * preferencia ni la configuracion por cargo de su tipo los alcanzaban.
+     */
+    public void enviarATipo(String tipoNotificacion, String titulo, String mensaje, List<Long> usuarioIds) {
+        if (usuarioIds == null || usuarioIds.isEmpty()) {
+            return;
+        }
+        PushNotificationRequest request = new PushNotificationRequest();
+        request.setTitle(titulo);
+        request.setMessage(mensaje);
+        request.setType(tipoNotificacion);
+        request.setUsuarioIds(usuarioIds);
+        sendPushNotificationToToken(request);
+    }
+
+    /**
      * Envía una notificación personalizada a usuarios específicos o a todos los
      * usuarios activos
      * 

@@ -14,7 +14,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 
 /**
@@ -61,6 +63,16 @@ public class NotificacionCargoService {
      * Usuarios activos cuyo funcionario activo tiene el cargo de alguna linea
      * del tipo y, si la linea exige rol, tienen ese rol.
      */
+    static final String SQL_TIPOS_POR_USUARIO =
+            "SELECT DISTINCT nc.tipo_notificacion"
+                    + " FROM configuraciones.notificacion_cargo nc"
+                    + " JOIN personas.funcionario f ON f.cargo_id = nc.cargo_id AND f.activo IS NOT FALSE"
+                    + " JOIN personas.usuario u ON u.persona_id = f.persona_id AND u.activo IS NOT FALSE"
+                    + " WHERE u.id = ?"
+                    + "   AND (nc.role_id IS NULL OR EXISTS ("
+                    + "        SELECT 1 FROM personas.usuario_role ur"
+                    + "        WHERE ur.user_id = u.id AND ur.role_id = nc.role_id))";
+
     static final String SQL_USUARIOS_POR_TIPO =
             "SELECT DISTINCT u.id"
                     + " FROM configuraciones.notificacion_cargo nc"
@@ -93,6 +105,19 @@ public class NotificacionCargoService {
 
     public List<Long> usuariosPorTipo(String tipo) {
         return jdbcTemplate.queryForList(SQL_USUARIOS_POR_TIPO, Long.class, tipo);
+    }
+
+    /** Tipos que tienen al menos una linea: esos salen solo por cargo. */
+    public Set<String> tiposConfigurados() {
+        return new HashSet<>(repository.findTiposConfigurados());
+    }
+
+    /**
+     * Tipos que el usuario recibe por su cargo (misma regla que
+     * {@link #usuariosPorTipo}); es lo que puede ver y apagar en sus preferencias.
+     */
+    public List<String> tiposPorUsuario(Long usuarioId) {
+        return jdbcTemplate.queryForList(SQL_TIPOS_POR_USUARIO, String.class, usuarioId);
     }
 
     public List<NotificacionCargo> listarPorCargo(Long cargoId) {

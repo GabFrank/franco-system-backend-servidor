@@ -2,6 +2,7 @@ package com.franco.dev.fmc.service;
 
 import com.franco.dev.domain.personas.Role;
 import com.franco.dev.domain.personas.UsuarioRole;
+import com.franco.dev.service.configuracion.NotificacionCargoService;
 import com.franco.dev.service.personas.RoleService;
 import com.franco.dev.service.personas.UsuarioRoleService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,6 +18,22 @@ public class NotificationRoleService {
 
     @Autowired
     private UsuarioRoleService usuarioRoleService;
+
+    @Autowired
+    private NotificacionCargoService notificacionCargoService;
+
+    /**
+     * Destinatarios de un aviso: si el tipo esta configurado por cargo, solo
+     * los del cargo (y rol, si la linea lo pide), y los roles por defecto no
+     * cuentan. Sin configuracion, los usuarios de {@code rolesPorDefecto}
+     * como siempre.
+     */
+    public List<Long> getUserIdsParaTipo(String tipoNotificacion, List<String> rolesPorDefecto) {
+        if (notificacionCargoService.tieneConfiguracion(tipoNotificacion)) {
+            return notificacionCargoService.usuariosPorTipo(tipoNotificacion);
+        }
+        return getUserIdsByRoles(rolesPorDefecto);
+    }
 
     /**
      * Obtiene los IDs de usuarios que tienen los roles especificados

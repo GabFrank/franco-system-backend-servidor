@@ -68,7 +68,7 @@ public class OperacionesNotificationListener {
                     "CREAR INVENTARIO",
                     "VER INVENTARIO",
                     "PARTICIPAR DEL INVENTARIO");
-            List<Long> usuarioIds = notificationRoleService.getUserIdsByRoles(roles);
+            List<Long> usuarioIds = notificationRoleService.getUserIdsParaTipo("INVENTARIO_INICIADO", roles);
 
             if (!usuarioIds.isEmpty()) {
                 PushNotificationRequest request = notificationTemplateService.inventarioIniciado(

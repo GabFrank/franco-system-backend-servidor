@@ -369,7 +369,9 @@ public class LiquidacionSueldoService extends CrudService<LiquidacionSueldo, Liq
         if (mes == mesAguinaldo) {
             Optional<Aguinaldo> ag = aguinaldoRepository.findByFuncionarioIdAndAnio(fid, inicio.getYear());
             if (ag.isPresent() && ag.get().getEstado() == AguinaldoEstado.APROBADO && ag.get().getLiquidacionId() == null) {
-                items.add(item(m, mf, liq, "AGUINALDO", "AGUINALDO", ag.get().getMontoCalculado(), LiquidacionItemTipo.HABER, ag.get().getId(), "AGUINALDO"));
+                // Sin centavos: el mismo monto que se pagaría por tesorería (PagoRrhhTesoreriaService.montoAguinaldo).
+                items.add(item(m, mf, liq, "AGUINALDO", "AGUINALDO",
+                        com.franco.dev.service.financiero.PagoRrhhTesoreriaService.redondearAMoneda(ag.get().getMontoCalculado(), mf), LiquidacionItemTipo.HABER, ag.get().getId(), "AGUINALDO"));
             }
         }
 

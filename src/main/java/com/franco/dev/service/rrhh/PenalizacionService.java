@@ -26,6 +26,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -123,10 +124,13 @@ public class PenalizacionService extends CrudService<Penalizacion, PenalizacionR
                     : null;
             if (func == null) continue;
 
-            // saltear si la jornada tiene un justificativo cuyo tipo evita la penalizacion.
+            // saltear si la jornada, o el funcionario ese dia, tiene un justificativo cuyo tipo evita la
+            // penalizacion. Por fecha tambien: el que RRHH carga a mano en el desktop no lleva jornada.
             // El comportamiento lo define el catalogo (TipoJustificativo.evitaPenalizacion),
             // no un enum fijo: asi se pueden agregar tipos sin desplegar codigo.
-            List<Justificativo> justificativos = justificativoService.findByJornada(j.getId(), j.getSucursalId());
+            List<Justificativo> justificativos = new ArrayList<>(
+                    justificativoService.findByJornada(j.getId(), j.getSucursalId()));
+            justificativos.addAll(justificativoService.findByFuncionarioIdAndFecha(func.getId(), fecha));
             boolean justificada = justificativos.stream()
                     .anyMatch(x -> x.getTipo() != null && Boolean.TRUE.equals(x.getTipo().getEvitaPenalizacion()));
             if (justificada) continue;

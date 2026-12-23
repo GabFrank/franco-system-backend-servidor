@@ -72,6 +72,14 @@ public class NotificationTemplateService {
         return request;
     }
 
+    /** Sin tipo, resultado ni respuesta: se lee con el telefono bloqueado y un permiso puede ser medico. */
+    public PushNotificationRequest solicitudRespondida() {
+        PushNotificationRequest request = base("RRHH respondió tu pedido", "Miralo en Mi trabajo, pestaña Solicitudes.");
+        request.setType("RRHH_SOLICITUD_RESULTADO");
+        request.setData("/mi-trabajo");
+        return request;
+    }
+
     public PushNotificationRequest manual(String titulo, String mensaje, String data, String tipo) {
         PushNotificationRequest request = base(titulo, mensaje);
         request.setData(data != null ? data : "/");

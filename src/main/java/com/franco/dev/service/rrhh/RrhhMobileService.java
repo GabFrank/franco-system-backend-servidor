@@ -60,7 +60,7 @@ public class RrhhMobileService {
     private final ConfiguracionRrhhService configuracionRrhhService;
     private final MonedaService monedaService;
 
-    private Funcionario funcionarioDe(Long usuarioId) {
+    public Funcionario funcionarioDe(Long usuarioId) {
         // OJO: funcionario.usuario_id es "creado_por" (auditoria), NO la cuenta del
         // empleado. El vinculo empleado<->login es la persona compartida:
         // usuario.persona_id == funcionario.persona_id (ambos UNIQUE). Usar

@@ -63,16 +63,18 @@ public class GraficoGraphQL implements GraphQLQueryResolver {
 
     public List<FormaPagoEstadistica> formaPagoEstadisticasMulti(
             List<PeriodoGraficoInput> periodos,
-            List<Long> sucIds) {
+            List<Long> sucIds,
+            Long monedaSalidaId) {
         securityService.requireAnyRole("ADMIN");
-        return graficoAggregationService.formaPagoEstadisticasMulti(periodos, sucIds);
+        return graficoAggregationService.formaPagoEstadisticasMulti(periodos, sucIds, salida(monedaSalidaId));
     }
 
     public List<GastoPorCategoria> gastosPorCategoriaMulti(
             List<PeriodoGraficoInput> periodos,
-            List<Long> sucIds) {
+            List<Long> sucIds,
+            Long monedaSalidaId) {
         securityService.requireAnyRole("ADMIN");
-        return graficoAggregationService.gastosPorCategoriaMulti(periodos, sucIds);
+        return graficoAggregationService.gastosPorCategoriaMulti(periodos, sucIds, salida(monedaSalidaId));
     }
 
     public List<VentaPorSucursal> ventasPorSucursalMulti(List<PeriodoGraficoInput> periodos, Long monedaSalidaId) {
@@ -80,9 +82,9 @@ public class GraficoGraphQL implements GraphQLQueryResolver {
         return graficoAggregationService.ventasPorSucursalMulti(periodos, salida(monedaSalidaId));
     }
 
-    public List<VentaPorSucursal> deliveryPorSucursalMulti(List<PeriodoGraficoInput> periodos) {
+    public List<VentaPorSucursal> deliveryPorSucursalMulti(List<PeriodoGraficoInput> periodos, Long monedaSalidaId) {
         securityService.requireAnyRole("ADMIN");
-        return graficoAggregationService.deliveryPorSucursalMulti(periodos);
+        return graficoAggregationService.deliveryPorSucursalMulti(periodos, salida(monedaSalidaId));
     }
 
     public List<VentaPorCiudad> ventasPorCiudadMulti(List<PeriodoGraficoInput> periodos, Long monedaSalidaId) {
@@ -97,17 +99,19 @@ public class GraficoGraphQL implements GraphQLQueryResolver {
             Long familiaId,
             Long subfamiliaId,
             Boolean ascendente,
-            List<Long> productoIds) {
+            List<Long> productoIds,
+            Long monedaSalidaId) {
         securityService.requireAnyRole("ADMIN");
         return graficoAggregationService.productosMasVendidosMulti(
-                periodos, sucIds, limit, familiaId, subfamiliaId, ascendente, productoIds);
+                periodos, sucIds, limit, familiaId, subfamiliaId, ascendente, productoIds, salida(monedaSalidaId));
     }
 
     public List<IngresoGastoSerieGrafico> ingresosGastosPorMesMulti(
             List<Integer> anios,
-            List<Long> sucIds) {
+            List<Long> sucIds,
+            Long monedaSalidaId) {
         securityService.requireAnyRole("ADMIN");
-        return graficoAggregationService.ingresosGastosPorMesMulti(anios, sucIds);
+        return graficoAggregationService.ingresosGastosPorMesMulti(anios, sucIds, salida(monedaSalidaId));
     }
 
     public List<VentasPorHoraSerieGrafico> ventasPorHoraMulti(
@@ -137,17 +141,19 @@ public class GraficoGraphQL implements GraphQLQueryResolver {
             List<PeriodoGraficoInput> periodos,
             List<Long> sucIds,
             Integer limit,
-            Long proveedorId) {
+            Long proveedorId,
+            Long monedaSalidaId) {
         securityService.requireAnyRole("ADMIN");
-        return compraProveedorGraficoService.comprasPorProveedorMulti(periodos, sucIds, limit, proveedorId);
+        return compraProveedorGraficoService.comprasPorProveedorMulti(periodos, sucIds, limit, proveedorId, salida(monedaSalidaId));
     }
 
     public CompraProveedorDetalle compraProveedorDetalle(
             Long proveedorId,
             String mes,
             List<Long> sucIds,
-            Integer limit) {
+            Integer limit,
+            Long monedaSalidaId) {
         securityService.requireAnyRole("ADMIN");
-        return compraProveedorGraficoService.compraProveedorDetalle(proveedorId, mes, sucIds, limit);
+        return compraProveedorGraficoService.compraProveedorDetalle(proveedorId, mes, sucIds, limit, salida(monedaSalidaId));
     }
 }

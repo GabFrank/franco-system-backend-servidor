@@ -109,6 +109,20 @@ public interface GastoRepository extends HelperRepository<Gasto, EmbebedPrimaryK
         List<Object[]> gastosPorMesSinSucursal(@Param("inicio") LocalDateTime inicio,
                         @Param("fin") LocalDateTime fin);
 
+        /** En otra moneda (#807): [categoria, total, cantidad, gastos sin cotizacion]. */
+        @Query(value = GastoEnMonedaSql.TOTALES + "COALESCE(tg.descripcion, 'Sin Categoría')" + GastoEnMonedaSql.GASTOS +
+                        "ORDER BY 2 DESC", nativeQuery = true)
+        List<Object[]> gastosPorCategoriaEnMoneda(@Param("salidaId") Long salidaId,
+                        @Param("inicio") LocalDateTime inicio, @Param("fin") LocalDateTime fin,
+                        @Param("filtrarSucursal") Boolean filtrarSucursal, @Param("sucId") Long sucId);
+
+        /** En otra moneda (#807): [mes, total, cantidad, gastos sin cotizacion]. */
+        @Query(value = GastoEnMonedaSql.TOTALES + "CAST(extract(month from g.creado_en) as integer)" +
+                        GastoEnMonedaSql.GASTOS + "ORDER BY 1", nativeQuery = true)
+        List<Object[]> gastosPorMesEnMoneda(@Param("salidaId") Long salidaId,
+                        @Param("inicio") LocalDateTime inicio, @Param("fin") LocalDateTime fin,
+                        @Param("filtrarSucursal") Boolean filtrarSucursal, @Param("sucId") Long sucId);
+
         public Gasto findByIdAndSucursalId(Long id, Long sucId);
 
         /** Toma el gasto con lock para cancelarlo o habilitarlo: dos pedidos a la vez se serializan. */

@@ -140,6 +140,45 @@ public class GastoService extends CrudService<Gasto, GastoRepository, EmbebedPri
         return list;
     }
 
+    /** Como {@link #gastosPorCategoria}, en otra moneda que la de la empresa (#807). */
+    public List<com.franco.dev.domain.financiero.GastoPorCategoria> gastosPorCategoriaEnMoneda(
+            String inicio, String fin, Long sucId, MonedaDeSalida salida) {
+        // Idem gastosPorCategoria: 0 es SERVIDOR, no "todas".
+        boolean filtrar = sucId != null && sucId >= 0;
+        List<Object[]> filas = repository.gastosPorCategoriaEnMoneda(
+                salida.getMonedaId(), stringToDate(inicio), stringToDate(fin), filtrar, filtrar ? sucId : -1L);
+        exigirCotizaciones(filas, salida);
+        return filas.stream().map(f -> {
+            com.franco.dev.domain.financiero.GastoPorCategoria dto = new com.franco.dev.domain.financiero.GastoPorCategoria();
+            dto.setCategoria(String.valueOf(f[0]));
+            dto.setTotal(salida.redondear(((Number) f[1]).doubleValue()));
+            dto.setCantidad(((Number) f[2]).longValue());
+            return dto;
+        }).collect(java.util.stream.Collectors.toList());
+    }
+
+    /** Como {@link #gastosPorMes}, en otra moneda que la de la empresa (#807). */
+    public List<com.franco.dev.domain.financiero.GastoPorMes> gastosPorMesEnMoneda(
+            Integer anio, Long sucId, MonedaDeSalida salida) {
+        boolean filtrar = sucId != null && sucId >= 0;
+        List<Object[]> filas = repository.gastosPorMesEnMoneda(salida.getMonedaId(),
+                java.time.LocalDateTime.of(anio, 1, 1, 0, 0), java.time.LocalDateTime.of(anio, 12, 31, 23, 59, 59),
+                filtrar, filtrar ? sucId : -1L);
+        exigirCotizaciones(filas, salida);
+        return filas.stream().map(f -> {
+            com.franco.dev.domain.financiero.GastoPorMes dto = new com.franco.dev.domain.financiero.GastoPorMes();
+            dto.setMes(((Number) f[0]).intValue());
+            dto.setTotal(salida.redondear(((Number) f[1]).doubleValue()));
+            dto.setCantidad(((Number) f[2]).longValue());
+            return dto;
+        }).collect(java.util.stream.Collectors.toList());
+    }
+
+    private static void exigirCotizaciones(List<Object[]> filas, MonedaDeSalida salida) {
+        salida.exigirCotizaciones(filas.stream().mapToLong(f -> ((Number) f[3]).longValue()).sum(),
+                "gasto", "gastos", "del gasto");
+    }
+
     public List<com.franco.dev.domain.financiero.GastoPorMes> gastosPorMes(Integer anio, Long sucId) {
         java.time.LocalDateTime inicio = java.time.LocalDateTime.of(anio, 1, 1, 0, 0);
         java.time.LocalDateTime fin = java.time.LocalDateTime.of(anio, 12, 31, 23, 59, 59);

@@ -6,6 +6,11 @@ import com.franco.dev.domain.operaciones.VentaPorHora;
 import com.franco.dev.domain.operaciones.VentaPorSucursal;
 import com.franco.dev.service.financiero.MonedaDeSalida;
 import com.franco.dev.service.financiero.MonedaDeSalidaService;
+import com.franco.dev.graphql.financiero.dto.FormaPagoEstadistica;
+import com.franco.dev.graphql.operaciones.dto.ProductoVendidoEstadistica;
+import com.franco.dev.graphql.operaciones.dto.ProductoVentaPorPeriodo;
+import com.franco.dev.service.operaciones.CobroDetalleService;
+import com.franco.dev.service.operaciones.VentaItemService;
 import graphql.GraphQLException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,6 +21,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 import javax.persistence.EntityManager;
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 
@@ -47,6 +53,10 @@ class GraficoVentasEnMonedaIT {
 
     @Autowired
     private GraficoVentasEnMonedaService service;
+    @Autowired
+    private VentaItemService ventaItemService;
+    @Autowired
+    private CobroDetalleService cobroDetalleService;
     @Autowired
     private MonedaDeSalidaService monedaDeSalidaService;
     @Autowired
@@ -90,6 +100,8 @@ class GraficoVentasEnMonedaIT {
         // Cancelada: no cuenta
         venta(7, suc1, usuario1, "2090-02-10 10:00:00", 999000, null, null, null, "CANCELADA");
         item(7, suc1, 1, 999000, null);
+        em.createNativeQuery("update operaciones.venta_item vi set creado_en = v.creado_en from operaciones.venta v " +
+                "where v.id = vi.venta_id and v.sucursal_id = vi.sucursal_id and v.id > " + ID).executeUpdate();
     }
 
     private List<?> lista(String sql) {
@@ -178,5 +190,145 @@ class GraficoVentasEnMonedaIT {
         assertThrows(GraphQLException.class,
                 () -> service.porFuncionario(DESDE, HASTA, null, Collections.emptyList(), dolar));
         assertThrows(GraphQLException.class, () -> service.porHora("2090-02-10", null, dolar));
+    }
+
+    private static final LocalDateTime INICIO = LocalDateTime.of(2090, 1, 1, 0, 0);
+    private static final LocalDateTime FIN = LocalDateTime.of(2090, 3, 1, 0, 0);
+
+    private void sql(String sentencia) {
+        em.createNativeQuery(sentencia).executeUpdate();
+    }
+
+    private void sinCotizaciones() {
+        sql("update financiero.cambio set activo = false where moneda_id = " + DOLAR);
+    }
+
+    private List<ProductoVendidoEstadistica> productos(Long suc) {
+        return ventaItemService.obtenerProductosMasVendidos(INICIO, FIN, 10, suc, null, null, false, null, null, dolar);
+    }
+
+    @Test
+    void productos_vendidos_cada_venta_con_su_cotizacion() {
+        assertEquals(1, productos(null).size());
+        assertEquals(36.25, productos(null).get(0).getTotalMonto(), 0.001);
+        assertEquals(100.0, productos(null).get(0).getPorcentaje());
+        assertEquals(16.25, productos(suc1).get(0).getTotalMonto(), 0.001);
+    }
+
+    @Test
+    void productos_vendidos_resta_el_descuento_del_item() {
+        // 7.000 Gs por unidad x 2, a los 7.000 de la venta = 2 US$ menos
+        sql("update operaciones.venta_item set descuento_unitario = 7000 where id = " + (ID + 5));
+        assertEquals(18.0, productos(suc2).get(0).getTotalMonto(), 0.001);
+    }
+
+    @Test
+    void ventas_de_un_producto_por_dia_y_por_mes() {
+        List<ProductoVentaPorPeriodo> dias = ventaItemService.obtenerVentasProductoPorDia(INICIO, FIN, producto, null, dolar);
+        assertEquals("2090-01-10", dias.get(0).getPeriodo());
+        assertEquals(10.0, dias.get(0).getTotalMonto(), 0.001);
+        assertEquals(26.25, dias.get(1).getTotalMonto(), 0.001);
+        List<ProductoVentaPorPeriodo> meses = ventaItemService.obtenerVentasProductoPorMes(INICIO, FIN, producto, suc1, dolar);
+        assertEquals("2090-02", meses.get(1).getPeriodo());
+        assertEquals(6.25, meses.get(1).getTotalMonto(), 0.001);
+    }
+
+    @Test
+    void productos_sin_cotizacion_corta_y_cuenta_cada_venta_una_vez() {
+        Object[] otra = (Object[]) lista("select id, producto_id from productos.presentacion where producto_id <> " +
+                producto + " order by id limit 1").get(0);
+        sql("insert into operaciones.venta_item (id, sucursal_id, venta_id, presentacion_id, producto_id, cantidad, " +
+                "precio, creado_en) values (" + (ID + 9) + ", " + suc1 + ", " + (ID + 1) + ", " + otra[0] + ", " +
+                otra[1] + ", 1, 5000, timestamp '2090-01-10 10:15:00')");
+        sinCotizaciones();
+        String aviso = assertThrows(GraphQLException.class, () -> productos(null)).getMessage();
+        assertTrue(aviso.startsWith("2 ventas "), aviso);
+        assertThrows(GraphQLException.class,
+                () -> ventaItemService.obtenerVentasProductoPorDia(INICIO, FIN, producto, null, dolar));
+        assertThrows(GraphQLException.class,
+                () -> ventaItemService.obtenerVentasProductoPorMes(INICIO, FIN, producto, null, dolar));
+        assertEquals(20.0, productos(suc2).get(0).getTotalMonto(), 0.001, "la vendida en US$ no la necesita");
+    }
+
+    private void cobro(long n, long suc) {
+        sql("insert into operaciones.cobro (id, sucursal_id) values (" + (ID + n) + ", " + suc + ")");
+        sql("update operaciones.venta set cobro_id = " + (ID + n) + " where id = " + (ID + n) + " and sucursal_id = " + suc);
+    }
+
+    private void detalle(long n, long cobro, long suc, long formaPago, long moneda, double valor, double cambio, boolean vuelto) {
+        sql("insert into operaciones.cobro_detalle (id, sucursal_id, cobro_id, forma_pago_id, moneda_id, valor, cambio, " +
+                "pago, vuelto) values (" + (ID + n) + ", " + suc + ", " + (ID + cobro) + ", " + formaPago + ", " + moneda +
+                ", " + valor + ", " + cambio + ", " + !vuelto + ", " + vuelto + ")");
+    }
+
+    private long[] sembrarCobros() {
+        List<?> fp = lista("select id from financiero.forma_pago where activo = true order by id limit 2");
+        long a = largo(fp.get(0));
+        long b = largo(fp.get(1));
+        cobro(1, suc1);
+        cobro(3, suc1);
+        cobro(5, suc2);
+        // A 5.000: (60.000 - 10.000 de vuelto) = 10 US$
+        detalle(1, 1, suc1, a, 1, 60000, 1, false);
+        detalle(2, 1, suc1, a, 1, -10000, 1, true);
+        // A 8.000: 42.000 Gs + 10 R$ a 800 = 6,25 US$
+        detalle(3, 3, suc1, b, 1, 42000, 1, false);
+        detalle(4, 3, suc1, b, 2, 10, 800, false);
+        // Venta en US$ a 7.000: 15 US$ cobrados quedan 15, mas 35.000 Gs = 5
+        detalle(5, 5, suc2, a, DOLAR, 15, 7000, false);
+        detalle(6, 5, suc2, a, 1, 35000, 1, false);
+        return new long[]{a, b};
+    }
+
+    private FormaPagoEstadistica formaPago(long id, Long suc) {
+        return cobroDetalleService.obtenerEstadisticasFormaPagoEnMoneda(INICIO, FIN, suc, dolar).stream()
+                .filter(f -> f.getFormaPagoId() == id).findFirst().orElseThrow(AssertionError::new);
+    }
+
+    @Test
+    void formas_de_pago_lo_cobrado_en_dolares_queda_tal_cual() {
+        long[] fp = sembrarCobros();
+        assertEquals(30.0, formaPago(fp[0], null).getTotalMonto().doubleValue(), 0.001);
+        assertEquals(2L, formaPago(fp[0], null).getCantidadTransacciones());
+        assertEquals(6.25, formaPago(fp[1], null).getTotalMonto().doubleValue(), 0.001);
+        assertEquals(10.0, formaPago(fp[0], suc1).getTotalMonto().doubleValue(), 0.001);
+        assertEquals(15.0, formaPago(fp[0], suc2).getDesgloseMoneda().stream()
+                .filter(d -> d.getMonedaId() == DOLAR).findFirst().orElseThrow(AssertionError::new)
+                .getTotalMonto().doubleValue(), 0.001, "el desglose sigue en la moneda cobrada");
+    }
+
+    @Test
+    void formas_de_pago_sin_cotizacion_corta() {
+        long[] fp = sembrarCobros();
+        sinCotizaciones();
+        String aviso = assertThrows(GraphQLException.class, () -> formaPago(fp[0], null)).getMessage();
+        assertTrue(aviso.startsWith("2 ventas "), aviso);
+        assertEquals(20.0, formaPago(fp[0], suc2).getTotalMonto().doubleValue(), 0.001);
+    }
+
+    private void delivery(long n, long suc, String fecha, String estado) {
+        sql("insert into operaciones.delivery (id, sucursal_id, precio_delivery_id, creado_en, estado) values (" +
+                (ID + n) + ", " + suc + ", " + (ID + 1) + ", timestamp '" + fecha + "', cast('" + estado +
+                "' as operaciones.delivery_estado))");
+    }
+
+    @Test
+    void delivery_a_la_cotizacion_de_su_venta() {
+        sql("insert into operaciones.precio_delivery (id, descripcion, valor) values (" + (ID + 1) + ", 'IT', 10000)");
+        delivery(1, suc1, "2090-01-10 10:00:00", "CONCLUIDO");   // a 5.000 = 2
+        delivery(3, suc1, "2090-02-10 10:00:00", "CONCLUIDO");   // a 8.000 = 1,25
+        delivery(5, suc2, "2090-02-10 14:50:00", "CONCLUIDO");   // su venta es en US$ a 7.000 = 1,43
+        delivery(7, suc2, "2090-02-10 14:50:00", "CANCELADO");
+        sql("update operaciones.venta set delivery_id = id where id in (" + (ID + 1) + ", " + (ID + 3) + ", " + (ID + 5) + ")");
+
+        List<VentaPorSucursal> l = service.deliveryPorSucursal(DESDE, HASTA, dolar);
+        assertEquals(2, l.size());
+        assertEquals(suc1, l.get(0).getSucId());
+        assertEquals(3.25, l.get(0).getTotal(), 0.001);
+        assertEquals(2.0, l.get(0).getCantidadVentas());
+        assertEquals(1.43, l.get(1).getTotal(), 0.001);
+
+        sinCotizaciones();
+        assertThrows(GraphQLException.class, () -> service.deliveryPorSucursal(DESDE, HASTA, dolar));
     }
 }

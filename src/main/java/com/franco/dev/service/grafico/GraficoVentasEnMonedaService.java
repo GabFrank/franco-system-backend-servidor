@@ -3,7 +3,9 @@ package com.franco.dev.service.grafico;
 import com.franco.dev.domain.operaciones.VentaPorCiudad;
 import com.franco.dev.domain.operaciones.VentaPorFuncionario;
 import com.franco.dev.domain.operaciones.VentaPorHora;
+import com.franco.dev.domain.operaciones.VentaPorMes;
 import com.franco.dev.domain.operaciones.VentaPorSucursal;
+import com.franco.dev.repository.operaciones.DeliveryRepository;
 import com.franco.dev.repository.operaciones.VentaRepository;
 import com.franco.dev.service.financiero.MonedaDeSalida;
 import lombok.RequiredArgsConstructor;
@@ -33,19 +35,11 @@ public class GraficoVentasEnMonedaService {
     private static final List<Long> SIN_FILTRO = Collections.singletonList(-1L);
 
     private final VentaRepository ventaRepository;
+    private final DeliveryRepository deliveryRepository;
 
     public List<VentaPorSucursal> porSucursal(String inicio, String fin, MonedaDeSalida salida) {
-        List<Object[]> filas = ventaRepository.totalPorSucursalEnMoneda(
-                salida.getMonedaId(), stringToDate(inicio), finDeRango(fin), false, SIN_FILTRO, false, SIN_FILTRO);
-        exigirCotizaciones(filas, 4, salida);
-        return filas.stream().map(f -> {
-            VentaPorSucursal v = new VentaPorSucursal();
-            v.setSucId(entero(f[0]));
-            v.setNombre(texto(f[1]));
-            v.setTotal(salida.redondear(decimal(f[2])));
-            v.setCantidadVentas(decimal(f[3]));
-            return v;
-        }).collect(Collectors.toList());
+        return sucursales(ventaRepository.totalPorSucursalEnMoneda(
+                salida.getMonedaId(), stringToDate(inicio), finDeRango(fin), false, SIN_FILTRO, false, SIN_FILTRO), salida);
     }
 
     public List<VentaPorCiudad> porCiudad(String inicio, String fin, MonedaDeSalida salida) {
@@ -56,6 +50,24 @@ public class GraficoVentasEnMonedaService {
             VentaPorCiudad v = new VentaPorCiudad();
             v.setCiudadId(entero(f[0]));
             v.setNombre(f[1] != null ? texto(f[1]) : "Sin Ciudad");
+            v.setTotal(salida.redondear(decimal(f[2])));
+            v.setCantidadVentas(decimal(f[3]));
+            return v;
+        }).collect(Collectors.toList());
+    }
+
+    public List<VentaPorSucursal> deliveryPorSucursal(String inicio, String fin, MonedaDeSalida salida) {
+        return sucursales(deliveryRepository.totalDeliveryPorSucursalEnMoneda(
+                salida.getMonedaId(), stringToDate(inicio), finDeRango(fin)), salida);
+    }
+
+    /** Filas [sucursalId, nombre, total, cantidad, sin cotización]. */
+    private static List<VentaPorSucursal> sucursales(List<Object[]> filas, MonedaDeSalida salida) {
+        exigirCotizaciones(filas, 4, salida);
+        return filas.stream().map(f -> {
+            VentaPorSucursal v = new VentaPorSucursal();
+            v.setSucId(entero(f[0]));
+            v.setNombre(texto(f[1]));
             v.setTotal(salida.redondear(decimal(f[2])));
             v.setCantidadVentas(decimal(f[3]));
             return v;
@@ -93,6 +105,24 @@ public class GraficoVentasEnMonedaService {
             v.setHora(((Number) f[0]).intValue());
             v.setTotal(salida.redondear(decimal(f[1])));
             v.setCantidad(entero(f[2]));
+            return v;
+        }).collect(Collectors.toList());
+    }
+
+    /** Los ingresos del gráfico Ingresos vs Gastos: lo cobrado en cada mes del año. {@code sucId} null = todas. */
+    public List<VentaPorMes> ingresosPorMes(Integer anio, Long sucId, MonedaDeSalida salida) {
+        List<Object[]> filas = ventaRepository.ventasPorMesEnMoneda(
+                salida.getMonedaId(), LocalDateTime.of(anio, 1, 1, 0, 0), LocalDateTime.of(anio, 12, 31, 23, 59, 59),
+                sucId != null, sucId != null ? sucId : -1L);
+        exigirCotizaciones(filas, 6, salida);
+        return filas.stream().map(f -> {
+            VentaPorMes v = new VentaPorMes();
+            v.setMes(((Number) f[0]).intValue());
+            v.setTotal(salida.redondear(decimal(f[1])));
+            v.setCantidad(entero(f[2]));
+            v.setEfvo(salida.redondear(decimal(f[3])));
+            v.setTarjeta(salida.redondear(decimal(f[4])));
+            v.setOtros(salida.redondear(decimal(f[5])));
             return v;
         }).collect(Collectors.toList());
     }

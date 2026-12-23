@@ -5,6 +5,9 @@ import com.franco.dev.domain.grafico.CompraProveedorDetalle;
 import com.franco.dev.domain.grafico.CompraProveedorProducto;
 import com.franco.dev.domain.grafico.DesglosePeriodoGrafico;
 import com.franco.dev.graphql.grafico.input.PeriodoGraficoInput;
+import com.franco.dev.repository.operaciones.LucroEnMonedaSql;
+import com.franco.dev.repository.operaciones.VentasEnMonedaSql;
+import com.franco.dev.service.financiero.MonedaDeSalida;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -35,9 +38,10 @@ import static com.franco.dev.utilitarios.DateUtils.stringToFinDeRango;
  * <p>La compra es la <b>nota de recepción</b> (la factura del proveedor): el proveedor sale del
  * pedido y el mes de {@code nota_recepcion.fecha} (fecha de la factura, no de carga). El monto es
  * la suma de los ítems (cantidad × precio) sin bonificaciones ni ítems rechazados, pasado a
- * guaraníes con la cotización de la nota. No se usa {@code nota_recepcion.valor}: hay notas con
- * valor 0 y otras que no coinciden con sus ítems, y así el total cuadra con el desglose por
- * producto.</p>
+ * guaraníes con la cotización de la nota. En otra moneda (#807), la nota en esa moneda queda tal cual
+ * y el resto va a la cotización del comercio vigente en la fecha de la factura. No se usa
+ * {@code nota_recepcion.valor}: hay notas con valor 0 y otras que no coinciden con sus ítems, y así el
+ * total cuadra con el desglose por producto.</p>
  *
  * <p>Los «productos del proveedor» son los que se le compraron alguna vez. Su venta es la venta
  * total del producto en el mes, sin repartirla entre proveedores: por eso cada producto dice a
@@ -72,30 +76,70 @@ public class CompraProveedorGraficoService {
         final String from;
         final String cantidad;
         final String filtro;
+        final boolean enMoneda;
 
-        Alcance(String from, String cantidad, String filtro) {
+        Alcance(String from, String cantidad, String filtro, boolean enMoneda) {
+            this.enMoneda = enMoneda;
             this.from = from;
             this.cantidad = cantidad;
             this.filtro = filtro;
         }
 
-        /** Monto en guaraníes. */
+        /** Monto en guaraníes o, con moneda de salida, en ella: NULL si no hay cotización para la fecha de la nota. */
         String monto() {
-            return cantidad + " * COALESCE(i.precio_unitario_en_nota, 0) "
-                    + "* COALESCE(NULLIF(nr.cotizacion, 0), NULLIF(pd.cotizacion, 0), 1)";
+            String enNota = cantidad + " * COALESCE(i.precio_unitario_en_nota, 0) ";
+            String gs = enNota + "* COALESCE(NULLIF(nr.cotizacion, 0), NULLIF(pd.cotizacion, 0), 1)";
+            return enMoneda
+                    ? "CASE WHEN nr.moneda_id = :salidaId THEN " + enNota + "ELSE " + gs + " / k.valor END"
+                    : gs;
+        }
+
+        /** Notas que no se pueden convertir. */
+        String sinCotizacion() {
+            return enMoneda
+                    ? "COUNT(DISTINCT nr.id) FILTER (WHERE nr.moneda_id <> :salidaId AND k.valor IS NULL)"
+                    : "0";
         }
     }
 
     static Alcance alcance(List<Long> sucursales, MapSqlParameterSource params) {
+        return alcance(sucursales, params, null);
+    }
+
+    /** Con {@code salida}, la consulta tiene que empezar con {@link #abrir}. */
+    static Alcance alcance(List<Long> sucursales, MapSqlParameterSource params, MonedaDeSalida salida) {
+        String cotiz = salida != null ? joinCotiz("nr.fecha") : "";
+        if (salida != null) {
+            params.addValue("salidaId", salida.getMonedaId());
+        }
         if (sucursales == null) {
-            return new Alcance(SQL_FROM_COMPRA, "COALESCE(i.cantidad_en_nota, 0)", "");
+            return new Alcance(SQL_FROM_COMPRA + cotiz, "COALESCE(i.cantidad_en_nota, 0)", "", salida != null);
         }
         params.addValue("sucIds", sucursales);
         return new Alcance(
-                SQL_FROM_COMPRA + "JOIN operaciones.nota_recepcion_item_distribucion dist "
+                SQL_FROM_COMPRA + cotiz + "JOIN operaciones.nota_recepcion_item_distribucion dist "
                         + "ON dist.nota_recepcion_item_id = i.id ",
                 "COALESCE(dist.cantidad, 0)",
-                "AND dist.sucursal_influencia_id IN (:sucIds) ");
+                "AND dist.sucursal_influencia_id IN (:sucIds) ",
+                salida != null);
+    }
+
+    /** El WITH de las cotizaciones; en guaraníes ({@code salida} null) la consulta es la de siempre. */
+    private static String abrir(MonedaDeSalida salida) {
+        return salida != null ? LucroEnMonedaSql.COTIZ : "";
+    }
+
+    /** La cotización del comercio vigente en {@code fecha}. */
+    private static String joinCotiz(String fecha) {
+        return "LEFT JOIN cotiz k ON " + fecha + " >= k.desde AND (k.hasta IS NULL OR " + fecha + " < k.hasta) ";
+    }
+
+    private static double redondear(double monto, MonedaDeSalida salida) {
+        return salida != null ? salida.redondear(monto) : monto;
+    }
+
+    private static void exigirCotizaciones(long notas, MonedaDeSalida salida) {
+        if (salida != null) salida.exigirCotizaciones(notas, "compra", "compras", "de la compra");
     }
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -108,7 +152,7 @@ public class CompraProveedorGraficoService {
 
     public List<CompraPorProveedor> comprasPorProveedorMulti(
             List<PeriodoGraficoInput> periodos, List<Long> sucIds, Integer limit) {
-        return comprasPorProveedorMulti(periodos, sucIds, limit, null);
+        return comprasPorProveedorMulti(periodos, sucIds, limit, null, null);
     }
 
     /**
@@ -116,7 +160,8 @@ public class CompraProveedorGraficoService {
      * lo comprado a todos (por eso se consulta todo y se filtra al final).
      */
     public List<CompraPorProveedor> comprasPorProveedorMulti(
-            List<PeriodoGraficoInput> periodos, List<Long> sucIds, Integer limit, Long soloProveedorId) {
+            List<PeriodoGraficoInput> periodos, List<Long> sucIds, Integer limit, Long soloProveedorId,
+            MonedaDeSalida salida) {
         if (periodos == null || periodos.isEmpty()) {
             throw new IllegalArgumentException("Se requiere al menos un período");
         }
@@ -124,6 +169,7 @@ public class CompraProveedorGraficoService {
         boolean multiPeriodo = esMultiPeriodo(periodos);
         List<Long> sucursales = sucursalesFiltro(sucIds);
         Map<Long, CompraPorProveedor> mapa = new LinkedHashMap<>();
+        long[] sinCotizacion = {0};
 
         for (PeriodoGraficoInput periodo : periodos) {
             LocalDateTime inicio = stringToDate(periodo.getInicio());
@@ -134,9 +180,9 @@ public class CompraProveedorGraficoService {
             MapSqlParameterSource params = new MapSqlParameterSource()
                     .addValue("inicio", Timestamp.valueOf(inicio))
                     .addValue("fin", Timestamp.valueOf(fin));
-            Alcance a = alcance(sucursales, params);
-            String sql = "SELECT pd.proveedor_id, SUM(" + a.monto() + ") AS total, "
-                    + "COUNT(DISTINCT nr.id) AS notas"
+            Alcance a = alcance(sucursales, params, salida);
+            String sql = abrir(salida) + "SELECT pd.proveedor_id, SUM(" + a.monto() + ") AS total, "
+                    + "COUNT(DISTINCT nr.id) AS notas, " + a.sinCotizacion() + " AS sin_cotizacion"
                     + a.from
                     + "WHERE" + SQL_ITEM_COMPRADO
                     + "AND pd.proveedor_id IS NOT NULL "
@@ -145,7 +191,8 @@ public class CompraProveedorGraficoService {
                     + "GROUP BY pd.proveedor_id";
             jdbc.query(sql, params, rs -> {
                 long proveedorId = rs.getLong("proveedor_id");
-                double total = rs.getDouble("total");
+                double total = redondear(rs.getDouble("total"), salida);
+                sinCotizacion[0] += rs.getLong("sin_cotizacion");
                 int notas = rs.getInt("notas");
                 CompraPorProveedor item = mapa.computeIfAbsent(proveedorId, id -> {
                     CompraPorProveedor nuevo = new CompraPorProveedor();
@@ -161,6 +208,8 @@ public class CompraProveedorGraficoService {
                 }
             });
         }
+
+        exigirCotizaciones(sinCotizacion[0], salida);
 
         List<CompraPorProveedor> resultado = ordenarYRecortar(mapa.values(), limit, soloProveedorId);
         Map<Long, String> nombres = nombresProveedores(
@@ -191,7 +240,7 @@ public class CompraProveedorGraficoService {
     // ------------------------------------------------------------------ detalle de un proveedor
 
     public CompraProveedorDetalle compraProveedorDetalle(
-            Long proveedorId, String mes, List<Long> sucIds, Integer limit) {
+            Long proveedorId, String mes, List<Long> sucIds, Integer limit, MonedaDeSalida salida) {
         if (proveedorId == null) {
             throw new IllegalArgumentException("Falta el proveedor");
         }
@@ -208,19 +257,19 @@ public class CompraProveedorGraficoService {
                 .getOrDefault(proveedorId, "Proveedor " + proveedorId));
 
         // Serie de 13 meses: los 12 de la evolución + el mismo mes del año anterior.
-        Map<String, double[]> serie = serieMensual(proveedorId, ym.minusMonths(MESES_EVOLUCION), ym, sucursales);
+        Map<String, double[]> serie = serieMensual(proveedorId, ym.minusMonths(MESES_EVOLUCION), ym, sucursales, salida);
         completarTotales(detalle, ym, serie);
 
-        double totalComprasMes = totalComprasDelMes(inicio, finExclusivo, sucursales);
+        double totalComprasMes = totalComprasDelMes(inicio, finExclusivo, sucursales, salida);
         detalle.setTotalComprasMes(totalComprasMes);
         detalle.setParticipacion(porcentaje(valor(detalle.getTotal()), totalComprasMes));
 
-        cargarCreditoContado(detalle, proveedorId, inicio, finExclusivo, sucursales);
+        cargarCreditoContado(detalle, proveedorId, inicio, finExclusivo, sucursales, salida);
         cargarItems(detalle, proveedorId, inicio, finExclusivo, sucursales);
-        cargarDevoluciones(detalle, proveedorId, inicio, finExclusivo, sucursales);
+        cargarDevoluciones(detalle, proveedorId, inicio, finExclusivo, sucursales, salida);
 
-        Map<Long, double[]> comprados = compradosDelMes(proveedorId, inicio, finExclusivo, sucursales);
-        Map<Long, double[]> vendidos = vendidosDelMes(proveedorId, inicio, finExclusivo, sucursales);
+        Map<Long, double[]> comprados = compradosDelMes(proveedorId, inicio, finExclusivo, sucursales, salida);
+        Map<Long, double[]> vendidos = vendidosDelMes(proveedorId, inicio, finExclusivo, sucursales, salida);
         detalle.setProductosDelProveedor(contarProductosDelProveedor(proveedorId));
 
         List<Long> topComprados = topPorIndice(comprados, 1, limite);
@@ -330,14 +379,14 @@ public class CompraProveedorGraficoService {
     // ------------------------------------------------------------------ consultas
 
     private Map<String, double[]> serieMensual(Long proveedorId, YearMonth desde, YearMonth hasta,
-                                               List<Long> sucursales) {
+                                               List<Long> sucursales, MonedaDeSalida salida) {
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("proveedorId", proveedorId)
                 .addValue("inicio", Timestamp.valueOf(desde.atDay(1).atStartOfDay()))
                 .addValue("fin", Timestamp.valueOf(hasta.plusMonths(1).atDay(1).atStartOfDay()));
-        Alcance a = alcance(sucursales, params);
-        String sql = "SELECT TO_CHAR(nr.fecha, 'YYYY-MM') AS mes, SUM(" + a.monto() + ") AS total, "
-                + "COUNT(DISTINCT nr.id) AS notas"
+        Alcance a = alcance(sucursales, params, salida);
+        String sql = abrir(salida) + "SELECT TO_CHAR(nr.fecha, 'YYYY-MM') AS mes, SUM(" + a.monto() + ") AS total, "
+                + "COUNT(DISTINCT nr.id) AS notas, " + a.sinCotizacion() + " AS sin_cotizacion"
                 + a.from
                 + "WHERE" + SQL_ITEM_COMPRADO
                 + "AND pd.proveedor_id = :proveedorId "
@@ -345,29 +394,37 @@ public class CompraProveedorGraficoService {
                 + a.filtro
                 + "GROUP BY TO_CHAR(nr.fecha, 'YYYY-MM')";
         Map<String, double[]> serie = new HashMap<>();
+        long[] sinCotizacion = {0};
         jdbc.query(sql, params, rs -> {
-            serie.put(rs.getString("mes"), new double[]{rs.getDouble("total"), rs.getDouble("notas")});
+            serie.put(rs.getString("mes"),
+                    new double[]{redondear(rs.getDouble("total"), salida), rs.getDouble("notas")});
+            sinCotizacion[0] += rs.getLong("sin_cotizacion");
         });
+        exigirCotizaciones(sinCotizacion[0], salida);
         return serie;
     }
 
-    private double totalComprasDelMes(LocalDateTime inicio, LocalDateTime fin, List<Long> sucursales) {
+    private double totalComprasDelMes(LocalDateTime inicio, LocalDateTime fin, List<Long> sucursales,
+                                      MonedaDeSalida salida) {
         MapSqlParameterSource params = rango(inicio, fin);
-        Alcance a = alcance(sucursales, params);
-        String sql = "SELECT COALESCE(SUM(" + a.monto() + "), 0)"
+        Alcance a = alcance(sucursales, params, salida);
+        String sql = abrir(salida) + "SELECT COALESCE(SUM(" + a.monto() + "), 0) AS total, "
+                + a.sinCotizacion() + " AS sin_cotizacion"
                 + a.from
                 + "WHERE" + SQL_ITEM_COMPRADO
                 + "AND nr.fecha >= :inicio AND nr.fecha < :fin "
                 + a.filtro;
-        Double total = jdbc.queryForObject(sql, params, Double.class);
-        return valor(total);
+        double[] fila = jdbc.queryForObject(sql, params,
+                (rs, n) -> new double[]{rs.getDouble("total"), rs.getDouble("sin_cotizacion")});
+        exigirCotizaciones((long) fila[1], salida);
+        return redondear(fila[0], salida);
     }
 
     private void cargarCreditoContado(CompraProveedorDetalle detalle, Long proveedorId,
-                                      LocalDateTime inicio, LocalDateTime fin, List<Long> sucursales) {
+                                      LocalDateTime inicio, LocalDateTime fin, List<Long> sucursales, MonedaDeSalida salida) {
         MapSqlParameterSource params = rango(inicio, fin).addValue("proveedorId", proveedorId);
-        Alcance a = alcance(sucursales, params);
-        String sql = "SELECT "
+        Alcance a = alcance(sucursales, params, salida);
+        String sql = abrir(salida) + "SELECT "
                 + "COALESCE(SUM(CASE WHEN COALESCE(pd.plazo_credito, 0) > 0 THEN " + a.monto() + " END), 0) AS credito, "
                 + "COALESCE(SUM(CASE WHEN COALESCE(pd.plazo_credito, 0) > 0 THEN 0 ELSE " + a.monto() + " END), 0) AS contado"
                 + a.from
@@ -376,8 +433,8 @@ public class CompraProveedorGraficoService {
                 + "AND nr.fecha >= :inicio AND nr.fecha < :fin "
                 + a.filtro;
         jdbc.query(sql, params, rs -> {
-            detalle.setTotalCredito(rs.getDouble("credito"));
-            detalle.setTotalContado(rs.getDouble("contado"));
+            detalle.setTotalCredito(redondear(rs.getDouble("credito"), salida));
+            detalle.setTotalContado(redondear(rs.getDouble("contado"), salida));
         });
     }
 
@@ -408,12 +465,15 @@ public class CompraProveedorGraficoService {
     }
 
     private void cargarDevoluciones(CompraProveedorDetalle detalle, Long proveedorId,
-                                    LocalDateTime inicio, LocalDateTime fin, List<Long> sucursales) {
+                                    LocalDateTime inicio, LocalDateTime fin, List<Long> sucursales, MonedaDeSalida salida) {
         MapSqlParameterSource params = rango(inicio, fin).addValue("proveedorId", proveedorId);
-        String sql = "SELECT COUNT(DISTINCT d.id) AS cantidad, "
-                + "COALESCE(SUM(COALESCE(di.cantidad, 0) * COALESCE(di.costo_unitario, 0)), 0) AS monto "
+        if (salida != null) params.addValue("salidaId", salida.getMonedaId());
+        String sql = abrir(salida) + "SELECT COUNT(DISTINCT d.id) AS cantidad, "
+                + "COALESCE(SUM(COALESCE(di.cantidad, 0) * COALESCE(di.costo_unitario, 0)" + (salida != null ? " / k.valor" : "") + "), 0) AS monto, "
+                + (salida != null ? "COUNT(DISTINCT d.id) FILTER (WHERE k.valor IS NULL)" : "0") + " AS sin_cotizacion "
                 + "FROM operaciones.devolucion d "
                 + "LEFT JOIN operaciones.devolucion_item di ON di.devolucion_id = d.id "
+                + (salida != null ? joinCotiz("d.fecha") : "")
                 + "WHERE d.proveedor_id = :proveedorId "
                 + "AND CAST(d.tipo AS text) = 'CON_PROVEEDOR' "
                 + "AND COALESCE(CAST(d.estado AS text), '') <> 'CANCELADA' "
@@ -421,16 +481,19 @@ public class CompraProveedorGraficoService {
                 + filtroSucursal("d.sucursal_origen_id", sucursales, params);
         jdbc.query(sql, params, rs -> {
             detalle.setDevoluciones(rs.getInt("cantidad"));
-            detalle.setMontoDevoluciones(rs.getDouble("monto"));
+            detalle.setMontoDevoluciones(redondear(rs.getDouble("monto"), salida));
+            if (salida != null) {
+                salida.exigirCotizaciones(rs.getLong("sin_cotizacion"), "devolución", "devoluciones", "de la devolución");
+            }
         });
     }
 
-    /** producto → [unidades compradas, monto Gs] en el mes. */
+    /** producto → [unidades compradas, monto] en el mes. */
     private Map<Long, double[]> compradosDelMes(Long proveedorId, LocalDateTime inicio, LocalDateTime fin,
-                                                List<Long> sucursales) {
+                                                List<Long> sucursales, MonedaDeSalida salida) {
         MapSqlParameterSource params = rango(inicio, fin).addValue("proveedorId", proveedorId);
-        Alcance a = alcance(sucursales, params);
-        String sql = "SELECT i.producto_id, SUM(" + a.cantidad + ") AS unidades, SUM(" + a.monto() + ") AS total"
+        Alcance a = alcance(sucursales, params, salida);
+        String sql = abrir(salida) + "SELECT i.producto_id, SUM(" + a.cantidad + ") AS unidades, SUM(" + a.monto() + ") AS total"
                 + a.from
                 + "WHERE" + SQL_ITEM_COMPRADO
                 + "AND i.producto_id IS NOT NULL "
@@ -440,13 +503,13 @@ public class CompraProveedorGraficoService {
                 + "GROUP BY i.producto_id";
         Map<Long, double[]> mapa = new HashMap<>();
         jdbc.query(sql, params, rs -> {
-            mapa.put(rs.getLong("producto_id"), new double[]{rs.getDouble("unidades"), rs.getDouble("total")});
+            mapa.put(rs.getLong("producto_id"), new double[]{rs.getDouble("unidades"), redondear(rs.getDouble("total"), salida)});
         });
         return mapa;
     }
 
     /**
-     * producto → [unidades vendidas, monto Gs] en el mes, de los productos que se le compraron alguna vez
+     * producto → [unidades vendidas, monto] en el mes, de los productos que se le compraron alguna vez
      * al proveedor. Mismo criterio que Productos Vendidos (venta CONCLUIDA, ítem activo, precio menos
      * descuento).
      *
@@ -457,27 +520,39 @@ public class CompraProveedorGraficoService {
      * sobre {@code venta.creado_en}, con un día de margen, evita recorrer toda la tabla de ventas.</p>
      */
     private Map<Long, double[]> vendidosDelMes(Long proveedorId, LocalDateTime inicio, LocalDateTime fin,
-                                               List<Long> sucursales) {
+                                               List<Long> sucursales, MonedaDeSalida salida) {
         MapSqlParameterSource params = rango(inicio, fin)
                 .addValue("proveedorId", proveedorId)
                 .addValue("ventaInicio", Timestamp.valueOf(inicio.minusDays(1)))
                 .addValue("ventaFin", Timestamp.valueOf(fin.plusDays(1)));
-        String sql = "SELECT vi.producto_id, SUM(vi.cantidad * pre.cantidad) AS unidades, "
-                + "SUM((vi.precio * vi.cantidad) - COALESCE(vi.descuento_unitario * vi.cantidad, 0)) AS total "
-                + "FROM operaciones.venta_item vi "
+        if (salida != null) params.addValue("salidaId", salida.getMonedaId());
+        String monto = salida != null ? VentasEnMonedaSql.MONTO_ITEM
+                : "(vi.precio * vi.cantidad) - COALESCE(vi.descuento_unitario * vi.cantidad, 0)";
+        String desde = "FROM operaciones.venta_item vi "
                 + "JOIN productos.presentacion pre ON pre.id = vi.presentacion_id "
                 + "JOIN operaciones.venta v ON vi.venta_id = v.id AND vi.sucursal_id = v.sucursal_id "
+                + (salida != null ? VentasEnMonedaSql.JOIN_COTIZ : "")
                 + "WHERE v.estado = 'CONCLUIDA' AND vi.activo = true "
                 + "AND vi.creado_en >= :inicio AND vi.creado_en < :fin "
                 + "AND v.creado_en >= :ventaInicio AND v.creado_en < :ventaFin "
                 + filtroSucursal("vi.sucursal_id", sucursales, params)
                 + "AND vi.producto_id = ANY(CAST((SELECT array_agg(t.producto_id) FROM ("
-                + SQL_PRODUCTOS_DEL_PROVEEDOR + ") t) AS bigint[])) "
-                + "GROUP BY vi.producto_id";
+                + SQL_PRODUCTOS_DEL_PROVEEDOR + ") t) AS bigint[])) ";
+        String sql = abrir(salida) + "SELECT vi.producto_id, SUM(vi.cantidad * pre.cantidad) AS unidades, "
+                + "SUM(" + monto + ") AS total, "
+                + (salida != null ? VentasEnMonedaSql.VENTAS_SIN_COTIZACION : "0") + " AS sin_cotizacion "
+                + desde + "GROUP BY vi.producto_id";
         Map<Long, double[]> mapa = new HashMap<>();
+        boolean[] faltan = {false};
         jdbc.query(sql, params, rs -> {
-            mapa.put(rs.getLong("producto_id"), new double[]{rs.getDouble("unidades"), rs.getDouble("total")});
+            mapa.put(rs.getLong("producto_id"), new double[]{rs.getDouble("unidades"), redondear(rs.getDouble("total"), salida)});
+            faltan[0] |= rs.getLong("sin_cotizacion") > 0;
         });
+        if (faltan[0]) {
+            // Una venta con varios productos está en varias filas: para el aviso se cuentan de nuevo, sin repetir.
+            salida.exigirCotizaciones(jdbc.queryForObject(
+                    abrir(salida) + "SELECT " + VentasEnMonedaSql.VENTAS_SIN_COTIZACION + " " + desde, params, Long.class));
+        }
         return mapa;
     }
 

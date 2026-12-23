@@ -31,7 +31,7 @@ input GraficoExcelExportInput {
     subfamiliaId: ID
     ascendente: Boolean
     productoIds: [ID]
-    "Solo en los gráficos de ventas (ciudad, sucursal, funcionario y hora). Sin valor: guaraníes."
+    "No está en ingresos vs gastos ni en gastos por categoría. Sin valor: guaraníes."
     monedaSalidaId: ID
 }
 
@@ -168,11 +168,13 @@ extend type Query {
     formaPagoEstadisticasMulti(
         periodos: [PeriodoGraficoInput!]!
         sucIds: [ID]
+        monedaSalidaId: ID
     ): [FormaPagoEstadistica!]!
 
     gastosPorCategoriaMulti(
         periodos: [PeriodoGraficoInput!]!
         sucIds: [ID]
+        monedaSalidaId: ID
     ): [GastoPorCategoria!]!
 
     ventasPorSucursalMulti(
@@ -182,6 +184,7 @@ extend type Query {
 
     deliveryPorSucursalMulti(
         periodos: [PeriodoGraficoInput!]!
+        monedaSalidaId: ID
     ): [VentaPorSucursal!]!
 
     ventasPorCiudadMulti(
@@ -202,11 +205,13 @@ extend type Query {
         subfamiliaId: ID
         ascendente: Boolean
         productoIds: [ID]
+        monedaSalidaId: ID
     ): [ProductoVendidoEstadistica!]!
 
     ingresosGastosPorMesMulti(
         anios: [Int!]!
         sucIds: [ID]
+        monedaSalidaId: ID
     ): [IngresoGastoSerieGrafico!]!
 
     ventasPorHoraMulti(
@@ -223,12 +228,13 @@ extend type Query {
         sucIds: [ID]
     ): [ConvenioSucursalIntegridad!]!
 
-    "Lo comprado a cada proveedor (notas de recepción, en guaraníes). Ordenado de mayor a menor. Con proveedorId, solo ese proveedor (su porcentaje sigue siendo sobre todos)."
+    "Lo comprado a cada proveedor (notas de recepción), en guaraníes o en monedaSalidaId. Ordenado de mayor a menor. Con proveedorId, solo ese proveedor (su porcentaje sigue siendo sobre todos)."
     comprasPorProveedorMulti(
         periodos: [PeriodoGraficoInput!]!
         sucIds: [ID]
         limit: Int
         proveedorId: ID
+        monedaSalidaId: ID
     ): [CompraPorProveedor!]!
 
     "Detalle de un proveedor en un mes (yyyy-MM)."
@@ -237,5 +243,6 @@ extend type Query {
         mes: String!
         sucIds: [ID]
         limit: Int
+        monedaSalidaId: ID
     ): CompraProveedorDetalle
 }

@@ -4,6 +4,8 @@ import com.franco.dev.domain.grafico.CompraPorProveedor;
 import com.franco.dev.domain.grafico.CompraProveedorDetalle;
 import com.franco.dev.domain.grafico.CompraProveedorProducto;
 import com.franco.dev.domain.grafico.DesglosePeriodoGrafico;
+import com.franco.dev.domain.financiero.Moneda;
+import com.franco.dev.service.financiero.MonedaDeSalida;
 import org.junit.jupiter.api.Test;
 
 import java.time.YearMonth;
@@ -164,5 +166,20 @@ class CompraProveedorGraficoServiceTest {
         c.setTotal(total);
         c.setCantidadNotas(1);
         return c;
+    }
+
+    @Test
+    void enOtraMonedaLaNotaEnEsaMonedaNoSeConvierteYElRestoVaALaCotizacionDeSuFecha() {
+        MonedaDeSalida dolar = new MonedaDeSalida(new Moneda(), null, null);
+        dolar.getMoneda().setId(3L);
+        org.springframework.jdbc.core.namedparam.MapSqlParameterSource params =
+                new org.springframework.jdbc.core.namedparam.MapSqlParameterSource();
+        CompraProveedorGraficoService.Alcance a = CompraProveedorGraficoService.alcance(null, params, dolar);
+
+        assertTrue(a.monto().contains("nr.moneda_id = :salidaId"), a.monto());
+        assertTrue(a.from.contains("nr.fecha >= k.desde"), a.from);
+        assertEquals(3L, params.getValue("salidaId"));
+        assertFalse(CompraProveedorGraficoService.alcance(null,
+                new org.springframework.jdbc.core.namedparam.MapSqlParameterSource(), null).monto().contains("salidaId"));
     }
 }

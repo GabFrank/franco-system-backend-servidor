@@ -6,6 +6,8 @@ import com.franco.dev.domain.grafico.VentasPorHoraSerieGrafico;
 import com.franco.dev.graphql.grafico.input.GraficoExcelExportInput;
 import com.franco.dev.graphql.grafico.input.PeriodoGraficoInput;
 import com.franco.dev.graphql.operaciones.dto.ProductoVendidoEstadistica;
+import com.franco.dev.service.financiero.MonedaDeSalida;
+import com.franco.dev.service.financiero.MonedaDeSalidaService;
 import com.franco.dev.service.grafico.GraficoAggregationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -26,40 +28,45 @@ public class GraficoExcelExportService {
     private final GraficoDesgloseBarraExcelExporter desgloseBarraExcelExporter;
     private final GraficoIngresoGastoExcelExporter ingresoGastoExcelExporter;
     private final GraficoVentasHoraExcelExporter ventasHoraExcelExporter;
+    private final MonedaDeSalidaService monedaDeSalidaService;
 
     public byte[] exportar(GraficoExcelTipo tipo, GraficoExcelExportInput input) throws IOException {
-        GraficoExcelFiltrosContext filtros = construirFiltros(tipo, input);
+        MonedaDeSalida salida = monedaDeSalidaService
+                .resolver(input != null ? input.getMonedaSalidaId() : null)
+                .orElse(null);
+        GraficoExcelFiltrosContext filtros = construirFiltros(tipo, input, salida);
         List<PeriodoGraficoInput> periodos = input != null && input.getPeriodos() != null
                 ? input.getPeriodos()
                 : List.of();
 
         switch (tipo) {
             case VENTA_CIUDAD:
-                return exportarCiudad(filtros, periodos);
+                return exportarCiudad(filtros, periodos, salida);
             case VENTA_SUCURSAL:
-                return exportarSucursal(filtros, periodos);
+                return exportarSucursal(filtros, periodos, salida);
             case DELIVERY_SUCURSAL:
-                return exportarDeliverySucursal(filtros, periodos);
+                return exportarDeliverySucursal(filtros, periodos, salida);
             case VENTA_FUNCIONARIO:
-                return exportarFuncionario(filtros, input, periodos);
+                return exportarFuncionario(filtros, input, periodos, salida);
             case FORMA_PAGO:
-                return exportarFormaPago(filtros, input, periodos);
+                return exportarFormaPago(filtros, input, periodos, salida);
             case GASTO_CATEGORIA:
-                return exportarGastoCategoria(filtros, input, periodos);
+                return exportarGastoCategoria(filtros, input, periodos, salida);
             case PRODUCTOS_VENDIDOS:
-                return exportarProductos(filtros, input, periodos);
+                return exportarProductos(filtros, input, periodos, salida);
             case INGRESO_GASTO:
-                return exportarIngresoGasto(filtros, input);
+                return exportarIngresoGasto(filtros, input, salida);
             case VENTAS_HORA:
-                return exportarVentasHora(filtros, input, periodos);
+                return exportarVentasHora(filtros, input, periodos, salida);
             default:
                 throw new IllegalArgumentException("Tipo de gráfico no soportado: " + tipo);
         }
     }
 
-    private byte[] exportarCiudad(GraficoExcelFiltrosContext filtros, List<PeriodoGraficoInput> periodos)
+    private byte[] exportarCiudad(GraficoExcelFiltrosContext filtros, List<PeriodoGraficoInput> periodos,
+                                  MonedaDeSalida salida)
             throws IOException {
-        List<GraficoDesgloseFila> filas = graficoAggregationService.ventasPorCiudadMulti(periodos).stream()
+        List<GraficoDesgloseFila> filas = graficoAggregationService.ventasPorCiudadMulti(periodos, salida).stream()
                 .map(GraficoDesgloseFila::desdeCiudad)
                 .collect(Collectors.toList());
         return desgloseBarraExcelExporter.exportar(
@@ -73,9 +80,10 @@ public class GraficoExcelExportService {
         );
     }
 
-    private byte[] exportarSucursal(GraficoExcelFiltrosContext filtros, List<PeriodoGraficoInput> periodos)
+    private byte[] exportarSucursal(GraficoExcelFiltrosContext filtros, List<PeriodoGraficoInput> periodos,
+                                    MonedaDeSalida salida)
             throws IOException {
-        List<GraficoDesgloseFila> filas = graficoAggregationService.ventasPorSucursalMulti(periodos).stream()
+        List<GraficoDesgloseFila> filas = graficoAggregationService.ventasPorSucursalMulti(periodos, salida).stream()
                 .map(GraficoDesgloseFila::desdeSucursal)
                 .collect(Collectors.toList());
         return desgloseBarraExcelExporter.exportar(
@@ -89,9 +97,10 @@ public class GraficoExcelExportService {
         );
     }
 
-    private byte[] exportarDeliverySucursal(GraficoExcelFiltrosContext filtros, List<PeriodoGraficoInput> periodos)
+    private byte[] exportarDeliverySucursal(GraficoExcelFiltrosContext filtros, List<PeriodoGraficoInput> periodos,
+                                            MonedaDeSalida salida)
             throws IOException {
-        List<GraficoDesgloseFila> filas = graficoAggregationService.deliveryPorSucursalMulti(periodos).stream()
+        List<GraficoDesgloseFila> filas = graficoAggregationService.deliveryPorSucursalMulti(periodos, salida).stream()
                 .map(GraficoDesgloseFila::desdeSucursal)
                 .collect(Collectors.toList());
         return desgloseBarraExcelExporter.exportar(
@@ -110,13 +119,15 @@ public class GraficoExcelExportService {
     private byte[] exportarFuncionario(
             GraficoExcelFiltrosContext filtros,
             GraficoExcelExportInput input,
-            List<PeriodoGraficoInput> periodos
+            List<PeriodoGraficoInput> periodos,
+            MonedaDeSalida salida
     ) throws IOException {
         List<Long> usuarioIds = normalizarUsuarioIds(input.getUsuarioIds());
         List<VentaPorFuncionario> items = graficoAggregationService.ventasPorFuncionarioMulti(
                 periodos,
                 input.getSucIds(),
-                usuarioIds);
+                usuarioIds,
+                salida);
 
         if (!usuarioIds.isEmpty()) {
             Set<Long> permitidos = new HashSet<>(usuarioIds);
@@ -146,11 +157,13 @@ public class GraficoExcelExportService {
     private byte[] exportarFormaPago(
             GraficoExcelFiltrosContext filtros,
             GraficoExcelExportInput input,
-            List<PeriodoGraficoInput> periodos
+            List<PeriodoGraficoInput> periodos,
+            MonedaDeSalida salida
     ) throws IOException {
         List<GraficoDesgloseFila> filas = graficoAggregationService.formaPagoEstadisticasMulti(
                         periodos,
-                        input.getSucIds())
+                        input.getSucIds(),
+                        salida)
                 .stream()
                 .filter(item -> item.getCantidadTransacciones() != null
                         && item.getCantidadTransacciones() > 0)
@@ -170,11 +183,13 @@ public class GraficoExcelExportService {
     private byte[] exportarGastoCategoria(
             GraficoExcelFiltrosContext filtros,
             GraficoExcelExportInput input,
-            List<PeriodoGraficoInput> periodos
+            List<PeriodoGraficoInput> periodos,
+            MonedaDeSalida salida
     ) throws IOException {
         List<GraficoDesgloseFila> filas = graficoAggregationService.gastosPorCategoriaMulti(
                         periodos,
-                        input.getSucIds())
+                        input.getSucIds(),
+                        salida)
                 .stream()
                 .map(GraficoDesgloseFila::desdeGastoCategoria)
                 .collect(Collectors.toList());
@@ -192,7 +207,8 @@ public class GraficoExcelExportService {
     private byte[] exportarProductos(
             GraficoExcelFiltrosContext filtros,
             GraficoExcelExportInput input,
-            List<PeriodoGraficoInput> periodos
+            List<PeriodoGraficoInput> periodos,
+            MonedaDeSalida salida
     ) throws IOException {
         int limit = input.getLimit() != null && input.getLimit() > 0 ? input.getLimit() : 10;
         boolean ascendente = Boolean.TRUE.equals(input.getAscendente());
@@ -203,7 +219,8 @@ public class GraficoExcelExportService {
                         input.getFamiliaId(),
                         input.getSubfamiliaId(),
                         ascendente,
-                        input.getProductoIds())
+                        input.getProductoIds(),
+                        salida)
                 .stream()
                 .map(GraficoDesgloseFila::desdeProducto)
                 .collect(Collectors.toList());
@@ -218,7 +235,8 @@ public class GraficoExcelExportService {
         );
     }
 
-    private byte[] exportarIngresoGasto(GraficoExcelFiltrosContext filtros, GraficoExcelExportInput input)
+    private byte[] exportarIngresoGasto(GraficoExcelFiltrosContext filtros, GraficoExcelExportInput input,
+                                        MonedaDeSalida salida)
             throws IOException {
         List<Integer> anios = input.getAnios();
         if (anios == null || anios.isEmpty()) {
@@ -226,7 +244,8 @@ public class GraficoExcelExportService {
         }
         List<IngresoGastoSerieGrafico> series = graficoAggregationService.ingresosGastosPorMesMulti(
                 anios,
-                input.getSucIds()
+                input.getSucIds(),
+                salida
         );
         return ingresoGastoExcelExporter.exportar(filtros, series);
     }
@@ -234,16 +253,19 @@ public class GraficoExcelExportService {
     private byte[] exportarVentasHora(
             GraficoExcelFiltrosContext filtros,
             GraficoExcelExportInput input,
-            List<PeriodoGraficoInput> periodos
+            List<PeriodoGraficoInput> periodos,
+            MonedaDeSalida salida
     ) throws IOException {
         List<VentasPorHoraSerieGrafico> series = graficoAggregationService.ventasPorHoraMulti(
                 periodos,
-                input.getSucIds()
+                input.getSucIds(),
+                salida
         );
         return ventasHoraExcelExporter.exportar(filtros, series);
     }
 
-    private GraficoExcelFiltrosContext construirFiltros(GraficoExcelTipo tipo, GraficoExcelExportInput input) {
+    private GraficoExcelFiltrosContext construirFiltros(GraficoExcelTipo tipo, GraficoExcelExportInput input,
+                                                        MonedaDeSalida salida) {
         String titulo;
         switch (tipo) {
             case VENTA_CIUDAD:
@@ -277,7 +299,12 @@ public class GraficoExcelExportService {
                 titulo = "Gráfico";
                 break;
         }
-        return GraficoExcelFiltrosContext.builder()
+        GraficoExcelFiltrosContext.GraficoExcelFiltrosContextBuilder filtros = GraficoExcelFiltrosContext.builder();
+        if (salida != null) {
+            titulo += " en " + salida.getEtiqueta();
+            filtros.patronMonto(salida.getPatron());
+        }
+        return filtros
                 .titulo(titulo)
                 .filtroAnhos(input != null ? input.getFiltroAnhos() : null)
                 .filtroMeses(input != null ? input.getFiltroMeses() : null)

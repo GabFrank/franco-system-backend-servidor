@@ -260,4 +260,97 @@ public interface VentaRepository extends HelperRepository<Venta, EmbebedPrimaryK
         List<Object[]> ventasPorMesSinSucursal(@Param("inicio") LocalDateTime inicio,
                         @Param("fin") LocalDateTime fin);
 
+        /** {@link #ventasPorMes} en otra moneda (#807): {mes, total, ventas, efectivo, tarjeta, otros, sin cotización}. */
+        @Query(value = VentasEnMonedaSql.COTIZACIONES_EN_ARREGLO +
+                        "SELECT CAST(extract(month from v.creado_en) as integer) as mes, " +
+                        "SUM(" + VentasEnMonedaSql.MONTO_COBRO + ") as total, " +
+                        "COUNT(DISTINCT (v.id, v.sucursal_id)) as cantidad, " +
+                        "SUM(CASE WHEN fp.descripcion = 'EFECTIVO' THEN " + VentasEnMonedaSql.MONTO_COBRO + " ELSE 0 END) as efvo, " +
+                        "SUM(CASE WHEN fp.descripcion = 'TARJETA' THEN " + VentasEnMonedaSql.MONTO_COBRO + " ELSE 0 END) as tarjeta, " +
+                        "SUM(CASE WHEN fp.descripcion NOT IN ('EFECTIVO', 'TARJETA') THEN " + VentasEnMonedaSql.MONTO_COBRO + " ELSE 0 END) as otros, " +
+                        VentasEnMonedaSql.COBROS_SIN_COTIZACION + " as sin_cotizacion " +
+                        "FROM operaciones.venta v " +
+                        "CROSS JOIN ks " +
+                        "JOIN operaciones.cobro_detalle cd ON cd.cobro_id = v.cobro_id AND cd.sucursal_id = v.sucursal_id " +
+                        "JOIN financiero.forma_pago fp ON cd.forma_pago_id = fp.id " +
+                        "WHERE v.creado_en BETWEEN :inicio AND :fin " +
+                        "AND (:filtrarSucursal = false OR v.sucursal_id = :sucId) " +
+                        "AND v.estado = 'CONCLUIDA' " +
+                        "AND (cd.pago = true OR cd.vuelto = true) " +
+                        "AND NOT EXISTS ( " +
+                        "  SELECT 1 FROM operaciones.cobro_detalle cd_bad " +
+                        "  WHERE cd_bad.cobro_id = v.cobro_id AND cd_bad.sucursal_id = v.sucursal_id " +
+                        "  AND ABS(cd_bad.valor * COALESCE(cd_bad.cambio, 1)) >= 2000000000 " +
+                        ") " +
+                        "GROUP BY extract(month from v.creado_en) " +
+                        "ORDER BY extract(month from v.creado_en)", nativeQuery = true)
+        List<Object[]> ventasPorMesEnMoneda(@Param("salidaId") Long salidaId,
+                        @Param("inicio") LocalDateTime inicio, @Param("fin") LocalDateTime fin,
+                        @Param("filtrarSucursal") Boolean filtrarSucursal, @Param("sucId") Long sucId);
+
+        /** Gráfico de ventas por sucursal en otra moneda (#807): {id, nombre, total, ventas, sin cotización}. */
+        @Query(value = LucroEnMonedaSql.VENTAS +
+                        "SELECT s.id, s.nombre, " + VentasEnMonedaSql.TOTAL_ITEMS + " AS total, " +
+                        "COUNT(DISTINCT v.id) AS ventas, " + VentasEnMonedaSql.SIN_COTIZACION + " AS sin_cotizacion " +
+                        VentasEnMonedaSql.JOINS_ITEMS +
+                        "GROUP BY s.id, s.nombre " +
+                        "ORDER BY total DESC, s.id", nativeQuery = true)
+        List<Object[]> totalPorSucursalEnMoneda(
+                        @Param("salidaId") Long salidaId,
+                        @Param("startDate") LocalDateTime startDate,
+                        @Param("endDate") LocalDateTime endDate,
+                        @Param("filtrarSucursal") Boolean filtrarSucursal,
+                        @Param("sucursalIdList") List<Long> sucursalIdList,
+                        @Param("filtrarUsuario") Boolean filtrarUsuario,
+                        @Param("usuarioIdList") List<Long> usuarioIdList);
+
+        /** {@link #totalPorSucursalEnMoneda} por ciudad de la sucursal; id y nombre null = sin ciudad. */
+        @Query(value = LucroEnMonedaSql.VENTAS +
+                        "SELECT c.id, c.descripcion, " + VentasEnMonedaSql.TOTAL_ITEMS + " AS total, " +
+                        "COUNT(DISTINCT v.id) AS ventas, " + VentasEnMonedaSql.SIN_COTIZACION + " AS sin_cotizacion " +
+                        VentasEnMonedaSql.JOINS_ITEMS +
+                        "LEFT JOIN general.ciudad c ON c.id = s.ciudad_id " +
+                        "GROUP BY c.id, c.descripcion " +
+                        "ORDER BY total DESC, c.id", nativeQuery = true)
+        List<Object[]> totalPorCiudadEnMoneda(
+                        @Param("salidaId") Long salidaId,
+                        @Param("startDate") LocalDateTime startDate,
+                        @Param("endDate") LocalDateTime endDate,
+                        @Param("filtrarSucursal") Boolean filtrarSucursal,
+                        @Param("sucursalIdList") List<Long> sucursalIdList,
+                        @Param("filtrarUsuario") Boolean filtrarUsuario,
+                        @Param("usuarioIdList") List<Long> usuarioIdList);
+
+        /** Ventas por funcionario en otra moneda (#807): {id, nombre, total, ventas, sucursales, sin cotización}. */
+        @Query(value = LucroEnMonedaSql.VENTAS +
+                        "SELECT u.id, p.nombre, " + VentasEnMonedaSql.TOTAL_VENTA + " AS total, COUNT(v.id) AS ventas, " +
+                        "STRING_AGG(DISTINCT s.nombre, ', ') AS sucursales, " + VentasEnMonedaSql.SIN_COTIZACION + " AS sin_cotizacion " +
+                        "FROM ventas v " +
+                        "JOIN personas.usuario u ON u.id = v.usuario_id " +
+                        "JOIN personas.persona p ON p.id = u.persona_id " +
+                        "LEFT JOIN empresarial.sucursal s ON s.id = v.sucursal_id " +
+                        "GROUP BY u.id, p.nombre " +
+                        "ORDER BY total DESC, u.id", nativeQuery = true)
+        List<Object[]> totalPorFuncionarioEnMoneda(
+                        @Param("salidaId") Long salidaId,
+                        @Param("startDate") LocalDateTime startDate,
+                        @Param("endDate") LocalDateTime endDate,
+                        @Param("filtrarSucursal") Boolean filtrarSucursal,
+                        @Param("sucursalIdList") List<Long> sucursalIdList,
+                        @Param("filtrarUsuario") Boolean filtrarUsuario,
+                        @Param("usuarioIdList") List<Long> usuarioIdList);
+
+        /** Ventas por hora en otra moneda (#807): {hora, total, ventas, sin cotización}. */
+        @Query(value = LucroEnMonedaSql.VENTAS +
+                        "SELECT CAST(EXTRACT(hour FROM v.creado_en) AS integer) AS hora, " +
+                        VentasEnMonedaSql.TOTAL_VENTA + " AS total, COUNT(v.id) AS ventas, " + VentasEnMonedaSql.SIN_COTIZACION + " AS sin_cotizacion " +
+                        "FROM ventas v GROUP BY hora ORDER BY hora", nativeQuery = true)
+        List<Object[]> totalPorHoraEnMoneda(
+                        @Param("salidaId") Long salidaId,
+                        @Param("startDate") LocalDateTime startDate,
+                        @Param("endDate") LocalDateTime endDate,
+                        @Param("filtrarSucursal") Boolean filtrarSucursal,
+                        @Param("sucursalIdList") List<Long> sucursalIdList,
+                        @Param("filtrarUsuario") Boolean filtrarUsuario,
+                        @Param("usuarioIdList") List<Long> usuarioIdList);
 }

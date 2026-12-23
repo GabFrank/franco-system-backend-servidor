@@ -38,7 +38,8 @@ class ProductosMasVendidosPorSucursalTest {
                 ventaItemService,
                 mock(GastoService.class),
                 sucursalService,
-                mock(DeliveryService.class));
+                mock(DeliveryService.class),
+                mock(GraficoVentasEnMonedaService.class));
         when(sucursalService.findById(anyLong())).thenAnswer(inv -> {
             Sucursal s = new Sucursal();
             s.setNombre("SUC " + inv.getArgument(0));
@@ -66,17 +67,17 @@ class ProductosMasVendidosPorSucursalTest {
     @Test
     void conVariasSucursalesDesglosaYCompletaLoQueQuedoFueraDelTopDeUnaSucursal() {
         // Top 1 de cada sucursal: la 1 devuelve el producto 10, la 2 el producto 20.
-        when(ventaItemService.obtenerProductosMasVendidos(any(), any(), eq(1), eq(1L), any(), any(), any(), any(), isNull()))
+        when(ventaItemService.obtenerProductosMasVendidos(any(), any(), eq(1), eq(1L), any(), any(), any(), any(), isNull(), isNull()))
                 .thenReturn(Collections.singletonList(item(10, 50, 5000)));
-        when(ventaItemService.obtenerProductosMasVendidos(any(), any(), eq(1), eq(2L), any(), any(), any(), any(), isNull()))
+        when(ventaItemService.obtenerProductosMasVendidos(any(), any(), eq(1), eq(2L), any(), any(), any(), any(), isNull(), isNull()))
                 .thenReturn(Collections.singletonList(item(20, 30, 3000)));
         // El 10 también vendió en la 2, pero no entró en su top: se completa.
         when(ventaItemService.obtenerProductosMasVendidos(any(), any(), eq(1), eq(2L), any(), any(), any(), any(),
-                eq(Collections.singletonList(10L))))
+                eq(Collections.singletonList(10L)), isNull()))
                 .thenReturn(Collections.singletonList(item(10, 5, 500)));
 
         List<ProductoVendidoEstadistica> res = service.productosMasVendidosMulti(
-                Collections.singletonList(periodo()), Arrays.asList(1L, 2L), 1, null, null, false, null);
+                Collections.singletonList(periodo()), Arrays.asList(1L, 2L), 1, null, null, false, null, null);
 
         assertEquals(1, res.size());
         ProductoVendidoEstadistica p = res.get(0);
@@ -97,16 +98,16 @@ class ProductosMasVendidosPorSucursalTest {
 
     @Test
     void conUnaSolaSucursalNoDesglosaNiConsultaDeMas() {
-        when(ventaItemService.obtenerProductosMasVendidos(any(), any(), eq(10), eq(1L), any(), any(), any(), any(), isNull()))
+        when(ventaItemService.obtenerProductosMasVendidos(any(), any(), eq(10), eq(1L), any(), any(), any(), any(), isNull(), isNull()))
                 .thenReturn(Arrays.asList(item(10, 50, 5000), item(20, 30, 3000)));
 
         List<ProductoVendidoEstadistica> res = service.productosMasVendidosMulti(
-                Collections.singletonList(periodo()), Collections.singletonList(1L), 10, null, null, false, null);
+                Collections.singletonList(periodo()), Collections.singletonList(1L), 10, null, null, false, null, null);
 
         assertEquals(2, res.size());
         assertTrue(res.get(0).getDesgloseSucursales().isEmpty());
         assertEquals(62.5, res.get(0).getPorcentaje());
         verify(ventaItemService, times(1)).obtenerProductosMasVendidos(
-                any(), any(), anyInt(), any(), any(), any(), any(), any(), any());
+                any(), any(), anyInt(), any(), any(), any(), any(), any(), any(), any());
     }
 }

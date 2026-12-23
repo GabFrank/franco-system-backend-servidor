@@ -60,7 +60,7 @@ public class RrhhMobileService {
     private final ConfiguracionRrhhService configuracionRrhhService;
     private final MonedaService monedaService;
 
-    private Funcionario funcionarioDe(Long usuarioId) {
+    public Funcionario funcionarioDe(Long usuarioId) {
         // OJO: funcionario.usuario_id es "creado_por" (auditoria), NO la cuenta del
         // empleado. El vinculo empleado<->login es la persona compartida:
         // usuario.persona_id == funcionario.persona_id (ambos UNIQUE). Usar
@@ -260,7 +260,7 @@ public class RrhhMobileService {
                     .distinct()
                     .collect(Collectors.toList());
             if (ids.isEmpty()) return;
-            pushNotificationService.enviarNotificacionPersonalizada(titulo, mensaje, "ESPECIFICOS", ids);
+            pushNotificationService.enviarATipo(TIPO_NOTIF_SOLICITUD, titulo, mensaje, ids);
         } catch (Exception e) {
             LOGGER.warn("No se pudo enviar el push a los aprobadores RRHH: {}", e.getMessage());
         }

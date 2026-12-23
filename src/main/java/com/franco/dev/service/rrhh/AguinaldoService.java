@@ -157,6 +157,8 @@ public class AguinaldoService extends CrudService<Aguinaldo, AguinaldoRepository
         BigDecimal monto = a.getMontoCalculado() != null ? a.getMontoCalculado() : BigDecimal.ZERO;
         Moneda moneda = a.getFuncionario() != null && a.getFuncionario().getMoneda() != null
                 ? a.getFuncionario().getMoneda() : monedaService.findById(1L).orElse(null);
+        // Sin centavos que nadie entrega: el mismo monto que cobra la tesorería.
+        monto = com.franco.dev.service.financiero.PagoRrhhTesoreriaService.redondearAMoneda(monto, moneda);
 
         MovimientoCajaVirtual mov = new MovimientoCajaVirtual();
         mov.setCajaVirtual(caja);

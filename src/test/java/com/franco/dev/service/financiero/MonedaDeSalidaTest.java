@@ -62,4 +62,14 @@ public class MonedaDeSalidaTest {
         GraphQLException una = assertThrows(GraphQLException.class, () -> s.exigirCotizaciones(1));
         assertTrue(una.getMessage().startsWith("1 venta del período no tiene cotización"), una.getMessage());
     }
+
+    @Test
+    void elAvisoNombraLoQueNoSePudoConvertir() {
+        MonedaDeSalida s = new MonedaDeSalida(dolar(), null, null);
+        s.exigirCotizaciones(0, "gasto", "gastos", "del gasto");
+        GraphQLException e = assertThrows(GraphQLException.class,
+                () -> s.exigirCotizaciones(2, "gasto", "gastos", "del gasto"));
+        assertTrue(e.getMessage().startsWith("2 gastos del período no tienen cotización de DOLAR cargada antes del gasto"),
+                e.getMessage());
+    }
 }

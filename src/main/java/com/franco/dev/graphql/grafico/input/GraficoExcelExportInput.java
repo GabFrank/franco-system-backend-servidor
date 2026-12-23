@@ -20,4 +20,5 @@ public class GraficoExcelExportInput {
     private Long subfamiliaId;
     private Boolean ascendente;
     private List<Long> productoIds;
+    private Long monedaSalidaId;
 }

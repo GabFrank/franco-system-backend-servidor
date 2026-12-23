@@ -55,7 +55,7 @@ existe). Va en su propia rama y PR porque cambia lo que se descuenta. No toca la
 justificativo por fecha de un tipo que evita penalización la frena; uno que no la evita, no.
 
 ### Fase 1 — Central
-- `V308.1__rrhh_solicitud_funcionario.sql`: tabla `rrhh.solicitud_funcionario` (`funcionario_id`, `tipo`, `detalle`,
+- `V310.1__rrhh_solicitud_funcionario.sql`: tabla `rrhh.solicitud_funcionario` (`funcionario_id`, `tipo`, `detalle`,
   `fecha_desde`, `fecha_hasta`, `estado`, `respuesta`, `resuelto_por_id`, `resuelto_en`, `creado_en`) e índices por
   funcionario y por estado. Esquema `rrhh`: no se replica. Sin parámetros.
 - Entidad, dos enums (Java y `.graphqls`), repositorio y `SolicitudFuncionarioService` (`crear`, `mias`, `page`,

@@ -4,6 +4,7 @@ import com.franco.dev.domain.operaciones.VentaPorCiudad;
 import com.franco.dev.domain.operaciones.VentaPorFuncionario;
 import com.franco.dev.domain.operaciones.VentaPorHora;
 import com.franco.dev.domain.operaciones.VentaPorSucursal;
+import com.franco.dev.repository.operaciones.DeliveryRepository;
 import com.franco.dev.repository.operaciones.VentaRepository;
 import com.franco.dev.service.financiero.MonedaDeSalida;
 import lombok.RequiredArgsConstructor;
@@ -33,19 +34,11 @@ public class GraficoVentasEnMonedaService {
     private static final List<Long> SIN_FILTRO = Collections.singletonList(-1L);
 
     private final VentaRepository ventaRepository;
+    private final DeliveryRepository deliveryRepository;
 
     public List<VentaPorSucursal> porSucursal(String inicio, String fin, MonedaDeSalida salida) {
-        List<Object[]> filas = ventaRepository.totalPorSucursalEnMoneda(
-                salida.getMonedaId(), stringToDate(inicio), finDeRango(fin), false, SIN_FILTRO, false, SIN_FILTRO);
-        exigirCotizaciones(filas, 4, salida);
-        return filas.stream().map(f -> {
-            VentaPorSucursal v = new VentaPorSucursal();
-            v.setSucId(entero(f[0]));
-            v.setNombre(texto(f[1]));
-            v.setTotal(salida.redondear(decimal(f[2])));
-            v.setCantidadVentas(decimal(f[3]));
-            return v;
-        }).collect(Collectors.toList());
+        return sucursales(ventaRepository.totalPorSucursalEnMoneda(
+                salida.getMonedaId(), stringToDate(inicio), finDeRango(fin), false, SIN_FILTRO, false, SIN_FILTRO), salida);
     }
 
     public List<VentaPorCiudad> porCiudad(String inicio, String fin, MonedaDeSalida salida) {
@@ -56,6 +49,24 @@ public class GraficoVentasEnMonedaService {
             VentaPorCiudad v = new VentaPorCiudad();
             v.setCiudadId(entero(f[0]));
             v.setNombre(f[1] != null ? texto(f[1]) : "Sin Ciudad");
+            v.setTotal(salida.redondear(decimal(f[2])));
+            v.setCantidadVentas(decimal(f[3]));
+            return v;
+        }).collect(Collectors.toList());
+    }
+
+    public List<VentaPorSucursal> deliveryPorSucursal(String inicio, String fin, MonedaDeSalida salida) {
+        return sucursales(deliveryRepository.totalDeliveryPorSucursalEnMoneda(
+                salida.getMonedaId(), stringToDate(inicio), finDeRango(fin)), salida);
+    }
+
+    /** Filas [sucursalId, nombre, total, cantidad, sin cotización]. */
+    private static List<VentaPorSucursal> sucursales(List<Object[]> filas, MonedaDeSalida salida) {
+        exigirCotizaciones(filas, 4, salida);
+        return filas.stream().map(f -> {
+            VentaPorSucursal v = new VentaPorSucursal();
+            v.setSucId(entero(f[0]));
+            v.setNombre(texto(f[1]));
             v.setTotal(salida.redondear(decimal(f[2])));
             v.setCantidadVentas(decimal(f[3]));
             return v;

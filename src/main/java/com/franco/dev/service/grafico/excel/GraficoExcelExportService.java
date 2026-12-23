@@ -28,7 +28,8 @@ public class GraficoExcelExportService {
     /** Los que ya convierten venta por venta (#807); los demás siguen solo en guaraníes. */
     private static final Set<GraficoExcelTipo> EN_OTRA_MONEDA = EnumSet.of(
             GraficoExcelTipo.VENTA_CIUDAD, GraficoExcelTipo.VENTA_SUCURSAL,
-            GraficoExcelTipo.VENTA_FUNCIONARIO, GraficoExcelTipo.VENTAS_HORA);
+            GraficoExcelTipo.VENTA_FUNCIONARIO, GraficoExcelTipo.VENTAS_HORA,
+            GraficoExcelTipo.FORMA_PAGO, GraficoExcelTipo.PRODUCTOS_VENDIDOS, GraficoExcelTipo.DELIVERY_SUCURSAL);
 
     private final GraficoAggregationService graficoAggregationService;
     private final GraficoDesgloseBarraExcelExporter desgloseBarraExcelExporter;
@@ -54,15 +55,15 @@ public class GraficoExcelExportService {
             case VENTA_SUCURSAL:
                 return exportarSucursal(filtros, periodos, salida);
             case DELIVERY_SUCURSAL:
-                return exportarDeliverySucursal(filtros, periodos);
+                return exportarDeliverySucursal(filtros, periodos, salida);
             case VENTA_FUNCIONARIO:
                 return exportarFuncionario(filtros, input, periodos, salida);
             case FORMA_PAGO:
-                return exportarFormaPago(filtros, input, periodos);
+                return exportarFormaPago(filtros, input, periodos, salida);
             case GASTO_CATEGORIA:
                 return exportarGastoCategoria(filtros, input, periodos);
             case PRODUCTOS_VENDIDOS:
-                return exportarProductos(filtros, input, periodos);
+                return exportarProductos(filtros, input, periodos, salida);
             case INGRESO_GASTO:
                 return exportarIngresoGasto(filtros, input);
             case VENTAS_HORA:
@@ -106,9 +107,10 @@ public class GraficoExcelExportService {
         );
     }
 
-    private byte[] exportarDeliverySucursal(GraficoExcelFiltrosContext filtros, List<PeriodoGraficoInput> periodos)
+    private byte[] exportarDeliverySucursal(GraficoExcelFiltrosContext filtros, List<PeriodoGraficoInput> periodos,
+                                            MonedaDeSalida salida)
             throws IOException {
-        List<GraficoDesgloseFila> filas = graficoAggregationService.deliveryPorSucursalMulti(periodos).stream()
+        List<GraficoDesgloseFila> filas = graficoAggregationService.deliveryPorSucursalMulti(periodos, salida).stream()
                 .map(GraficoDesgloseFila::desdeSucursal)
                 .collect(Collectors.toList());
         return desgloseBarraExcelExporter.exportar(
@@ -165,11 +167,13 @@ public class GraficoExcelExportService {
     private byte[] exportarFormaPago(
             GraficoExcelFiltrosContext filtros,
             GraficoExcelExportInput input,
-            List<PeriodoGraficoInput> periodos
+            List<PeriodoGraficoInput> periodos,
+            MonedaDeSalida salida
     ) throws IOException {
         List<GraficoDesgloseFila> filas = graficoAggregationService.formaPagoEstadisticasMulti(
                         periodos,
-                        input.getSucIds())
+                        input.getSucIds(),
+                        salida)
                 .stream()
                 .filter(item -> item.getCantidadTransacciones() != null
                         && item.getCantidadTransacciones() > 0)
@@ -211,7 +215,8 @@ public class GraficoExcelExportService {
     private byte[] exportarProductos(
             GraficoExcelFiltrosContext filtros,
             GraficoExcelExportInput input,
-            List<PeriodoGraficoInput> periodos
+            List<PeriodoGraficoInput> periodos,
+            MonedaDeSalida salida
     ) throws IOException {
         int limit = input.getLimit() != null && input.getLimit() > 0 ? input.getLimit() : 10;
         boolean ascendente = Boolean.TRUE.equals(input.getAscendente());
@@ -222,7 +227,8 @@ public class GraficoExcelExportService {
                         input.getFamiliaId(),
                         input.getSubfamiliaId(),
                         ascendente,
-                        input.getProductoIds())
+                        input.getProductoIds(),
+                        salida)
                 .stream()
                 .map(GraficoDesgloseFila::desdeProducto)
                 .collect(Collectors.toList());

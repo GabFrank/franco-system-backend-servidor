@@ -32,14 +32,18 @@ public final class LucroEnMonedaSql {
     private LucroEnMonedaSql() {
     }
 
-    /** Las ventas del rango, cada una con su cotización. Abre el WITH: la consulta sigue con SELECT. */
-    public static final String VENTAS =
+    /** Las cotizaciones del comercio de la moneda de salida, con desde y hasta cuándo rigió cada una. */
+    public static final String COTIZ =
             "WITH cotiz AS ( " +
             "  SELECT c.valor_en_gs AS valor, c.creado_en AS desde, " +
             "         LEAD(c.creado_en) OVER (ORDER BY c.creado_en, c.id) AS hasta " +
             "  FROM financiero.cambio c " +
             "  WHERE c.moneda_id = :salidaId AND c.activo IS NOT FALSE AND c.valor_en_gs > 0 " +
-            "), ventas AS ( " +
+            ") ";
+
+    /** Las ventas del rango, cada una con su cotización. Abre el WITH: la consulta sigue con SELECT. */
+    public static final String VENTAS = COTIZ +
+            ", ventas AS ( " +
             "  SELECT v.id, v.sucursal_id, v.usuario_id, v.cobro_id, v.total_gs, v.total_moneda, v.creado_en, " +
             "         (v.moneda_id = :salidaId AND v.cotizacion > 0) AS en_salida, " +
             "         CASE WHEN v.moneda_id = :salidaId AND v.cotizacion > 0 THEN v.cotizacion ELSE k.valor END AS cotiz " +

@@ -31,7 +31,7 @@ input GraficoExcelExportInput {
     subfamiliaId: ID
     ascendente: Boolean
     productoIds: [ID]
-    "Solo en los gráficos de ventas (ciudad, sucursal, funcionario y hora). Sin valor: guaraníes."
+    "No está en ingresos vs gastos ni en gastos por categoría. Sin valor: guaraníes."
     monedaSalidaId: ID
 }
 
@@ -168,6 +168,7 @@ extend type Query {
     formaPagoEstadisticasMulti(
         periodos: [PeriodoGraficoInput!]!
         sucIds: [ID]
+        monedaSalidaId: ID
     ): [FormaPagoEstadistica!]!
 
     gastosPorCategoriaMulti(
@@ -182,6 +183,7 @@ extend type Query {
 
     deliveryPorSucursalMulti(
         periodos: [PeriodoGraficoInput!]!
+        monedaSalidaId: ID
     ): [VentaPorSucursal!]!
 
     ventasPorCiudadMulti(
@@ -202,6 +204,7 @@ extend type Query {
         subfamiliaId: ID
         ascendente: Boolean
         productoIds: [ID]
+        monedaSalidaId: ID
     ): [ProductoVendidoEstadistica!]!
 
     ingresosGastosPorMesMulti(

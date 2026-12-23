@@ -9,6 +9,8 @@ import com.franco.dev.graphql.operaciones.dto.EvolucionCostoResponse;
 import com.franco.dev.graphql.operaciones.dto.RankingInflacionItem;
 import com.franco.dev.graphql.operaciones.dto.ProductoVentaPorPeriodo;
 import com.franco.dev.graphql.operaciones.input.VentaItemInput;
+import com.franco.dev.service.financiero.MonedaDeSalida;
+import com.franco.dev.service.financiero.MonedaDeSalidaService;
 import com.franco.dev.service.operaciones.VentaItemService;
 import com.franco.dev.service.operaciones.VentaService;
 import com.franco.dev.service.productos.PrecioPorSucursalService;
@@ -49,6 +51,9 @@ public class VentaItemGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
 
     @Autowired
     private PrecioPorSucursalService precioPorSucursalService;
+
+    @Autowired
+    private MonedaDeSalidaService monedaDeSalidaService;
 
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
@@ -117,7 +122,7 @@ public class VentaItemGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
 
     public List<ProductoVendidoEstadistica> productosMasVendidos(String inicio, String fin, Integer limit,
             Long sucursalId, Long familiaId, Long subfamiliaId, Boolean ascendente, Long productoId,
-            List<Long> productoIds) {
+            List<Long> productoIds, Long monedaSalidaId) {
         if (limit == null)
             limit = 10;
         LocalDateTime fechaInicio = null;
@@ -135,11 +140,12 @@ public class VentaItemGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
                 : null;
 
         return service.obtenerProductosMasVendidos(fechaInicio, fechaFin, limit, sucursalId, familiaId, subfamiliaId,
-                ascendente, productoId, idsFiltro != null && !idsFiltro.isEmpty() ? idsFiltro : null);
+                ascendente, productoId, idsFiltro != null && !idsFiltro.isEmpty() ? idsFiltro : null,
+                salida(monedaSalidaId));
     }
 
     public List<ProductoVentaPorPeriodo> ventasProductoPorDia(String inicio, String fin, Long productoId,
-            Long sucursalId) {
+            Long sucursalId, Long monedaSalidaId) {
         LocalDateTime fechaInicio = null;
         LocalDateTime fechaFin = null;
 
@@ -150,11 +156,12 @@ public class VentaItemGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
             fechaFin = LocalDateTime.parse(fin, DATE_FORMATTER);
         }
 
-        return service.obtenerVentasProductoPorDia(fechaInicio, fechaFin, productoId, sucursalId);
+        return service.obtenerVentasProductoPorDia(fechaInicio, fechaFin, productoId, sucursalId,
+                salida(monedaSalidaId));
     }
 
     public List<ProductoVentaPorPeriodo> ventasProductoPorMes(String inicio, String fin, Long productoId,
-            Long sucursalId) {
+            Long sucursalId, Long monedaSalidaId) {
         LocalDateTime fechaInicio = null;
         LocalDateTime fechaFin = null;
 
@@ -165,7 +172,13 @@ public class VentaItemGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
             fechaFin = LocalDateTime.parse(fin, DATE_FORMATTER);
         }
 
-        return service.obtenerVentasProductoPorMes(fechaInicio, fechaFin, productoId, sucursalId);
+        return service.obtenerVentasProductoPorMes(fechaInicio, fechaFin, productoId, sucursalId,
+                salida(monedaSalidaId));
+    }
+
+    /** null = la moneda de la empresa: el gráfico de siempre (#807). */
+    private MonedaDeSalida salida(Long monedaSalidaId) {
+        return monedaDeSalidaService.resolver(monedaSalidaId).orElse(null);
     }
 
     public List<ProductoCompraPorPeriodo> comprasProductoPorDia(String inicio, String fin, Long productoId,

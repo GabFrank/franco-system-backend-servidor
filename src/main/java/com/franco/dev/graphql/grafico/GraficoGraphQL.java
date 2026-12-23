@@ -63,9 +63,10 @@ public class GraficoGraphQL implements GraphQLQueryResolver {
 
     public List<FormaPagoEstadistica> formaPagoEstadisticasMulti(
             List<PeriodoGraficoInput> periodos,
-            List<Long> sucIds) {
+            List<Long> sucIds,
+            Long monedaSalidaId) {
         securityService.requireAnyRole("ADMIN");
-        return graficoAggregationService.formaPagoEstadisticasMulti(periodos, sucIds);
+        return graficoAggregationService.formaPagoEstadisticasMulti(periodos, sucIds, salida(monedaSalidaId));
     }
 
     public List<GastoPorCategoria> gastosPorCategoriaMulti(
@@ -80,9 +81,9 @@ public class GraficoGraphQL implements GraphQLQueryResolver {
         return graficoAggregationService.ventasPorSucursalMulti(periodos, salida(monedaSalidaId));
     }
 
-    public List<VentaPorSucursal> deliveryPorSucursalMulti(List<PeriodoGraficoInput> periodos) {
+    public List<VentaPorSucursal> deliveryPorSucursalMulti(List<PeriodoGraficoInput> periodos, Long monedaSalidaId) {
         securityService.requireAnyRole("ADMIN");
-        return graficoAggregationService.deliveryPorSucursalMulti(periodos);
+        return graficoAggregationService.deliveryPorSucursalMulti(periodos, salida(monedaSalidaId));
     }
 
     public List<VentaPorCiudad> ventasPorCiudadMulti(List<PeriodoGraficoInput> periodos, Long monedaSalidaId) {
@@ -97,10 +98,11 @@ public class GraficoGraphQL implements GraphQLQueryResolver {
             Long familiaId,
             Long subfamiliaId,
             Boolean ascendente,
-            List<Long> productoIds) {
+            List<Long> productoIds,
+            Long monedaSalidaId) {
         securityService.requireAnyRole("ADMIN");
         return graficoAggregationService.productosMasVendidosMulti(
-                periodos, sucIds, limit, familiaId, subfamiliaId, ascendente, productoIds);
+                periodos, sucIds, limit, familiaId, subfamiliaId, ascendente, productoIds, salida(monedaSalidaId));
     }
 
     public List<IngresoGastoSerieGrafico> ingresosGastosPorMesMulti(

@@ -107,8 +107,8 @@ extend type Query {
     ventasProductoPorMes(inicio: String, fin: String, productoId: ID!, sucursalId: ID, monedaSalidaId: ID): [ProductoVentaPorPeriodo]
     comprasProductoPorDia(inicio: String, fin: String, productoId: ID!, sucursalId: ID): [ProductoCompraPorPeriodo]
     comprasProductoPorMes(inicio: String, fin: String, productoId: ID!, sucursalId: ID): [ProductoCompraPorPeriodo]
-    evolucionCostoProducto(inicio: String, fin: String, productoId: ID!, sucursalId: ID, agrupacion: String): EvolucionCostoResponse
-    rankingInflacionCosto(inicio: String, fin: String, sucursalId: ID, familiaId: ID, limit: Int, orden: String): [RankingInflacionItem]
+    evolucionCostoProducto(inicio: String, fin: String, productoId: ID!, sucursalId: ID, agrupacion: String, monedaSalidaId: ID): EvolucionCostoResponse
+    rankingInflacionCosto(inicio: String, fin: String, sucursalId: ID, familiaId: ID, limit: Int, orden: String, monedaSalidaId: ID): [RankingInflacionItem]
 }
 
 extend type Mutation {

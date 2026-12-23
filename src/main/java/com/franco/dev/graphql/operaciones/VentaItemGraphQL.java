@@ -212,7 +212,7 @@ public class VentaItemGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
     }
 
     public EvolucionCostoResponse evolucionCostoProducto(String inicio, String fin, Long productoId,
-            Long sucursalId, String agrupacion) {
+            Long sucursalId, String agrupacion, Long monedaSalidaId) {
         seg.requireSuperusuario(); // costos: solo ADMIN, como el menú de Gráficos (#730)
         LocalDateTime fechaInicio = null;
         LocalDateTime fechaFin = null;
@@ -224,11 +224,12 @@ public class VentaItemGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
             fechaFin = LocalDateTime.parse(fin, DATE_FORMATTER);
         }
 
-        return service.obtenerEvolucionCostoProducto(fechaInicio, fechaFin, productoId, sucursalId, agrupacion);
+        return service.obtenerEvolucionCostoProducto(fechaInicio, fechaFin, productoId, sucursalId, agrupacion,
+                salida(monedaSalidaId));
     }
 
     public List<RankingInflacionItem> rankingInflacionCosto(String inicio, String fin, Long sucursalId,
-            Long familiaId, Integer limit, String orden) {
+            Long familiaId, Integer limit, String orden, Long monedaSalidaId) {
         seg.requireSuperusuario(); // costos: solo ADMIN, como el menú de Gráficos (#730)
         LocalDateTime fechaInicio = null;
         LocalDateTime fechaFin = null;
@@ -240,6 +241,7 @@ public class VentaItemGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
             fechaFin = LocalDateTime.parse(fin, DATE_FORMATTER);
         }
 
-        return service.obtenerRankingInflacionCosto(fechaInicio, fechaFin, sucursalId, familiaId, limit, orden);
+        return service.obtenerRankingInflacionCosto(fechaInicio, fechaFin, sucursalId, familiaId, limit, orden,
+                salida(monedaSalidaId));
     }
 }

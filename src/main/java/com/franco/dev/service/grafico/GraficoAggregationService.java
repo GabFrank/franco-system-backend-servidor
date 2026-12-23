@@ -116,7 +116,8 @@ public class GraficoAggregationService {
 
     public List<GastoPorCategoria> gastosPorCategoriaMulti(
             List<PeriodoGraficoInput> periodos,
-            List<Long> sucIds) {
+            List<Long> sucIds,
+            MonedaDeSalida salida) {
         periodos = validarPeriodos(periodos);
         boolean multiPeriodo = esMultiPeriodo(periodos);
         // Con servidor: los gastos pagados desde la caja mayor viven en la sucursal 0.
@@ -127,10 +128,9 @@ public class GraficoAggregationService {
         for (PeriodoGraficoInput periodo : periodos) {
             Integer anio = extraerAnho(periodo.getInicio());
             for (Long sucId : sucursales) {
-                List<GastoPorCategoria> items = gastoService.gastosPorCategoria(
-                        periodo.getInicio(),
-                        periodo.getFin(),
-                        sucId);
+                List<GastoPorCategoria> items = salida != null
+                        ? gastoService.gastosPorCategoriaEnMoneda(periodo.getInicio(), periodo.getFin(), sucId, salida)
+                        : gastoService.gastosPorCategoria(periodo.getInicio(), periodo.getFin(), sucId);
                 acumularGastosPorCategoria(mapa, items, periodo.getEtiqueta(), multiPeriodo, anio);
             }
         }
@@ -320,7 +320,8 @@ public class GraficoAggregationService {
 
     public List<IngresoGastoSerieGrafico> ingresosGastosPorMesMulti(
             List<Integer> anios,
-            List<Long> sucIds) {
+            List<Long> sucIds,
+            MonedaDeSalida salida) {
         if (anios == null || anios.isEmpty()) {
             throw new IllegalArgumentException("Se requiere al menos un año");
         }
@@ -333,8 +334,12 @@ public class GraficoAggregationService {
                 serie.setAnio(anio);
                 serie.setSucId(sucId);
                 serie.setSucursalNombre(resolverNombreSucursal(sucId));
-                serie.setIngresos(ventaService.ventasPorMes(anio, sucId));
-                serie.setGastos(gastoService.gastosPorMes(anio, sucId));
+                serie.setIngresos(salida != null
+                        ? ventasEnMonedaService.ingresosPorMes(anio, sucId, salida)
+                        : ventaService.ventasPorMes(anio, sucId));
+                serie.setGastos(salida != null
+                        ? gastoService.gastosPorMesEnMoneda(anio, sucId, salida)
+                        : gastoService.gastosPorMes(anio, sucId));
                 series.add(serie);
             }
         }

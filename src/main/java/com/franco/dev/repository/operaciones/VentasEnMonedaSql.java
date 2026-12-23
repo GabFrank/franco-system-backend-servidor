@@ -53,4 +53,30 @@ public final class VentasEnMonedaSql {
     /** Ventas que no se pueden convertir, para {@link #JOIN_COTIZ}. */
     public static final String VENTAS_SIN_COTIZACION =
             "COUNT(DISTINCT (v.id, v.sucursal_id)) FILTER (WHERE " + COTIZ_DE_LA_VENTA + " IS NULL)";
+
+    // Ingresos vs Gastos: un año entero son millones de cobros, y el JOIN por rango los compara contra todas
+    // las cotizaciones (39 s en bodega). Acá la vigente se busca por bisección (14 s; en guaraníes, 11 s).
+
+    /** Abre la consulta: las cotizaciones del comercio, ordenadas, en dos arreglos. */
+    public static final String COTIZACIONES_EN_ARREGLO = LucroEnMonedaSql.COTIZ +
+            ", ks AS ( " +
+            "  SELECT array_agg(CAST(desde AS timestamp) ORDER BY desde) AS desdes, " +
+            "         array_agg(valor ORDER BY desde) AS valores " +
+            "  FROM cotiz WHERE hasta IS NULL OR hasta > desde " +
+            ") ";
+
+    /** La cotización de la venta v, con {@code ks} en el FROM; NULL si no había ninguna. */
+    private static final String COTIZ_BISECCION =
+            "(CASE WHEN " + EN_SALIDA + " THEN v.cotizacion " +
+            "  ELSE ks.valores[width_bucket(CAST(v.creado_en AS timestamp), ks.desdes)] END)";
+
+    /** Un cobro cd de la venta v, con el vuelto restando: lo cobrado en la moneda de salida, tal cual. */
+    public static final String MONTO_COBRO =
+            "(CASE WHEN cd.pago = true THEN cd.valor ELSE -ABS(cd.valor) END) " +
+            "* (CASE WHEN cd.moneda_id = :salidaId THEN 1 ELSE COALESCE(cd.cambio, 1) / " + COTIZ_BISECCION + " END)";
+
+    /** Ventas con algún cobro que no se puede convertir. */
+    public static final String COBROS_SIN_COTIZACION =
+            "COUNT(DISTINCT (v.id, v.sucursal_id)) FILTER (WHERE cd.moneda_id IS DISTINCT FROM :salidaId " +
+            "  AND " + COTIZ_BISECCION + " IS NULL)";
 }

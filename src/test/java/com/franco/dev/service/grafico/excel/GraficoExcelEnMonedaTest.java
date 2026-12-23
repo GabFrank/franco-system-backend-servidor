@@ -1,8 +1,11 @@
 package com.franco.dev.service.grafico.excel;
 
+import com.franco.dev.domain.financiero.GastoPorCategoria;
 import com.franco.dev.domain.financiero.Moneda;
+import com.franco.dev.domain.grafico.IngresoGastoSerieGrafico;
 import com.franco.dev.domain.grafico.VentasPorHoraSerieGrafico;
 import com.franco.dev.domain.operaciones.VentaPorHora;
+import com.franco.dev.domain.operaciones.VentaPorMes;
 import com.franco.dev.domain.operaciones.VentaPorSucursal;
 import com.franco.dev.graphql.grafico.input.GraficoExcelExportInput;
 import com.franco.dev.graphql.grafico.input.PeriodoGraficoInput;
@@ -24,8 +27,6 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -159,12 +160,38 @@ class GraficoExcelEnMonedaTest {
         }
     }
 
-    /** Sin esto el Excel saldría en guaraníes habiendo pedido dólares. */
     @Test
-    void un_grafico_que_todavia_no_convierte_rechaza_la_moneda() {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> service.exportar(GraficoExcelTipo.GASTO_CATEGORIA, input(3L)));
-        assertTrue(e.getMessage().contains("US$"));
-        verifyNoInteractions(aggregation);
+    void gastos_por_categoria_en_dolares() throws Exception {
+        GastoPorCategoria g = new GastoPorCategoria();
+        g.setCategoria("FLETE");
+        g.setCantidad(2L);
+        g.setTotal(4.75);
+        when(aggregation.gastosPorCategoriaMulti(any(), any(), eq(dolar))).thenReturn(Collections.singletonList(g));
+
+        esperar(GraficoExcelTipo.GASTO_CATEGORIA, "Gastos por Categoría en US$");
+    }
+
+    @Test
+    void ingresos_y_gastos_en_dolares() throws Exception {
+        VentaPorMes v = new VentaPorMes();
+        v.setMes(1);
+        v.setTotal(4.75);
+        v.setCantidad(3L);
+        IngresoGastoSerieGrafico serie = new IngresoGastoSerieGrafico();
+        serie.setIngresos(Collections.singletonList(v));
+        when(aggregation.ingresosGastosPorMesMulti(any(), any(), eq(dolar))).thenReturn(Collections.singletonList(serie));
+        GraficoExcelExportInput i = input(3L);
+        i.setAnios(Collections.singletonList(2026));
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(
+                service.exportar(GraficoExcelTipo.INGRESO_GASTO, i)))) {
+            XSSFSheet s = wb.getSheetAt(0);
+            int datos = GraficoExcelWorkbookSupport.filaInicioTablas() + 1;
+            assertEquals("Ingresos vs Gastos en US$", celda(s, 0, 0).getStringCellValue());
+            assertEquals(4.75, celda(s, datos, 1).getNumericCellValue(), 0.001);
+            assertEquals("#,##0.00", celda(s, datos, 1).getCellStyle().getDataFormatString());
+            assertEquals("#,##0.00", celda(s, datos, 9).getCellStyle().getDataFormatString(), "gastos del detalle");
+            assertEquals("#,##0", celda(s, datos, 8).getCellStyle().getDataFormatString(), "la cantidad sigue entera");
+        }
     }
 }

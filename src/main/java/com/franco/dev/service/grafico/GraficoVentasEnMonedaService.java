@@ -3,6 +3,7 @@ package com.franco.dev.service.grafico;
 import com.franco.dev.domain.operaciones.VentaPorCiudad;
 import com.franco.dev.domain.operaciones.VentaPorFuncionario;
 import com.franco.dev.domain.operaciones.VentaPorHora;
+import com.franco.dev.domain.operaciones.VentaPorMes;
 import com.franco.dev.domain.operaciones.VentaPorSucursal;
 import com.franco.dev.repository.operaciones.DeliveryRepository;
 import com.franco.dev.repository.operaciones.VentaRepository;
@@ -104,6 +105,24 @@ public class GraficoVentasEnMonedaService {
             v.setHora(((Number) f[0]).intValue());
             v.setTotal(salida.redondear(decimal(f[1])));
             v.setCantidad(entero(f[2]));
+            return v;
+        }).collect(Collectors.toList());
+    }
+
+    /** Los ingresos del gráfico Ingresos vs Gastos: lo cobrado en cada mes del año. {@code sucId} null = todas. */
+    public List<VentaPorMes> ingresosPorMes(Integer anio, Long sucId, MonedaDeSalida salida) {
+        List<Object[]> filas = ventaRepository.ventasPorMesEnMoneda(
+                salida.getMonedaId(), LocalDateTime.of(anio, 1, 1, 0, 0), LocalDateTime.of(anio, 12, 31, 23, 59, 59),
+                sucId != null, sucId != null ? sucId : -1L);
+        exigirCotizaciones(filas, 6, salida);
+        return filas.stream().map(f -> {
+            VentaPorMes v = new VentaPorMes();
+            v.setMes(((Number) f[0]).intValue());
+            v.setTotal(salida.redondear(decimal(f[1])));
+            v.setCantidad(entero(f[2]));
+            v.setEfvo(salida.redondear(decimal(f[3])));
+            v.setTarjeta(salida.redondear(decimal(f[4])));
+            v.setOtros(salida.redondear(decimal(f[5])));
             return v;
         }).collect(Collectors.toList());
     }

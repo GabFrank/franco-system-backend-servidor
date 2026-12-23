@@ -1,10 +1,14 @@
 package com.franco.dev.service.grafico;
 
+import com.franco.dev.domain.financiero.GastoPorCategoria;
+import com.franco.dev.domain.financiero.GastoPorMes;
 import com.franco.dev.domain.financiero.Moneda;
+import com.franco.dev.domain.grafico.IngresoGastoSerieGrafico;
 import com.franco.dev.domain.grafico.VentasPorHoraSerieGrafico;
 import com.franco.dev.domain.operaciones.VentaPorCiudad;
 import com.franco.dev.domain.operaciones.VentaPorFuncionario;
 import com.franco.dev.domain.operaciones.VentaPorHora;
+import com.franco.dev.domain.operaciones.VentaPorMes;
 import com.franco.dev.domain.operaciones.VentaPorSucursal;
 import com.franco.dev.graphql.financiero.dto.FormaPagoEstadistica;
 import com.franco.dev.graphql.grafico.input.PeriodoGraficoInput;
@@ -36,6 +40,7 @@ class GraficoAggregationEnMonedaTest {
     private VentaService ventaService;
     private CobroDetalleService cobroDetalleService;
     private VentaItemService ventaItemService;
+    private GastoService gastoService;
     private DeliveryService deliveryService;
     private GraficoVentasEnMonedaService enMoneda;
     private GraficoAggregationService service;
@@ -47,9 +52,10 @@ class GraficoAggregationEnMonedaTest {
         enMoneda = mock(GraficoVentasEnMonedaService.class);
         cobroDetalleService = mock(CobroDetalleService.class);
         ventaItemService = mock(VentaItemService.class);
+        gastoService = mock(GastoService.class);
         deliveryService = mock(DeliveryService.class);
         service = new GraficoAggregationService(ventaService, cobroDetalleService,
-                ventaItemService, mock(GastoService.class), mock(SucursalService.class),
+                ventaItemService, gastoService, mock(SucursalService.class),
                 deliveryService, enMoneda);
         Moneda m = new Moneda();
         m.setId(3L);
@@ -163,6 +169,45 @@ class GraficoAggregationEnMonedaTest {
 
         assertEquals(50000.0, service.ventasPorSucursalMulti(
                 Collections.singletonList(periodo("11")), null).get(0).getTotal());
+        verifyNoInteractions(enMoneda);
+    }
+
+    @Test
+    void gastos_por_categoria_en_moneda_con_el_servidor() {
+        GastoPorCategoria g = new GastoPorCategoria();
+        g.setCategoria("FLETE");
+        g.setTotal(12.5);
+        g.setCantidad(1L);
+        when(gastoService.gastosPorCategoriaEnMoneda(any(), any(), eq(0L), eq(dolar)))
+                .thenReturn(Collections.singletonList(g));
+
+        assertEquals(12.5, service.gastosPorCategoriaMulti(Collections.singletonList(periodo("11")),
+                Collections.singletonList(0L), dolar).get(0).getTotal());
+        verify(gastoService, never()).gastosPorCategoria(any(), any(), any());
+    }
+
+    @Test
+    void ingresos_y_gastos_en_moneda() {
+        VentaPorMes v = new VentaPorMes();
+        v.setTotal(100.5);
+        GastoPorMes g = new GastoPorMes();
+        g.setTotal(20.25);
+        when(enMoneda.ingresosPorMes(2026, 1L, dolar)).thenReturn(Collections.singletonList(v));
+        when(gastoService.gastosPorMesEnMoneda(2026, 1L, dolar)).thenReturn(Collections.singletonList(g));
+
+        IngresoGastoSerieGrafico s = service.ingresosGastosPorMesMulti(
+                Collections.singletonList(2026), Collections.singletonList(1L), dolar).get(0);
+
+        assertEquals(100.5, s.getIngresos().get(0).getTotal());
+        assertEquals(20.25, s.getGastos().get(0).getTotal());
+        verifyNoInteractions(ventaService);
+    }
+
+    @Test
+    void ingresos_y_gastos_sin_moneda_siguen_como_siempre() {
+        service.ingresosGastosPorMesMulti(Collections.singletonList(2026), Collections.singletonList(1L), null);
+        verify(ventaService).ventasPorMes(2026, 1L);
+        verify(gastoService).gastosPorMes(2026, 1L);
         verifyNoInteractions(enMoneda);
     }
 }

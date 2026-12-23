@@ -13,7 +13,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
-import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -25,12 +24,6 @@ import static com.franco.dev.service.grafico.GraficoPeriodoUtil.normalizarUsuari
 @RequiredArgsConstructor
 public class GraficoExcelExportService {
 
-    /** Los que ya convierten venta por venta (#807); los demás siguen solo en guaraníes. */
-    private static final Set<GraficoExcelTipo> EN_OTRA_MONEDA = EnumSet.of(
-            GraficoExcelTipo.VENTA_CIUDAD, GraficoExcelTipo.VENTA_SUCURSAL,
-            GraficoExcelTipo.VENTA_FUNCIONARIO, GraficoExcelTipo.VENTAS_HORA,
-            GraficoExcelTipo.FORMA_PAGO, GraficoExcelTipo.PRODUCTOS_VENDIDOS, GraficoExcelTipo.DELIVERY_SUCURSAL);
-
     private final GraficoAggregationService graficoAggregationService;
     private final GraficoDesgloseBarraExcelExporter desgloseBarraExcelExporter;
     private final GraficoIngresoGastoExcelExporter ingresoGastoExcelExporter;
@@ -41,9 +34,6 @@ public class GraficoExcelExportService {
         MonedaDeSalida salida = monedaDeSalidaService
                 .resolver(input != null ? input.getMonedaSalidaId() : null)
                 .orElse(null);
-        if (salida != null && !EN_OTRA_MONEDA.contains(tipo)) {
-            throw new IllegalArgumentException("Este gráfico todavía no se puede exportar en " + salida.getEtiqueta());
-        }
         GraficoExcelFiltrosContext filtros = construirFiltros(tipo, input, salida);
         List<PeriodoGraficoInput> periodos = input != null && input.getPeriodos() != null
                 ? input.getPeriodos()
@@ -61,11 +51,11 @@ public class GraficoExcelExportService {
             case FORMA_PAGO:
                 return exportarFormaPago(filtros, input, periodos, salida);
             case GASTO_CATEGORIA:
-                return exportarGastoCategoria(filtros, input, periodos);
+                return exportarGastoCategoria(filtros, input, periodos, salida);
             case PRODUCTOS_VENDIDOS:
                 return exportarProductos(filtros, input, periodos, salida);
             case INGRESO_GASTO:
-                return exportarIngresoGasto(filtros, input);
+                return exportarIngresoGasto(filtros, input, salida);
             case VENTAS_HORA:
                 return exportarVentasHora(filtros, input, periodos, salida);
             default:
@@ -193,11 +183,13 @@ public class GraficoExcelExportService {
     private byte[] exportarGastoCategoria(
             GraficoExcelFiltrosContext filtros,
             GraficoExcelExportInput input,
-            List<PeriodoGraficoInput> periodos
+            List<PeriodoGraficoInput> periodos,
+            MonedaDeSalida salida
     ) throws IOException {
         List<GraficoDesgloseFila> filas = graficoAggregationService.gastosPorCategoriaMulti(
                         periodos,
-                        input.getSucIds())
+                        input.getSucIds(),
+                        salida)
                 .stream()
                 .map(GraficoDesgloseFila::desdeGastoCategoria)
                 .collect(Collectors.toList());
@@ -243,7 +235,8 @@ public class GraficoExcelExportService {
         );
     }
 
-    private byte[] exportarIngresoGasto(GraficoExcelFiltrosContext filtros, GraficoExcelExportInput input)
+    private byte[] exportarIngresoGasto(GraficoExcelFiltrosContext filtros, GraficoExcelExportInput input,
+                                        MonedaDeSalida salida)
             throws IOException {
         List<Integer> anios = input.getAnios();
         if (anios == null || anios.isEmpty()) {
@@ -251,7 +244,8 @@ public class GraficoExcelExportService {
         }
         List<IngresoGastoSerieGrafico> series = graficoAggregationService.ingresosGastosPorMesMulti(
                 anios,
-                input.getSucIds()
+                input.getSucIds(),
+                salida
         );
         return ingresoGastoExcelExporter.exportar(filtros, series);
     }

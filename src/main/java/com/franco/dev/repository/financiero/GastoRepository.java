@@ -55,36 +55,39 @@ public interface GastoRepository extends HelperRepository<Gasto, EmbebedPrimaryK
 
         @Query(value = "SELECT " +
                         "COALESCE(tg.descripcion, 'Sin Categoría'), " +
-                        "SUM(COALESCE(g.retiro_gs, 0) - COALESCE(g.vuelto_gs, 0)), COUNT(g.id) " +
+                        GastoEnGsSql.TOTAL + ", COUNT(g.id) " +
                         "FROM financiero.gasto g " +
                         "LEFT JOIN financiero.tipo_gasto tg ON g.tipo_gasto_id = tg.id " +
+                        GastoEnGsSql.COTIZACIONES +
                         "WHERE g.creado_en BETWEEN :inicio AND :fin " +
                         "AND g.sucursal_id = :sucId " +
                         "AND g.activo = true " +
                         "AND (g.cancelado IS NOT TRUE) " +
                         "GROUP BY tg.descripcion " +
-                        "ORDER BY SUM(COALESCE(g.retiro_gs, 0)) DESC", nativeQuery = true)
+                        "ORDER BY 2 DESC", nativeQuery = true)
         List<Object[]> gastosPorCategoria(
                         @Param("inicio") LocalDateTime inicio,
                         @Param("fin") LocalDateTime fin, @Param("sucId") Long sucId);
 
         @Query(value = "SELECT " +
                         "COALESCE(tg.descripcion, 'Sin Categoría'), " +
-                        "SUM(COALESCE(g.retiro_gs, 0) - COALESCE(g.vuelto_gs, 0)), COUNT(g.id) " +
+                        GastoEnGsSql.TOTAL + ", COUNT(g.id) " +
                         "FROM financiero.gasto g " +
                         "LEFT JOIN financiero.tipo_gasto tg ON g.tipo_gasto_id = tg.id " +
+                        GastoEnGsSql.COTIZACIONES +
                         "WHERE g.creado_en BETWEEN :inicio AND :fin " +
                         "AND g.activo = true " +
                         "AND (g.cancelado IS NOT TRUE) " +
                         "GROUP BY tg.descripcion " +
-                        "ORDER BY SUM(COALESCE(g.retiro_gs, 0)) DESC", nativeQuery = true)
+                        "ORDER BY 2 DESC", nativeQuery = true)
         List<Object[]> gastosPorCategoriaSinSucursal(
                         @Param("inicio") LocalDateTime inicio,
                         @Param("fin") LocalDateTime fin);
 
-        @Query(value = "SELECT CAST(extract(month from g.creado_en) as integer), SUM(COALESCE(g.retiro_gs, 0) - COALESCE(g.vuelto_gs, 0)), COUNT(g.id) "
+        @Query(value = "SELECT CAST(extract(month from g.creado_en) as integer), " + GastoEnGsSql.TOTAL + ", COUNT(g.id) "
                         +
                         "FROM financiero.gasto g " +
+                        GastoEnGsSql.COTIZACIONES +
                         "WHERE g.creado_en BETWEEN :inicio AND :fin " +
                         "AND g.sucursal_id = :sucId " +
                         "AND g.activo = true " +
@@ -94,9 +97,10 @@ public interface GastoRepository extends HelperRepository<Gasto, EmbebedPrimaryK
         List<Object[]> gastosPorMes(@Param("inicio") LocalDateTime inicio,
                         @Param("fin") LocalDateTime fin, @Param("sucId") Long sucId);
 
-        @Query(value = "SELECT CAST(extract(month from g.creado_en) as integer), SUM(COALESCE(g.retiro_gs, 0) - COALESCE(g.vuelto_gs, 0)), COUNT(g.id) "
+        @Query(value = "SELECT CAST(extract(month from g.creado_en) as integer), " + GastoEnGsSql.TOTAL + ", COUNT(g.id) "
                         +
                         "FROM financiero.gasto g " +
+                        GastoEnGsSql.COTIZACIONES +
                         "WHERE g.creado_en BETWEEN :inicio AND :fin " +
                         "AND g.activo = true " +
                         "AND (g.cancelado IS NOT TRUE) " +

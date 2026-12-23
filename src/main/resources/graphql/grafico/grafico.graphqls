@@ -31,6 +31,8 @@ input GraficoExcelExportInput {
     subfamiliaId: ID
     ascendente: Boolean
     productoIds: [ID]
+    "Solo en los gráficos de ventas (ciudad, sucursal, funcionario y hora). Sin valor: guaraníes."
+    monedaSalidaId: ID
 }
 
 type DesglosePeriodoGrafico {
@@ -159,6 +161,8 @@ extend type Query {
         periodos: [PeriodoGraficoInput!]!
         sucIds: [ID]
         usuarioIds: [ID]
+        "Moneda de salida: cada venta con su cotización. Sin valor: guaraníes."
+        monedaSalidaId: ID
     ): [VentaPorFuncionario!]!
 
     formaPagoEstadisticasMulti(
@@ -173,6 +177,7 @@ extend type Query {
 
     ventasPorSucursalMulti(
         periodos: [PeriodoGraficoInput!]!
+        monedaSalidaId: ID
     ): [VentaPorSucursal!]!
 
     deliveryPorSucursalMulti(
@@ -181,6 +186,7 @@ extend type Query {
 
     ventasPorCiudadMulti(
         periodos: [PeriodoGraficoInput!]!
+        monedaSalidaId: ID
     ): [VentaPorCiudad!]!
 
     exportarGraficoExcel(
@@ -206,6 +212,7 @@ extend type Query {
     ventasPorHoraMulti(
         periodos: [PeriodoGraficoInput!]!
         sucIds: [ID]
+        monedaSalidaId: ID
     ): [VentasPorHoraSerieGrafico!]!
 
     "Convenios (ventas a crédito) por sucursal y comparación contra la base de cada filial. Fechas yyyy-MM-dd, ambas inclusive."

@@ -38,7 +38,8 @@ class ProductosMasVendidosPorSucursalTest {
                 ventaItemService,
                 mock(GastoService.class),
                 sucursalService,
-                mock(DeliveryService.class));
+                mock(DeliveryService.class),
+                mock(GraficoVentasEnMonedaService.class));
         when(sucursalService.findById(anyLong())).thenAnswer(inv -> {
             Sucursal s = new Sucursal();
             s.setNombre("SUC " + inv.getArgument(0));

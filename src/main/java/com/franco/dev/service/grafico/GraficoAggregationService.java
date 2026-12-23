@@ -14,6 +14,7 @@ import com.franco.dev.graphql.grafico.input.PeriodoGraficoInput;
 import com.franco.dev.graphql.operaciones.dto.ProductoVendidoEstadistica;
 import com.franco.dev.service.empresarial.SucursalService;
 import com.franco.dev.service.financiero.GastoService;
+import com.franco.dev.service.financiero.MonedaDeSalida;
 import com.franco.dev.service.operaciones.CobroDetalleService;
 import com.franco.dev.service.operaciones.DeliveryService;
 import com.franco.dev.service.operaciones.VentaItemService;
@@ -56,11 +57,14 @@ public class GraficoAggregationService {
     private final GastoService gastoService;
     private final SucursalService sucursalService;
     private final DeliveryService deliveryService;
+    private final GraficoVentasEnMonedaService ventasEnMonedaService;
 
+    /** {@code salida} null = guaraníes, el gráfico de siempre; igual en los otros tres de ventas (#807). */
     public List<VentaPorFuncionario> ventasPorFuncionarioMulti(
             List<PeriodoGraficoInput> periodos,
             List<Long> sucIds,
-            List<Long> usuarioIds) {
+            List<Long> usuarioIds,
+            MonedaDeSalida salida) {
         periodos = validarPeriodos(periodos);
         boolean multiPeriodo = esMultiPeriodo(periodos);
         List<Long> sucursales = normalizarSucIds(sucIds);
@@ -75,7 +79,8 @@ public class GraficoAggregationService {
                         periodo.getInicio(),
                         periodo.getFin(),
                         sucId,
-                        usuarios);
+                        usuarios,
+                        salida);
                 acumularVentasPorFuncionario(mapa, items, periodo.getEtiqueta(), multiPeriodo, anio);
             }
         }
@@ -131,7 +136,7 @@ public class GraficoAggregationService {
         return new ArrayList<>(mapa.values());
     }
 
-    public List<VentaPorSucursal> ventasPorSucursalMulti(List<PeriodoGraficoInput> periodos) {
+    public List<VentaPorSucursal> ventasPorSucursalMulti(List<PeriodoGraficoInput> periodos, MonedaDeSalida salida) {
         periodos = validarPeriodos(periodos);
         boolean multiPeriodo = esMultiPeriodo(periodos);
 
@@ -139,9 +144,9 @@ public class GraficoAggregationService {
 
         for (PeriodoGraficoInput periodo : periodos) {
             Integer anio = extraerAnho(periodo.getInicio());
-            List<VentaPorSucursal> items = ventaService.ventaPorSucursal(
-                    periodo.getInicio(),
-                    periodo.getFin());
+            List<VentaPorSucursal> items = salida != null
+                    ? ventasEnMonedaService.porSucursal(periodo.getInicio(), periodo.getFin(), salida)
+                    : ventaService.ventaPorSucursal(periodo.getInicio(), periodo.getFin());
             acumularVentasPorSucursal(mapa, items, periodo.getEtiqueta(), multiPeriodo, anio);
         }
 
@@ -165,7 +170,7 @@ public class GraficoAggregationService {
         return ordenarVentasPorSucursalDesc(mapa.values());
     }
 
-    public List<VentaPorCiudad> ventasPorCiudadMulti(List<PeriodoGraficoInput> periodos) {
+    public List<VentaPorCiudad> ventasPorCiudadMulti(List<PeriodoGraficoInput> periodos, MonedaDeSalida salida) {
         periodos = validarPeriodos(periodos);
         boolean multiPeriodo = esMultiPeriodo(periodos);
 
@@ -173,9 +178,9 @@ public class GraficoAggregationService {
 
         for (PeriodoGraficoInput periodo : periodos) {
             Integer anio = extraerAnho(periodo.getInicio());
-            List<VentaPorCiudad> items = ventaService.ventaPorCiudad(
-                    periodo.getInicio(),
-                    periodo.getFin());
+            List<VentaPorCiudad> items = salida != null
+                    ? ventasEnMonedaService.porCiudad(periodo.getInicio(), periodo.getFin(), salida)
+                    : ventaService.ventaPorCiudad(periodo.getInicio(), periodo.getFin());
             acumularVentasPorCiudad(mapa, items, periodo.getEtiqueta(), multiPeriodo, anio);
         }
 
@@ -334,7 +339,8 @@ public class GraficoAggregationService {
 
     public List<VentasPorHoraSerieGrafico> ventasPorHoraMulti(
             List<PeriodoGraficoInput> periodos,
-            List<Long> sucIds) {
+            List<Long> sucIds,
+            MonedaDeSalida salida) {
         periodos = validarPeriodos(periodos);
         List<Long> sucursales = normalizarSucIds(sucIds);
         List<VentasPorHoraSerieGrafico> series = new ArrayList<>();
@@ -346,7 +352,9 @@ public class GraficoAggregationService {
                 serie.setSucursalNombre(resolverNombreSucursal(sucId));
                 serie.setEtiqueta(periodo.getEtiqueta());
                 serie.setFecha(extraerFecha(periodo.getInicio()));
-                serie.setDatos(ventaService.ventasPorHora(extraerFecha(periodo.getInicio()), sucId));
+                serie.setDatos(salida != null
+                        ? ventasEnMonedaService.porHora(serie.getFecha(), sucId, salida)
+                        : ventaService.ventasPorHora(serie.getFecha(), sucId));
                 series.add(serie);
             }
         }
@@ -358,7 +366,11 @@ public class GraficoAggregationService {
             String inicio,
             String fin,
             Long sucId,
-            List<Long> usuarioIds) {
+            List<Long> usuarioIds,
+            MonedaDeSalida salida) {
+        if (salida != null) {
+            return ventasEnMonedaService.porFuncionario(inicio, fin, sucId, usuarioIds, salida);
+        }
         if (usuarioIds.isEmpty()) {
             return ventaService.ventasPorFuncionario(inicio, fin, sucId, null);
         }

@@ -6,6 +6,7 @@ import com.franco.dev.graphql.financiero.dto.FormaPagoEstadistica;
 import com.franco.dev.graphql.financiero.dto.FormaPagoMonedaDesglose;
 import com.franco.dev.repository.operaciones.CobroDetalleRepository;
 import com.franco.dev.service.CrudService;
+import com.franco.dev.service.financiero.MonedaDeSalida;
 import lombok.AllArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -14,6 +15,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -79,6 +81,25 @@ public class CobroDetalleService extends CrudService<CobroDetalle, CobroDetalleR
         } else {
             return obtenerEstadisticasFormaPago();
         }
+    }
+
+    /**
+     * En otra moneda que la de la empresa (#807); {@code sucursalId} null = todas. El desglose por moneda no
+     * se convierte: muestra lo cobrado en cada una.
+     */
+    public List<FormaPagoEstadistica> obtenerEstadisticasFormaPagoEnMoneda(
+            LocalDateTime inicio, LocalDateTime fin, Long sucursalId, MonedaDeSalida salida) {
+        boolean porSucursal = sucursalId != null && sucursalId > 0;
+        List<Long> sinFiltro = Collections.singletonList(-1L);
+        List<Object[]> filas = repository.obtenerEstadisticasFormaPagoEnMoneda(salida.getMonedaId(), inicio, fin,
+                porSucursal, porSucursal ? Collections.singletonList(sucursalId) : sinFiltro, false, sinFiltro);
+        if (!filas.isEmpty()) salida.exigirCotizaciones(((Number) filas.get(0)[4]).longValue());
+        for (Object[] fila : filas) {
+            fila[3] = BigDecimal.valueOf(salida.redondear(((Number) fila[3]).doubleValue()));
+        }
+        return transformarResultadosAEstadisticas(filas, porSucursal
+                ? repository.obtenerDesgloseMonedaFormaPagoPorFechaYSucursal(inicio, fin, sucursalId)
+                : repository.obtenerDesgloseMonedaFormaPagoPorFecha(inicio, fin));
     }
 
     private List<FormaPagoEstadistica> transformarResultadosAEstadisticas(

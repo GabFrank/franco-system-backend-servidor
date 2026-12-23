@@ -352,6 +352,17 @@ public class FuncionarioGraphQL implements GraphQLQueryResolver, GraphQLMutation
         return d != null ? d.toLocalDate() : null;
     }
 
+    /**
+     * Lista de Cargos > Asignar cargo: el mismo cargo a varios funcionarios.
+     * Cambiar el cargo es de RRHH GESTIONAR, igual que en saveFuncionario.
+     */
+    public Integer asignarCargoFuncionarios(Long cargoId, List<Long> funcionarioIds) {
+        seg.requireAnyRole("RRHH GESTIONAR");
+        com.franco.dev.domain.empresarial.Cargo cargo = cargoService.findById(cargoId)
+                .orElseThrow(() -> new graphql.GraphQLException("No existe el cargo"));
+        return service.asignarCargo(cargo, funcionarioIds);
+    }
+
     public Boolean deleteFuncionario(Long id) {
         seg.requireSuperusuario();
         Boolean ok = service.deleteById(id);

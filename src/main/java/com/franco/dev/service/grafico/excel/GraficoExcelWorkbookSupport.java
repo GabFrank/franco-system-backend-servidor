@@ -429,8 +429,12 @@ public final class GraficoExcelWorkbookSupport {
     }
 
     static CellStyle crearEstiloMoneda(XSSFWorkbook workbook) {
+        return crearEstiloMoneda(workbook, "#,##0");
+    }
+
+    static CellStyle crearEstiloMoneda(XSSFWorkbook workbook, String patron) {
         CellStyle style = workbook.createCellStyle();
-        style.setDataFormat(workbook.createDataFormat().getFormat("#,##0"));
+        style.setDataFormat(workbook.createDataFormat().getFormat(patron));
         aplicarBordes(style);
         return style;
     }
@@ -454,11 +458,15 @@ public final class GraficoExcelWorkbookSupport {
     }
 
     static CellStyle crearEstiloTotalMoneda(XSSFWorkbook workbook) {
+        return crearEstiloTotalMoneda(workbook, "#,##0");
+    }
+
+    static CellStyle crearEstiloTotalMoneda(XSSFWorkbook workbook, String patron) {
         XSSFCellStyle style = workbook.createCellStyle();
         XSSFFont font = workbook.createFont();
         font.setBold(true);
         style.setFont(font);
-        style.setDataFormat(workbook.createDataFormat().getFormat("#,##0"));
+        style.setDataFormat(workbook.createDataFormat().getFormat(patron));
         style.setFillForegroundColor(new XSSFColor(COLOR_TOTAL, null));
         style.setFillPattern(FillPatternType.SOLID_FOREGROUND);
         aplicarBordes(style);

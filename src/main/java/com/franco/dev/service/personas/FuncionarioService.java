@@ -72,6 +72,36 @@ public class FuncionarioService extends CrudService<Funcionario, FuncionarioRepo
         return repository.searchPage(texto, Boolean.TRUE.equals(soloActivos), pageable);
     }
 
+    /**
+     * Asigna el cargo a varios funcionarios a la vez (lista de Cargos). Solo cambia
+     * el cargo: no pasa por save() porque no toca activo, cliente ni usuario. Todos
+     * o ninguno: un id que no existe corta antes de guardar. Devuelve cuantos cambiaron.
+     */
+    @Transactional
+    public int asignarCargo(com.franco.dev.domain.empresarial.Cargo cargo, List<Long> funcionarioIds) {
+        if (funcionarioIds == null || funcionarioIds.isEmpty()) {
+            return 0;
+        }
+        java.util.Set<Long> ids = new java.util.LinkedHashSet<>(funcionarioIds);
+        List<Funcionario> encontrados = repository.findAllById(ids);
+        java.util.Set<Long> faltan = new java.util.LinkedHashSet<>(ids);
+        encontrados.forEach(f -> faltan.remove(f.getId()));
+        if (!faltan.isEmpty()) {
+            throw new graphql.GraphQLException("No existe el funcionario " + faltan.iterator().next());
+        }
+        List<Funcionario> cambiados = new java.util.ArrayList<>();
+        for (Funcionario f : encontrados) {
+            if (f.getCargo() == null || !Objects.equals(f.getCargo().getId(), cargo.getId())) {
+                f.setCargo(cargo);
+                cambiados.add(f);
+            }
+        }
+        if (!cambiados.isEmpty()) {
+            repository.saveAll(cambiados);
+        }
+        return cambiados.size();
+    }
+
     @Override
     @Transactional
     public Funcionario save(Funcionario entity) {

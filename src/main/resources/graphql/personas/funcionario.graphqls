@@ -78,6 +78,8 @@ extend type Query {
 }
 
 extend type Mutation {
+    "Asigna el cargo a varios funcionarios a la vez; devuelve cuantos cambiaron."
+    asignarCargoFuncionarios(cargoId: ID!, funcionarioIds: [ID!]!): Int
     saveFuncionario(funcionario:FuncionarioInput!):Funcionario!
     deleteFuncionario(id:ID!):Boolean!
 }

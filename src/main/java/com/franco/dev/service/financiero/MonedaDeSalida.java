@@ -70,11 +70,16 @@ public final class MonedaDeSalida {
      * había ninguna cotización del comercio cargada antes de ella. Sin esto la venta sumaría 0.
      */
     public void exigirCotizaciones(long ventasSinCotizacion) {
-        if (ventasSinCotizacion <= 0) return;
-        throw new graphql.GraphQLException(ventasSinCotizacion + (ventasSinCotizacion == 1 ? " venta" : " ventas")
-                + " del período no tiene" + (ventasSinCotizacion == 1 ? "" : "n")
+        exigirCotizaciones(ventasSinCotizacion, "venta", "ventas", "de la venta");
+    }
+
+    /** Lo mismo para lo que no son ventas (#807): «3 gastos», «del gasto». */
+    public void exigirCotizaciones(long sinCotizacion, String singular, String plural, String antes) {
+        if (sinCotizacion <= 0) return;
+        throw new graphql.GraphQLException(sinCotizacion + " " + (sinCotizacion == 1 ? singular : plural)
+                + " del período no tiene" + (sinCotizacion == 1 ? "" : "n")
                 + " cotización de " + moneda.getDenominacion()
-                + " cargada antes de la venta: no se puede pasar a " + getEtiqueta() + ".");
+                + " cargada antes " + antes + ": no se puede pasar a " + getEtiqueta() + ".");
     }
 
     /** Redondeo de los montos del reporte, a los decimales de la moneda. */

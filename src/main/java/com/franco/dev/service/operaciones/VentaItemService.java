@@ -13,8 +13,12 @@ import com.franco.dev.graphql.operaciones.dto.EvolucionCostoResponse;
 import com.franco.dev.graphql.operaciones.dto.EvolucionCostoResumen;
 import com.franco.dev.graphql.operaciones.dto.RankingInflacionItem;
 import com.franco.dev.graphql.operaciones.dto.ProductoVentaPorPeriodo;
+import com.franco.dev.repository.operaciones.CostosEnMonedaSql;
+import com.franco.dev.repository.operaciones.LucroEnMonedaSql;
 import com.franco.dev.repository.operaciones.VentaItemRepository;
+import com.franco.dev.repository.operaciones.VentasEnMonedaSql;
 import com.franco.dev.service.CrudService;
+import com.franco.dev.service.financiero.MonedaDeSalida;
 import com.franco.dev.service.productos.CostosPorProductoService;
 import lombok.AllArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -112,12 +116,12 @@ public class VentaItemService extends CrudService<VentaItem, VentaItemRepository
      */
     public List<ProductoVendidoEstadistica> obtenerProductosMasVendidos(LocalDateTime inicio, LocalDateTime fin,
             Integer limit, Long sucursalId, Long familiaId, Long subfamiliaId, Boolean ascendente, Long productoId,
-            List<Long> productoIds) {
+            List<Long> productoIds, MonedaDeSalida salida) {
         int limite = limit != null && limit > 0 ? limit : 10;
         boolean ordenAsc = Boolean.TRUE.equals(ascendente);
 
         List<Object[]> topProductos = consultarTopProductosVendidos(
-                inicio, fin, limite, sucursalId, familiaId, subfamiliaId, ordenAsc, productoId, productoIds);
+                inicio, fin, limite, sucursalId, familiaId, subfamiliaId, ordenAsc, productoId, productoIds, salida);
         if (topProductos.isEmpty()) {
             return new ArrayList<>();
         }
@@ -162,31 +166,92 @@ public class VentaItemService extends CrudService<VentaItem, VentaItemRepository
             Long subfamiliaId,
             boolean ordenAsc,
             Long productoId,
-            List<Long> productoIds) {
+            List<Long> productoIds,
+            MonedaDeSalida salida) {
         String orden = ordenAsc ? "ASC" : "DESC";
         String filtrosVi = construirFiltrosVentaItem(
                 inicio, fin, sucursalId, familiaId, subfamiliaId, productoId, productoIds);
 
-        String sql = "SELECT p.id, p.descripcion, SUM(vi.cantidad * pre.cantidad) AS cantidad, "
-                + "SUM((vi.precio * vi.cantidad) - COALESCE(vi.descuento_unitario * vi.cantidad, 0)) AS total_monto "
-                + "FROM operaciones.venta_item vi "
+        String desde = "FROM operaciones.venta_item vi "
                 + "JOIN productos.producto p ON vi.producto_id = p.id "
                 + "JOIN productos.presentacion pre ON pre.id = vi.presentacion_id "
                 + "JOIN operaciones.venta v ON vi.venta_id = v.id AND vi.sucursal_id = v.sucursal_id "
+                + (salida != null ? VentasEnMonedaSql.JOIN_COTIZ : "")
                 + "LEFT JOIN productos.subfamilia sf ON p.sub_familia_id = sf.id "
                 + "WHERE v.estado = 'CONCLUIDA' AND vi.activo = true "
-                + filtrosVi
+                + filtrosVi;
+        String sql = abrir(salida)
+                + "SELECT p.id, p.descripcion, SUM(vi.cantidad * pre.cantidad) AS cantidad, "
+                + totalVendido(salida)
+                + desde
                 + "GROUP BY p.id, p.descripcion "
                 + "ORDER BY cantidad " + orden;
 
         javax.persistence.Query query = em.createNativeQuery(sql);
         vincularFiltrosVentaItem(
                 query, inicio, fin, sucursalId, familiaId, subfamiliaId, productoId, productoIds);
+        if (salida != null) query.setParameter("salidaId", salida.getMonedaId());
         query.setMaxResults(limite);
 
         @SuppressWarnings("unchecked")
         List<Object[]> resultados = query.getResultList();
-        return resultados;
+        if (salida != null && resultados.stream().anyMatch(f -> ((Number) f[4]).longValue() > 0)) {
+            // Una venta con varios productos está en varias filas: para el aviso se cuentan de nuevo, sin repetir.
+            javax.persistence.Query conteo = em.createNativeQuery(
+                    abrir(salida) + "SELECT " + VentasEnMonedaSql.VENTAS_SIN_COTIZACION + " " + desde);
+            vincularFiltrosVentaItem(
+                    conteo, inicio, fin, sucursalId, familiaId, subfamiliaId, productoId, productoIds);
+            conteo.setParameter("salidaId", salida.getMonedaId());
+            salida.exigirCotizaciones(((Number) conteo.getSingleResult()).longValue());
+        }
+        return redondear(resultados, 3, salida);
+    }
+
+    /** El WITH de las cotizaciones; en guaraníes ({@code salida} null) la consulta es la de siempre. */
+    private static String abrir(MonedaDeSalida salida) {
+        return salida != null ? LucroEnMonedaSql.COTIZ : "";
+    }
+
+    /** Lo vendido menos el descuento del ítem; en otra moneda, además, las ventas sin cotización (#807). */
+    private static String totalVendido(MonedaDeSalida salida) {
+        return salida == null
+                ? "SUM((vi.precio * vi.cantidad) - COALESCE(vi.descuento_unitario * vi.cantidad, 0)) AS total_monto "
+                : "SUM(" + VentasEnMonedaSql.MONTO_ITEM + ") AS total_monto, "
+                + VentasEnMonedaSql.VENTAS_SIN_COTIZACION + " AS sin_cotizacion ";
+    }
+
+    // Evolución e inflación de costos: en Gs (salida null) la consulta de siempre; si no, CostosEnMonedaSql (#807).
+
+    private static String abrirCostos(MonedaDeSalida salida) {
+        return salida == null ? "WITH " : LucroEnMonedaSql.COTIZ + ", ";
+    }
+
+    private static String costoDeCompra(MonedaDeSalida salida) {
+        return salida == null ? SQL_ULTIMO_PRECIO_COMPRA_GS : CostosEnMonedaSql.costo(SQL_ULTIMO_PRECIO_COMPRA_GS);
+    }
+
+    private static String joinCostos(MonedaDeSalida salida) {
+        return salida == null ? "" : CostosEnMonedaSql.JOIN_COTIZ;
+    }
+
+    private static String costosSinCotizacion(MonedaDeSalida salida) {
+        return salida == null ? "0" : CostosEnMonedaSql.SIN_COTIZACION;
+    }
+
+    /** Las dos consultas de costos traen los que no tienen cotización en la columna 6. */
+    private static void exigirCotizacionesDeCostos(List<Object[]> filas, MonedaDeSalida salida) {
+        if (salida == null) return;
+        long sin = 0;
+        for (Object[] f : filas) sin += ((Number) f[6]).longValue();
+        salida.exigirCotizaciones(sin, "costo", "costos", "de registrarse el costo");
+    }
+
+    private static List<Object[]> redondear(List<Object[]> filas, int columna, MonedaDeSalida salida) {
+        if (salida == null) return filas;
+        for (Object[] f : filas) {
+            if (f[columna] != null) f[columna] = salida.redondear(((Number) f[columna]).doubleValue());
+        }
+        return filas;
     }
 
     private Map<Long, Double> consultarCantidadEntradaStock(
@@ -344,56 +409,47 @@ public class VentaItemService extends CrudService<VentaItem, VentaItemRepository
         return totales;
     }
 
+    /** {@code salida} null = guaraníes, el gráfico de siempre; igual por mes (#807). */
     public List<ProductoVentaPorPeriodo> obtenerVentasProductoPorDia(LocalDateTime inicio, LocalDateTime fin,
-            Long productoId, Long sucursalId) {
-        String sql = "SELECT CAST(vi.creado_en AS DATE) as periodo, SUM(vi.cantidad * pre.cantidad) as cantidad, " +
-                "SUM((vi.precio * vi.cantidad) - COALESCE(vi.descuento_unitario * vi.cantidad, 0)) as total_monto " +
-                "FROM operaciones.venta_item vi " +
-                "JOIN productos.presentacion pre ON pre.id = vi.presentacion_id " +
-                "JOIN operaciones.venta v ON vi.venta_id = v.id AND vi.sucursal_id = v.sucursal_id " +
-                "WHERE v.estado = 'CONCLUIDA' AND vi.activo = true AND vi.producto_id = :productoId ";
-
-        if (inicio != null) sql += "AND vi.creado_en >= :inicio ";
-        if (fin != null) sql += "AND vi.creado_en < :fin ";
-        if (sucursalId != null && sucursalId > 0) sql += "AND vi.sucursal_id = :sucursalId ";
-
-        sql += "GROUP BY CAST(vi.creado_en AS DATE) ORDER BY periodo ASC";
-
-        javax.persistence.Query query = em.createNativeQuery(sql);
-        query.setParameter("productoId", productoId);
-        if (inicio != null) query.setParameter("inicio", inicio);
-        if (fin != null) query.setParameter("fin", fin);
-        if (sucursalId != null && sucursalId > 0) query.setParameter("sucursalId", sucursalId);
-
-        @SuppressWarnings("unchecked")
-        List<Object[]> resultados = query.getResultList();
-        return mapearPeriodos(resultados);
+            Long productoId, Long sucursalId, MonedaDeSalida salida) {
+        return ventasProductoPorPeriodo("CAST(vi.creado_en AS DATE)", inicio, fin, productoId, sucursalId, salida);
     }
 
     public List<ProductoVentaPorPeriodo> obtenerVentasProductoPorMes(LocalDateTime inicio, LocalDateTime fin,
-            Long productoId, Long sucursalId) {
-        String sql = "SELECT TO_CHAR(vi.creado_en, 'YYYY-MM') as periodo, SUM(vi.cantidad * pre.cantidad) as cantidad, " +
-                "SUM((vi.precio * vi.cantidad) - COALESCE(vi.descuento_unitario * vi.cantidad, 0)) as total_monto " +
+            Long productoId, Long sucursalId, MonedaDeSalida salida) {
+        return ventasProductoPorPeriodo("TO_CHAR(vi.creado_en, 'YYYY-MM')", inicio, fin, productoId, sucursalId, salida);
+    }
+
+    private List<ProductoVentaPorPeriodo> ventasProductoPorPeriodo(String periodo, LocalDateTime inicio,
+            LocalDateTime fin, Long productoId, Long sucursalId, MonedaDeSalida salida) {
+        String sql = abrir(salida) +
+                "SELECT " + periodo + " as periodo, SUM(vi.cantidad * pre.cantidad) as cantidad, " +
+                totalVendido(salida) +
                 "FROM operaciones.venta_item vi " +
                 "JOIN productos.presentacion pre ON pre.id = vi.presentacion_id " +
                 "JOIN operaciones.venta v ON vi.venta_id = v.id AND vi.sucursal_id = v.sucursal_id " +
+                (salida != null ? VentasEnMonedaSql.JOIN_COTIZ : "") +
                 "WHERE v.estado = 'CONCLUIDA' AND vi.activo = true AND vi.producto_id = :productoId ";
 
         if (inicio != null) sql += "AND vi.creado_en >= :inicio ";
         if (fin != null) sql += "AND vi.creado_en < :fin ";
         if (sucursalId != null && sucursalId > 0) sql += "AND vi.sucursal_id = :sucursalId ";
 
-        sql += "GROUP BY TO_CHAR(vi.creado_en, 'YYYY-MM') ORDER BY periodo ASC";
+        sql += "GROUP BY " + periodo + " ORDER BY periodo ASC";
 
         javax.persistence.Query query = em.createNativeQuery(sql);
         query.setParameter("productoId", productoId);
         if (inicio != null) query.setParameter("inicio", inicio);
         if (fin != null) query.setParameter("fin", fin);
         if (sucursalId != null && sucursalId > 0) query.setParameter("sucursalId", sucursalId);
+        if (salida != null) query.setParameter("salidaId", salida.getMonedaId());
 
         @SuppressWarnings("unchecked")
         List<Object[]> resultados = query.getResultList();
-        return mapearPeriodos(resultados);
+        if (salida != null) {
+            salida.exigirCotizaciones(resultados.stream().mapToLong(f -> ((Number) f[3]).longValue()).sum());
+        }
+        return mapearPeriodos(redondear(resultados, 2, salida));
     }
 
     public List<ProductoCompraPorPeriodo> obtenerComprasProductoPorDia(LocalDateTime inicio, LocalDateTime fin,
@@ -465,10 +521,10 @@ public class VentaItemService extends CrudService<VentaItem, VentaItemRepository
      * @param agrupacion "dia" agrupa por fecha; cualquier otro valor (por defecto) agrupa por mes.
      */
     public EvolucionCostoResponse obtenerEvolucionCostoProducto(LocalDateTime inicio, LocalDateTime fin,
-            Long productoId, Long sucursalId, String agrupacion) {
+            Long productoId, Long sucursalId, String agrupacion, MonedaDeSalida salida) {
         // El costo de compra se lleva de forma global (no por sucursal), por eso sucursalId no se usa.
         List<ProductoCostoPorPeriodo> periodos =
-                obtenerCostoCompraProductoPorPeriodo(inicio, fin, productoId, agrupacion);
+                obtenerCostoCompraProductoPorPeriodo(inicio, fin, productoId, agrupacion, salida);
         return new EvolucionCostoResponse(periodos, calcularResumenCosto(periodos));
     }
 
@@ -519,11 +575,11 @@ public class VentaItemService extends CrudService<VentaItem, VentaItemRepository
      * los movimientos de stock tipo COMPRA. El precio en guaranies sale de {@link #SQL_ULTIMO_PRECIO_COMPRA_GS}.
      */
     private List<ProductoCostoPorPeriodo> obtenerCostoCompraProductoPorPeriodo(LocalDateTime inicio, LocalDateTime fin,
-            Long productoId, String agrupacion) {
+            Long productoId, String agrupacion, MonedaDeSalida salida) {
         boolean porDia = "dia".equalsIgnoreCase(agrupacion);
         String periodoCosto = porDia ? "CAST(cpp.creado_en AS DATE)" : "TO_CHAR(cpp.creado_en, 'YYYY-MM')";
         String periodoCompra = porDia ? "CAST(ms.creado_en AS DATE)" : "TO_CHAR(ms.creado_en, 'YYYY-MM')";
-        String costoGs = SQL_ULTIMO_PRECIO_COMPRA_GS;
+        String costo = costoDeCompra(salida);
 
         StringBuilder filtroCosto = new StringBuilder();
         StringBuilder filtroCompra = new StringBuilder();
@@ -536,12 +592,13 @@ public class VentaItemService extends CrudService<VentaItem, VentaItemRepository
             filtroCompra.append("AND ms.creado_en < :fin ");
         }
 
-        String sql = "WITH costos AS ( " +
+        String sql = abrirCostos(salida) + "costos AS ( " +
                 "  SELECT " + periodoCosto + " AS periodo, " +
-                "         AVG(" + costoGs + ") AS costo_promedio, " +
-                "         MIN(" + costoGs + ") AS costo_minimo, " +
-                "         MAX(" + costoGs + ") AS costo_maximo " +
-                "  FROM productos.costo_por_producto cpp " +
+                "         AVG(" + costo + ") AS costo_promedio, " +
+                "         MIN(" + costo + ") AS costo_minimo, " +
+                "         MAX(" + costo + ") AS costo_maximo, " +
+                "         " + costosSinCotizacion(salida) + " AS sin_cotizacion " +
+                "  FROM productos.costo_por_producto cpp " + joinCostos(salida) +
                 "  WHERE cpp.producto_id = :productoId AND cpp.ultimo_precio_compra > 0 " +
                 filtroCosto.toString() +
                 "  GROUP BY " + periodoCosto + " " +
@@ -557,7 +614,8 @@ public class VentaItemService extends CrudService<VentaItem, VentaItemRepository
                 "  GROUP BY " + periodoCompra + " " +
                 ") " +
                 "SELECT c.periodo, c.costo_promedio, c.costo_minimo, c.costo_maximo, " +
-                "       COALESCE(cm.cantidad, 0) AS cantidad, COALESCE(cm.cantidad_compras, 0) AS cantidad_compras " +
+                "       COALESCE(cm.cantidad, 0) AS cantidad, COALESCE(cm.cantidad_compras, 0) AS cantidad_compras, " +
+                "       c.sin_cotizacion " +
                 "FROM costos c LEFT JOIN compras cm ON cm.periodo = c.periodo " +
                 "ORDER BY c.periodo ASC";
 
@@ -565,9 +623,11 @@ public class VentaItemService extends CrudService<VentaItem, VentaItemRepository
         query.setParameter("productoId", productoId);
         if (inicio != null) query.setParameter("inicio", inicio);
         if (fin != null) query.setParameter("fin", fin);
+        if (salida != null) query.setParameter("salidaId", salida.getMonedaId());
 
         @SuppressWarnings("unchecked")
         List<Object[]> resultados = query.getResultList();
+        exigirCotizacionesDeCostos(resultados, salida);
         return mapearCostoPeriodos(resultados);
     }
 
@@ -594,7 +654,7 @@ public class VentaItemService extends CrudService<VentaItem, VentaItemRepository
      * @param orden "baja" ordena por mayor reduccion; cualquier otro valor (default) por mayor suba.
      */
     public List<RankingInflacionItem> obtenerRankingInflacionCosto(LocalDateTime inicio, LocalDateTime fin,
-            Long sucursalId, Long familiaId, Integer limit, String orden) {
+            Long sucursalId, Long familiaId, Integer limit, String orden, MonedaDeSalida salida) {
         // El costo se registra de forma global (no por sucursal) en productos.costo_por_producto,
         // por eso sucursalId no se usa. El precio en Gs sale de SQL_ULTIMO_PRECIO_COMPRA_GS.
         StringBuilder filtros = new StringBuilder();
@@ -602,19 +662,20 @@ public class VentaItemService extends CrudService<VentaItem, VentaItemRepository
         if (fin != null) filtros.append("AND cpp.creado_en < :fin ");
         if (familiaId != null && familiaId > 0) filtros.append("AND sf.familia_id = :familiaId ");
 
-        String sql = "WITH costos_mes AS ( " +
+        String sql = abrirCostos(salida) + "costos_mes AS ( " +
                 "  SELECT cpp.producto_id AS producto_id, p.descripcion AS descripcion, " +
                 "         TO_CHAR(cpp.creado_en, 'YYYY-MM') AS periodo, " +
-                "         AVG(" + SQL_ULTIMO_PRECIO_COMPRA_GS + ") AS costo, " +
-                "         COUNT(*) AS compras " +
-                "  FROM productos.costo_por_producto cpp " +
+                "         AVG(" + costoDeCompra(salida) + ") AS costo, " +
+                "         COUNT(*) AS compras, " +
+                "         " + costosSinCotizacion(salida) + " AS sin_cotizacion " +
+                "  FROM productos.costo_por_producto cpp " + joinCostos(salida) +
                 "  JOIN productos.producto p ON p.id = cpp.producto_id " +
                 "  LEFT JOIN productos.subfamilia sf ON p.sub_familia_id = sf.id " +
                 "  WHERE cpp.ultimo_precio_compra > 0 " +
                 filtros.toString() +
                 "  GROUP BY cpp.producto_id, p.descripcion, TO_CHAR(cpp.creado_en, 'YYYY-MM') " +
                 "), ranked AS ( " +
-                "  SELECT producto_id, descripcion, costo, compras, " +
+                "  SELECT producto_id, descripcion, costo, compras, sin_cotizacion, " +
                 "         ROW_NUMBER() OVER (PARTITION BY producto_id ORDER BY periodo ASC) AS rn_asc, " +
                 "         ROW_NUMBER() OVER (PARTITION BY producto_id ORDER BY periodo DESC) AS rn_desc, " +
                 "         COUNT(*) OVER (PARTITION BY producto_id) AS n_periodos " +
@@ -623,16 +684,20 @@ public class VentaItemService extends CrudService<VentaItem, VentaItemRepository
                 "SELECT producto_id, MAX(descripcion) AS descripcion, " +
                 "       MAX(CASE WHEN rn_asc = 1 THEN costo END) AS costo_inicial, " +
                 "       MAX(CASE WHEN rn_desc = 1 THEN costo END) AS costo_final, " +
-                "       MAX(n_periodos) AS periodos, SUM(compras) AS total_compras " +
+                "       MAX(n_periodos) AS periodos, SUM(compras) AS total_compras, " +
+                "       SUM(sin_cotizacion) AS sin_cotizacion " +
                 "FROM ranked GROUP BY producto_id HAVING MAX(n_periodos) >= 2";
 
         javax.persistence.Query query = em.createNativeQuery(sql);
         if (inicio != null) query.setParameter("inicio", inicio);
         if (fin != null) query.setParameter("fin", fin);
+        if (salida != null) query.setParameter("salidaId", salida.getMonedaId());
         if (familiaId != null && familiaId > 0) query.setParameter("familiaId", familiaId);
 
         @SuppressWarnings("unchecked")
         List<Object[]> resultados = query.getResultList();
+
+        exigirCotizacionesDeCostos(resultados, salida);
 
         List<RankingInflacionItem> items = new ArrayList<>();
         for (Object[] fila : resultados) {

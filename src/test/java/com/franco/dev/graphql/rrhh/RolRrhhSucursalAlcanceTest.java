@@ -266,6 +266,43 @@ class RolRrhhSucursalAlcanceTest {
     }
 
     @Test
+    void elRedondeoSinCajaLlegaAlServicio_queEsQuienLoAcota() {
+        gerente();
+        PagoRrhhTesoreriaGraphQL.PagoRrhhConLineasWrapper w =
+                pago(PagoRrhhTesoreriaService.ConceptoRrhh.LIQUIDACION, LIQUIDACION_MIA, FuentePago.CAJA_MAYOR, CAJA);
+        w.setLineas(new java.util.ArrayList<>(w.getLineas()));
+        w.getLineas().add(new PagoProveedorGraphQLLinea(FuentePago.AJUSTE, null).wrapper());
+
+        pagoResolver.pagarRrhhMixto(Collections.singletonList(w));
+
+        verify(pagos).exigirEfectivoEnLaMonedaDelDocumento(anyList());
+        verify(pagos).pagarRrhhMixto(anyList(), any());
+    }
+
+    @Test
+    void soloConElRedondeo_sinEfectivo_noSaldaNada() {
+        gerente();
+
+        noAutorizado(() -> pagoResolver.pagarRrhhMixto(Collections.singletonList(
+                pago(PagoRrhhTesoreriaService.ConceptoRrhh.LIQUIDACION, LIQUIDACION_MIA, FuentePago.AJUSTE, null))));
+
+        verify(pagos, never()).pagarRrhhMixto(anyList(), any());
+    }
+
+    @Test
+    void elRedondeoNoAbreLaPuertaAlBancoNiAUnaCajaAjena() {
+        gerente();
+        for (PagoRrhhTesoreriaGraphQL.PagoRrhhConLineasWrapper w : java.util.List.of(
+                pago(PagoRrhhTesoreriaService.ConceptoRrhh.LIQUIDACION, LIQUIDACION_MIA, FuentePago.CUENTA_BANCARIA, null),
+                pago(PagoRrhhTesoreriaService.ConceptoRrhh.LIQUIDACION, LIQUIDACION_MIA, FuentePago.CAJA_MAYOR, 18L))) {
+            w.setLineas(new java.util.ArrayList<>(w.getLineas()));
+            w.getLineas().add(new PagoProveedorGraphQLLinea(FuentePago.AJUSTE, null).wrapper());
+            assertThrows(GraphQLException.class, () -> pagoResolver.pagarRrhhMixto(Collections.singletonList(w)));
+        }
+        verify(pagos, never()).pagarRrhhMixto(anyList(), any());
+    }
+
+    @Test
     void noPagaUnaLiquidacionAjena_niUnAguinaldo_niPorBanco_niDesdeUnaCajaQueNoMueve() {
         gerente();
 

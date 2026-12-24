@@ -5,6 +5,7 @@ import com.franco.dev.domain.operaciones.SolicitudPago;
 import com.franco.dev.domain.operaciones.enums.SolicitudPagoEstado;
 import com.franco.dev.domain.operaciones.enums.TipoSolicitudPago;
 import com.franco.dev.domain.rrhh.Vale;
+import com.franco.dev.fmc.event.ValeResultadoEvent;
 import com.franco.dev.domain.rrhh.enums.ValeEstado;
 import com.franco.dev.repository.financiero.PagoSolicitudDetalleRepository;
 import com.franco.dev.repository.rrhh.ValeRepository;
@@ -32,8 +33,12 @@ import static org.mockito.Mockito.*;
  */
 class ValeServiceSincronizacionTest {
 
+    private static final com.franco.dev.domain.personas.Usuario QUIEN = new com.franco.dev.domain.personas.Usuario();
+
     private ValeRepository repository;
     private PagoSolicitudDetalleRepository detalleRepository;
+    private final org.springframework.context.ApplicationEventPublisher publisher =
+            mock(org.springframework.context.ApplicationEventPublisher.class);
     private ValeService service;
 
     @BeforeEach
@@ -44,7 +49,8 @@ class ValeServiceSincronizacionTest {
                 mock(MovimientoCajaVirtualService.class), mock(UsuarioService.class), detalleRepository,
                 mock(ValeCuotaRepository.class), mock(LiquidacionItemRepository.class),
                 mock(LiquidacionFinalItemRepository.class),
-                mock(com.franco.dev.repository.operaciones.SolicitudPagoRepository.class));
+                mock(com.franco.dev.repository.operaciones.SolicitudPagoRepository.class),
+                publisher);
         when(repository.save(any(Vale.class))).thenAnswer(i -> i.getArgument(0));
         when(detalleRepository.findBySolicitudPagoIdOrderByCreadoEnAsc(anyLong())).thenReturn(List.of());
     }
@@ -76,6 +82,11 @@ class ValeServiceSincronizacionTest {
         assertEquals(ValeEstado.CONFIRMADO, v.getEstado());
         assertEquals(555L, v.getMovimientoCajaVirtualId());
         assertEquals(3L, v.getCajaVirtualId());
+        verify(publisher).publishEvent(any(ValeResultadoEvent.class));
+
+        // Sincronizar de nuevo un vale ya pagado no le avisa otra vez.
+        service.sincronizarDesdeSolicitudPago(solicitud(SolicitudPagoEstado.CONCLUIDO));
+        verify(publisher, times(1)).publishEvent(any(ValeResultadoEvent.class));
     }
 
     @Test
@@ -89,6 +100,7 @@ class ValeServiceSincronizacionTest {
         assertEquals(ValeEstado.SOLICITADO, v.getEstado());
         assertNull(v.getMovimientoCajaVirtualId());
         assertNull(v.getCajaVirtualId());
+        verifyNoInteractions(publisher);
     }
 
     @Test
@@ -116,12 +128,12 @@ class ValeServiceSincronizacionTest {
     void noSePuedeAnularPorRrhhUnValePagadoDesdeTesoreria() {
         // Anularlo acá no devolvería la plata: el egreso salió por un evento de pago consolidado.
         Vale v = vale(ValeEstado.CONFIRMADO);
-        when(repository.findById(1L)).thenReturn(Optional.of(v));
+        when(repository.lockById(1L)).thenReturn(Optional.of(v));
         PagoSolicitudDetalle pago = new PagoSolicitudDetalle();
         pago.setAnulado(false);
         when(detalleRepository.findBySolicitudPagoIdOrderByCreadoEnAsc(88L)).thenReturn(List.of(pago));
 
-        GraphQLException ex = assertThrows(GraphQLException.class, () -> service.anular(1L));
+        GraphQLException ex = assertThrows(GraphQLException.class, () -> service.anular(1L, QUIEN));
 
         assertTrue(ex.getMessage().contains("tesoreria"));
         assertEquals(ValeEstado.CONFIRMADO, v.getEstado());

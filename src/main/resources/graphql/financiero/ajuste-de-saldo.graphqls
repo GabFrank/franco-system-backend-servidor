@@ -1,8 +1,68 @@
+"""Un conteo de efectivo de la caja mayor. No se edita ni se borra."""
+type ConteoCajaVirtual {
+    id: ID!
+    moneda: Moneda
+    usuario: Usuario
+    creadoEn: Date
+    "Saldo del sistema en el momento de guardar."
+    saldoSistema: Float
+    contado: Float
+    "contado - saldoSistema. Negativo = faltante."
+    diferencia: Float
+    "El AJUSTE que genero. Null = se conto y no se ajusto."
+    movimientoId: ID
+    ajusteAnulado: Boolean
+    "Vacio en una caja vacia y en los ajustes de un desktop que no manda el detalle."
+    billetes: [ConteoCajaVirtualBillete!]
+}
+
+type ConteoCajaVirtualBillete {
+    valor: Float
+    cantidad: Int
+}
+
+type ConteoCajaVirtualPage {
+    getTotalPages: Int
+    getTotalElements: Int
+    getNumberOfElements: Int
+    isFirst: Boolean
+    isLast: Boolean
+    hasNext: Boolean
+    hasPrevious: Boolean
+    getContent: [ConteoCajaVirtual]
+}
+
+input BilleteContadoInput {
+    valor: Float!
+    cantidad: Int!
+}
+
+extend type Query {
+    "Conteos de una moneda de la caja, del mas nuevo al mas viejo."
+    conteosCajaVirtual(cajaVirtualId: ID!, monedaId: ID!, page: Int = 0, size: Int = 20): ConteoCajaVirtualPage
+}
+
 extend type Mutation {
+    """
+    Guarda un conteo de (caja, moneda). El total lo calcula el central con los billetes; contado es solo
+    control. Con ajustar = true ademas deja el saldo en lo contado, y el AJUSTE queda enlazado al conteo;
+    sin eso el saldo no se toca. saldoEsperado es el que el cliente tenia en pantalla: si ya no es ese, se
+    rechaza. El mismo pedido repetido con la misma clave devuelve el conteo original.
+    """
+    guardarConteoCajaVirtual(
+        cajaVirtualId: ID!
+        monedaId: ID!
+        saldoEsperado: Float!
+        billetes: [BilleteContadoInput!]!
+        contado: Float!
+        ajustar: Boolean = false
+        claveIdempotencia: String
+    ): ConteoCajaVirtual!
+
     """
     Deja el saldo de (caja, moneda) en lo contado. saldoEsperado es el saldo que el cliente tenia en
     pantalla: si ya no es ese, o si ya coincide con lo contado, se rechaza. La diferencia la calcula
-    el central.
+    el central. Para desktops anteriores a guardarConteoCajaVirtual: el conteo queda sin billetes.
     """
     ajustarCajaVirtualPorConteo(cajaVirtualId: ID!, monedaId: ID!, saldoEsperado: Float!, contado: Float!): MovimientoCajaVirtual!
 }

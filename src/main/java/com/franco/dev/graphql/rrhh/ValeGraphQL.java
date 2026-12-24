@@ -76,17 +76,34 @@ public class ValeGraphQL implements GraphQLQueryResolver, GraphQLMutationResolve
 
     public Vale saveVale(ValeInput input) {
         seg.requireAnyRole(seg.GESTIONAR);
-        Vale actual = input.getId() != null ? service.findById(input.getId()).orElse(null) : null;
-        if (actual != null) validarEdicion(actual, input);
+        return service.editar(input.getId(), e -> aplicar(input, e));
+    }
+
+    private void aplicar(ValeInput input, Vale e) {
+        if (e.getId() != null) validarEdicion(e, input);
         // Con obligacion de pago el estado lo mueve tesoreria: por aca quedaria pagado sin caja.
-        boolean protegido = actual != null && (esProtegido(actual) || actual.getSolicitudPagoId() != null);
-        ValeEstado estadoPrevio = actual != null ? actual.getEstado() : null;
-        Vale e = mapInput(input, actual != null ? actual : new Vale());
+        boolean protegido = esProtegido(e) || e.getSolicitudPagoId() != null;
+        ValeEstado estadoPrevio = e.getEstado();
+        com.franco.dev.domain.personas.Funcionario funcionario = e.getFuncionario();
+        java.math.BigDecimal monto = e.getMonto();
+        com.franco.dev.domain.financiero.Moneda moneda = e.getMoneda();
+        mapInput(input, e);
         // En un vale en cuotas o en especie el estado solo lo cambian confirmar, anular, el pago de
         // tesoreria y la liquidacion: por saveVale (rol GESTIONAR) se podria confirmar sin caja o
         // devolver a SOLICITADO un vale en especie, que apareceria como pagable en tesoreria.
-        if (protegido || esProtegido(e)) e.setEstado(actual != null ? estadoPrevio : null);
-        return service.save(e);
+        if (protegido || esProtegido(e)) e.setEstado(estadoPrevio);
+        // Pedido desde la app: es lo que pidio el funcionario. El monto se cambia con cambiarMontoVale.
+        if (e.getMontoSolicitado() != null) {
+            e.setFuncionario(funcionario);
+            e.setMonto(monto);
+            e.setMoneda(moneda);
+            e.setEstado(estadoPrevio);
+        }
+    }
+
+    public Vale cambiarMontoVale(Long id, java.math.BigDecimal monto) {
+        seg.requireAnyRole(seg.APROBAR);
+        return service.cambiarMonto(id, monto, seg.currentUsuario());
     }
 
     public Vale crearValeEnEspecie(ValeInput input, Long autorizadoPorId) {
@@ -95,20 +112,25 @@ public class ValeGraphQL implements GraphQLQueryResolver, GraphQLMutationResolve
         return service.crearEnEspecie(e, autorizadoPorId);
     }
 
-    public Vale confirmarVale(Long id, Long cajaVirtualId, Long autorizadoPorId) {
+    public Vale confirmarVale(Long id, Long cajaVirtualId, Long autorizadoPorId, java.math.BigDecimal monto) {
         seg.requireAnyRole(seg.APROBAR);
-        return service.confirmar(id, cajaVirtualId, autorizadoPorId);
+        return service.confirmar(id, cajaVirtualId, autorizadoPorId, monto, seg.currentUsuario());
     }
 
     public Vale crearValeConfirmado(ValeInput input, Long cajaVirtualId, Long autorizadoPorId) {
         seg.requireAnyRole(seg.APROBAR);
         Vale e = mapInput(input, new Vale());
-        return service.crearConfirmado(e, cajaVirtualId, autorizadoPorId);
+        return service.crearConfirmado(e, cajaVirtualId, autorizadoPorId, seg.currentUsuario());
     }
 
     public Vale anularVale(Long id) {
         seg.requireAnyRole(seg.GESTIONAR);
-        return service.anular(id);
+        return service.anular(id, seg.currentUsuario());
+    }
+
+    public Vale rechazarVale(Long id, String motivo) {
+        seg.requireAnyRole(seg.GESTIONAR, seg.APROBAR);
+        return service.rechazar(id, motivo, seg.currentUsuario());
     }
 
     private static boolean esProtegido(Vale v) {
@@ -121,6 +143,9 @@ public class ValeGraphQL implements GraphQLQueryResolver, GraphQLMutationResolve
      */
     private void validarEdicion(Vale actual, ValeInput input) {
         if (actual.getEstado() == ValeEstado.SOLICITADO) return;
+        if (actual.getEstado() == ValeEstado.ANULADO) {
+            throw new GraphQLException("El vale #" + actual.getId() + " esta anulado: no se edita");
+        }
         boolean cambiaCuotas = input.getCantidadCuotas() != null
                 && !input.getCantidadCuotas().equals(actual.getCantidadCuotas());
         if (cambiaCuotas) {

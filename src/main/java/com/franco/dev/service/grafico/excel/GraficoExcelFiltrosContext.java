@@ -12,4 +12,7 @@ public class GraficoExcelFiltrosContext {
     String filtroRangoDias;
     String filtroSucursales;
     String filtroExtra;
+    /** Formato de los montos; entero salvo en una moneda con decimales (#807). */
+    @Builder.Default
+    String patronMonto = "#,##0";
 }

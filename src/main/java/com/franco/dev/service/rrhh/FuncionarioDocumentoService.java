@@ -5,19 +5,20 @@ import com.franco.dev.repository.rrhh.FuncionarioDocumentoRepository;
 import com.franco.dev.service.CrudService;
 import com.franco.dev.service.utils.ImageService;
 import graphql.GraphQLException;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 
+@Slf4j
 @Service
 public class FuncionarioDocumentoService
         extends CrudService<FuncionarioDocumento, FuncionarioDocumentoRepository, Long> {
@@ -53,8 +54,18 @@ public class FuncionarioDocumentoService
         if (funcionarioId == null) throw new GraphQLException("funcionarioId es requerido");
         if (contenidoBase64 == null || contenidoBase64.isBlank())
             throw new GraphQLException("El contenido del archivo es requerido");
+        byte[] bytes;
+        try {
+            bytes = decodificarBase64(contenidoBase64);
+        } catch (IllegalArgumentException ex) {
+            throw new GraphQLException("El archivo no se pudo leer");
+        }
+        return guardarArchivo(funcionarioId, tipo, extraerExtension(nombreOriginal), bytes);
+    }
 
-        String extension = extraerExtension(nombreOriginal);
+    /** Escribe bytes ya validados. La extension la fija quien llama, no el nombre que mande el cliente. */
+    public String guardarArchivo(Long funcionarioId, String tipo, String extension, byte[] bytes) {
+        if (funcionarioId == null) throw new GraphQLException("funcionarioId es requerido");
         String t = tipo != null ? tipo : "OTRO";
         String fileName = funcionarioId + "_" + t + "_" + System.currentTimeMillis()
                 + (extension.isEmpty() ? "" : "." + extension);
@@ -63,13 +74,21 @@ public class FuncionarioDocumentoService
         if (!directorio.exists() && !directorio.mkdirs())
             throw new GraphQLException("No se pudo crear el directorio de documentos");
         try {
-            byte[] bytes = decodificarBase64(contenidoBase64);
-            Path destino = Paths.get(dirPath + fileName);
-            Files.write(destino, bytes);
+            Files.write(Paths.get(dirPath + fileName), bytes);
         } catch (IOException ex) {
-            throw new GraphQLException("Error al guardar el archivo: " + ex.getMessage());
+            log.error("No se pudo guardar {}", fileName, ex);
+            throw new GraphQLException("No se pudo guardar el archivo. Probá de nuevo más tarde.");
         }
         return fileName;
+    }
+
+    /** Para deshacer un archivo cuya fila no llego a guardarse. */
+    public void borrarArchivo(String nombre) {
+        try {
+            Files.deleteIfExists(Paths.get(getDirPath() + Paths.get(nombre).getFileName()));
+        } catch (IOException ex) {
+            log.warn("No se pudo borrar {}", nombre, ex);
+        }
     }
 
     /** Devuelve el contenido del documento como base64, o null si no existe. */

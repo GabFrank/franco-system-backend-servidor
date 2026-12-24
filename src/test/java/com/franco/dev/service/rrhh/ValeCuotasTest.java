@@ -41,6 +41,8 @@ import static org.mockito.Mockito.*;
  */
 class ValeCuotasTest {
 
+    private static final com.franco.dev.domain.personas.Usuario QUIEN = new com.franco.dev.domain.personas.Usuario();
+
     private ValeRepository repository;
     private ValeCuotaRepository cuotaRepository;
     private LiquidacionItemRepository liquidacionItemRepository;
@@ -62,7 +64,8 @@ class ValeCuotasTest {
         service = new ValeService(repository, mock(CajaVirtualService.class), movimientoCajaVirtualService,
                 mock(UsuarioService.class), detalleRepository, cuotaRepository,
                 liquidacionItemRepository, liquidacionFinalItemRepository,
-                mock(com.franco.dev.repository.operaciones.SolicitudPagoRepository.class));
+                mock(com.franco.dev.repository.operaciones.SolicitudPagoRepository.class),
+                mock(org.springframework.context.ApplicationEventPublisher.class));
 
         when(repository.save(any(Vale.class))).thenAnswer(i -> {
             Vale v = i.getArgument(0);
@@ -184,9 +187,10 @@ class ValeCuotasTest {
         v.setId(1L);
         v.setEnEspecie(true);
         v.setEstado(ValeEstado.SOLICITADO);
+        when(repository.lockById(1L)).thenReturn(Optional.of(v));
         when(repository.findById(1L)).thenReturn(Optional.of(v));
 
-        assertThrows(GraphQLException.class, () -> service.confirmar(1L, 3L, null));
+        assertThrows(GraphQLException.class, () -> service.confirmar(1L, 3L, null, null, QUIEN));
         verify(movimientoCajaVirtualService, never()).registrarMovimiento(any(MovimientoCajaVirtual.class));
     }
 
@@ -194,7 +198,7 @@ class ValeCuotasTest {
 
     private Vale confirmadoEnEspecieConCuotas() {
         Vale v = service.crearEnEspecie(valeEnCuotas(300_000, 2, LocalDate.of(2026, 9, 15)), null);
-        when(repository.findById(v.getId())).thenReturn(Optional.of(v));
+        when(repository.lockById(v.getId())).thenReturn(Optional.of(v));
         return v;
     }
 
@@ -204,7 +208,7 @@ class ValeCuotasTest {
         cuotas.get(0).setEstado(ValeCuotaEstado.DESCONTADA);
         cuotas.get(0).setLiquidacionId(77L);
 
-        GraphQLException ex = assertThrows(GraphQLException.class, () -> service.anular(v.getId()));
+        GraphQLException ex = assertThrows(GraphQLException.class, () -> service.anular(v.getId(), QUIEN));
 
         assertTrue(ex.getMessage().contains("1/2"), ex.getMessage());
         assertEquals(ValeEstado.CONFIRMADO, v.getEstado());
@@ -215,7 +219,7 @@ class ValeCuotasTest {
         Vale v = confirmadoEnEspecieConCuotas();
         when(liquidacionItemRepository.findLiquidacionesVivasConCuotasDeVale(anyCollection())).thenReturn(List.of(55L));
 
-        GraphQLException ex = assertThrows(GraphQLException.class, () -> service.anular(v.getId()));
+        GraphQLException ex = assertThrows(GraphQLException.class, () -> service.anular(v.getId(), QUIEN));
 
         assertTrue(ex.getMessage().contains("#55"), ex.getMessage());
     }
@@ -224,7 +228,7 @@ class ValeCuotasTest {
     void anularSinDescuentosAnulaLasCuotas() {
         Vale v = confirmadoEnEspecieConCuotas();
 
-        service.anular(v.getId());
+        service.anular(v.getId(), QUIEN);
 
         assertEquals(ValeEstado.ANULADO, v.getEstado());
         assertTrue(cuotas.stream().allMatch(c -> c.getEstado() == ValeCuotaEstado.ANULADA));
@@ -270,6 +274,8 @@ class ValeCuotasTest {
         ReflectionTestUtils.setField(r, "service", service);
         ReflectionTestUtils.setField(r, "seg", mock(RrhhSecurityService.class));
         ReflectionTestUtils.setField(r, "usuarioService", mock(UsuarioService.class));
+        ReflectionTestUtils.setField(r, "funcionarioService", mock(com.franco.dev.service.personas.FuncionarioService.class));
+        ReflectionTestUtils.setField(r, "monedaService", mock(com.franco.dev.service.financiero.MonedaService.class));
         return r;
     }
 
@@ -284,7 +290,7 @@ class ValeCuotasTest {
     @Test
     void unDesktopViejoQueNoMandaCuotasLasConserva() {
         Vale v = service.save(valeEnCuotas(300_000, 2, LocalDate.of(2026, 9, 15)));
-        when(repository.findById(v.getId())).thenReturn(Optional.of(v));
+        when(repository.lockById(v.getId())).thenReturn(Optional.of(v));
         ValeInput in = input(v.getId());
         in.setObservacion("talle M");
 
@@ -303,6 +309,18 @@ class ValeCuotasTest {
         resolver().saveVale(in);
 
         assertEquals(ValeEstado.CONFIRMADO, v.getEstado());
+    }
+
+    @Test
+    void saveValeNoReviveUnValeAnulado() {
+        Vale v = service.save(valeEnCuotas(300_000, 1, LocalDate.of(2026, 9, 15)));
+        v.setEstado(ValeEstado.ANULADO);
+        when(repository.lockById(v.getId())).thenReturn(Optional.of(v));
+        ValeInput in = input(v.getId());
+        in.setEstado(ValeEstado.SOLICITADO);
+
+        assertThrows(GraphQLException.class, () -> resolver().saveVale(in));
+        assertEquals(ValeEstado.ANULADO, v.getEstado());
     }
 
     @Test
@@ -344,5 +362,47 @@ class ValeCuotasTest {
         in.setCantidadCuotas(3);
 
         assertThrows(GraphQLException.class, () -> resolver().saveVale(in));
+    }
+
+    // ─────────────────────────── pedido por la app (#794) ───────────────────────────
+
+    @Test
+    void saveValeConservaLoPedidoDesdeLaApp() {
+        Vale v = service.save(valeEnCuotas(200_000, 1, LocalDate.of(2026, 9, 15)));
+        v.setMontoSolicitado(BigDecimal.valueOf(500_000));
+        Funcionario quien = v.getFuncionario();
+        when(repository.lockById(v.getId())).thenReturn(Optional.of(v));
+        ValeInput in = new ValeInput();
+        in.setId(v.getId());
+        in.setFuncionarioId(99L);
+        in.setMonedaId(2L);
+        in.setEstado(ValeEstado.CONFIRMADO);
+        in.setObservacion("retira el lunes");
+        resolver().saveVale(in);
+
+        assertSame(quien, v.getFuncionario());
+        assertEquals(BigDecimal.valueOf(200_000), v.getMonto());
+        assertNull(v.getMoneda());
+        assertEquals(ValeEstado.SOLICITADO, v.getEstado());
+        assertEquals("RETIRA EL LUNES", v.getObservacion());
+    }
+
+    @Test
+    void cambiarElMontoRehaceLasCuotas() {
+        Vale v = service.save(valeEnCuotas(300_000, 2, LocalDate.of(2026, 9, 15)));
+        v.setMontoSolicitado(BigDecimal.valueOf(300_000));
+        when(repository.lockById(v.getId())).thenReturn(Optional.of(v));
+        service.cambiarMonto(v.getId(), BigDecimal.valueOf(200_000), QUIEN);
+        assertEquals(List.of(new BigDecimal("100000"), new BigDecimal("100000")), montos());
+    }
+
+    @Test
+    void cambiarMontoValeExigeElRolDeAprobar() {
+        ValeGraphQL r = resolver();
+        RrhhSecurityService seg = mock(RrhhSecurityService.class);
+        doThrow(new GraphQLException("sin permiso")).when(seg).requireAnyRole(seg.APROBAR);
+        ReflectionTestUtils.setField(r, "seg", seg);
+        assertThrows(GraphQLException.class, () -> r.cambiarMontoVale(1L, BigDecimal.TEN));
+        verify(repository, never()).lockById(anyLong());
     }
 }

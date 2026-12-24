@@ -50,6 +50,14 @@ public class PushNotificationService {
     @PersistenceContext
     private EntityManager entityManager;
 
+    /**
+     * Un tipo configurado por cargo se envia aunque este suspendido: quien lo
+     * configuro en la lista de Cargos eligio a quien le llega. Va por campo y
+     * no por constructor para no cambiar la firma que usan los tests.
+     */
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.franco.dev.service.configuracion.NotificacionCargoService notificacionCargoService;
+
     public PushNotificationService(
             NotificacionRepository notificacionRepository,
             NotificacionDestinatarioRepository notificacionDestinatarioRepository,
@@ -94,7 +102,8 @@ public class PushNotificationService {
          * suspendida que igual aparece en la lista no esta suspendida.
          */
         String tipoSolicitado = request.getType() != null ? request.getType() : "GENERAL";
-        if (!tipoEstadoService.estaActivo(tipoSolicitado)) {
+        if (!tipoEstadoService.estaActivo(tipoSolicitado)
+                && !notificacionCargoService.tieneConfiguracion(tipoSolicitado)) {
             LOGGER.info("Notificacion de tipo {} suspendida: no se envia", tipoSolicitado);
             return;
         }
@@ -340,6 +349,28 @@ public class PushNotificationService {
         log.setTokenFcm(target.getToken());
         log.setEstadoEnvio(EstadoEnvio.PENDIENTE);
         return log;
+    }
+
+    /**
+     * Aviso de un tipo concreto a usuarios ya elegidos. Pasa por el mismo
+     * camino que el resto: interruptor del tipo (o configuracion por cargo),
+     * preferencias del tipo real y bandeja.
+     *
+     * <p>
+     * Los avisos de RRHH salian por {@link #enviarNotificacionPersonalizada}:
+     * rotulados PERSONALIZADA y cortados por su interruptor, asi que ni la
+     * preferencia ni la configuracion por cargo de su tipo los alcanzaban.
+     */
+    public void enviarATipo(String tipoNotificacion, String titulo, String mensaje, List<Long> usuarioIds) {
+        if (usuarioIds == null || usuarioIds.isEmpty()) {
+            return;
+        }
+        PushNotificationRequest request = new PushNotificationRequest();
+        request.setTitle(titulo);
+        request.setMessage(mensaje);
+        request.setType(tipoNotificacion);
+        request.setUsuarioIds(usuarioIds);
+        sendPushNotificationToToken(request);
     }
 
     /**

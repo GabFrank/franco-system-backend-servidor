@@ -48,6 +48,7 @@ public class AltaIdempotenteService {
     static final String OPERACION_MALETIN_EGRESO = "MALETIN_EGRESO";
     static final String OPERACION_GASTO_PARA_PAGO = "GASTO_PARA_PAGO";
     static final String OPERACION_VALE_PARA_PAGO = "VALE_PARA_PAGO";
+    static final String OPERACION_VALE_MOBILE = "VALE_MOBILE";
     static final String OPERACION_PRESTAMO = "PRESTAMO_CON_DESEMBOLSO";
 
     private final IdempotenciaService idempotencia;
@@ -101,7 +102,17 @@ public class AltaIdempotenteService {
 
     @Transactional
     public Vale valeParaPago(String clave, String huella, Usuario usuario, Supplier<Vale> alta) {
-        return idempotencia.ejecutar(clave, OPERACION_VALE_PARA_PAGO, huella, usuario, alta, Vale::getId, id -> {
+        return vale(OPERACION_VALE_PARA_PAGO, clave, huella, usuario, alta);
+    }
+
+    /** El vale que pide el funcionario desde la app (#794). */
+    @Transactional
+    public Vale valeMobile(String clave, String huella, Usuario usuario, Supplier<Vale> alta) {
+        return vale(OPERACION_VALE_MOBILE, clave, huella, usuario, alta);
+    }
+
+    private Vale vale(String operacion, String clave, String huella, Usuario usuario, Supplier<Vale> alta) {
+        return idempotencia.ejecutar(clave, operacion, huella, usuario, alta, Vale::getId, id -> {
             Vale v = valeRepository.findById(id).orElse(null);
             rechazarSi(v != null && v.getEstado() == ValeEstado.ANULADO, "El vale");
             return v;

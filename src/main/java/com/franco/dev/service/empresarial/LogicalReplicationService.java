@@ -2184,6 +2184,14 @@ public class LogicalReplicationService {
             if (replIdent != null && "f".equals(replIdent.trim())) {
                 return; // already FULL
             }
+            // Con lista de columnas, FULL hace que PostgreSQL rechace todo UPDATE y DELETE de la tabla (V307.3).
+            Boolean conListaDeColumnas = template.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM pg_publication_rel WHERE prrelid = CAST(? AS regclass) AND prattrs IS NOT NULL)",
+                Boolean.class, fullTableName);
+            if (Boolean.TRUE.equals(conListaDeColumnas)) {
+                log.append(logPrefix).append(fullTableName).append(" se publica con lista de columnas: conserva su identidad de réplica.\n");
+                return;
+            }
             template.execute("ALTER TABLE " + fullTableName + " REPLICA IDENTITY FULL");
             log.append(logPrefix).append("REPLICA IDENTITY FULL aplicado a ").append(fullTableName).append(".\n");
         } catch (Exception e) {

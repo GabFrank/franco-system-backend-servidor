@@ -47,6 +47,8 @@ import static org.mockito.Mockito.when;
  */
 class ContraAsientoRrhhTest {
 
+    private static final com.franco.dev.domain.personas.Usuario QUIEN = new com.franco.dev.domain.personas.Usuario();
+
     private static final Long CAJA_ID = 1L;
     private static final Long MONEDA_ID = 10L;
     private static final BigDecimal SALDO_INICIAL = new BigDecimal("5000000");
@@ -146,7 +148,8 @@ class ContraAsientoRrhhTest {
                 mock(ValeCuotaRepository.class),
                 mock(LiquidacionItemRepository.class),
                 mock(LiquidacionFinalItemRepository.class),
-                mock(com.franco.dev.repository.operaciones.SolicitudPagoRepository.class));
+                mock(com.franco.dev.repository.operaciones.SolicitudPagoRepository.class),
+                mock(org.springframework.context.ApplicationEventPublisher.class));
     }
 
     // ─────────────────────────────── finiquito ───────────────────────────────
@@ -250,7 +253,7 @@ class ContraAsientoRrhhTest {
         vale.setEstado(ValeEstado.CONFIRMADO);
         vale.setMonto(new BigDecimal("300000"));
         vale.setMoneda(gs);
-        when(valeRepository.findById(31L)).thenReturn(Optional.of(vale));
+        when(valeRepository.lockById(31L)).thenReturn(Optional.of(vale));
 
         MovimientoCajaVirtual pago = posteaEgreso(vale.getMonto(),
                 com.franco.dev.domain.financiero.enums.OrigenMovimientoTipo.RRHH_VALE, vale.getId());
@@ -258,7 +261,7 @@ class ContraAsientoRrhhTest {
         vale.setMovimientoCajaVirtualId(pago.getId());
         assertEquals(0, new BigDecimal("4700000").compareTo(saldo.getSaldo()));
 
-        valeService.anular(31L);
+        valeService.anular(31L, QUIEN);
 
         assertEquals(0, SALDO_INICIAL.compareTo(saldo.getSaldo()),
                 "la caja quedo en " + saldo.getSaldo());

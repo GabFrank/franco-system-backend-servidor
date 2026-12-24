@@ -14,5 +14,7 @@ public interface VacacionPeriodoRepository extends HelperRepository<VacacionPeri
 
     List<VacacionPeriodo> findByVacacionIdOrderByFechaDesdeAsc(Long vacacionId);
 
+    List<VacacionPeriodo> findByVacacionFuncionarioIdOrderByFechaDesdeDesc(Long funcionarioId);
+
     List<VacacionPeriodo> findByEstadoOrderByFechaDesdeAsc(VacacionPeriodoEstado estado);
 }

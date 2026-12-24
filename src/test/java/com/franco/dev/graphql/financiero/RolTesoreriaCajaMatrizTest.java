@@ -125,7 +125,8 @@ class RolTesoreriaCajaMatrizTest {
         rechaza(MovimientoCajaVirtualGraphQL.class, "saveMovimientoCajaVirtual");
         rechaza(ReporteMovimientosCajaGraphQL.class, "imprimirReporteMovimientosBancarios");
         rechaza(EntradaVariaGraphQL.class, "saveEntradaVariaCategoria");
-        rechaza(AjusteDeSaldoGraphQL.class, "ajustarCajaVirtualPorConteo");
+        rechaza(AjusteDeSaldoGraphQL.class, "ajustarCajaVirtualPorConteo", "guardarConteoCajaVirtual",
+                "conteosCajaVirtual");
         rechaza(PagoProveedorGraphQL.class, "pagarSolicitudesLoteCajaMayor", "pagarSolicitud",
                 "asignarSolicitudPagoACaja");
         rechaza(com.franco.dev.graphql.operaciones.SolicitudPagoGraphQL.class, "devolverSolicitudPago");

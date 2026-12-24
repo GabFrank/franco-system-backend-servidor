@@ -2,19 +2,26 @@ package com.franco.dev.service.financiero;
 
 import com.franco.dev.domain.financiero.CajaVirtual;
 import com.franco.dev.domain.financiero.CajaVirtualSaldo;
+import com.franco.dev.domain.financiero.ConteoCajaVirtual;
+import com.franco.dev.domain.financiero.ConteoCajaVirtualBillete;
 import com.franco.dev.domain.financiero.CuentaBancaria;
 import com.franco.dev.domain.financiero.Moneda;
+import com.franco.dev.domain.financiero.MonedaBilletes;
 import com.franco.dev.domain.financiero.MovimientoBancario;
 import com.franco.dev.domain.financiero.MovimientoCajaVirtual;
 import com.franco.dev.domain.financiero.enums.CajaVirtualTipoMovimiento;
 import com.franco.dev.domain.financiero.enums.MovimientoBancarioTipo;
 import com.franco.dev.domain.financiero.enums.OrigenMovimientoTipo;
 import com.franco.dev.domain.personas.Usuario;
+import com.franco.dev.graphql.financiero.input.BilleteContadoInput;
 import com.franco.dev.repository.financiero.CajaVirtualRepository;
 import com.franco.dev.repository.financiero.CajaVirtualSaldoRepository;
+import com.franco.dev.repository.financiero.ConteoCajaVirtualRepository;
 import com.franco.dev.repository.financiero.CuentaBancariaRepository;
+import com.franco.dev.repository.financiero.MonedaBilleteRepository;
 import com.franco.dev.repository.financiero.MonedaRepository;
 import com.franco.dev.repository.financiero.MovimientoBancarioRepository;
+import com.franco.dev.repository.financiero.MovimientoCajaVirtualRepository;
 import graphql.GraphQLException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -26,7 +33,14 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 /**
  * Ajustes de saldo que dicen contra qué saldo se hicieron (issue #376).
@@ -46,6 +60,7 @@ import java.util.Locale;
 public class AjusteDeSaldoService {
 
     static final String OPERACION_AJUSTE_BANCARIO = "AJUSTE_SALDO_BANCARIO";
+    static final String OPERACION_CONTEO_CAJA = "CONTEO_CAJA_VIRTUAL";
     /** Los saldos son numeric(18,4). */
     private static final int DECIMALES = 4;
     /** numeric(18,4): 14 enteros. Más que eso rompería en la base con un error que no dice nada. */
@@ -60,6 +75,9 @@ public class AjusteDeSaldoService {
     private final MonedaRepository monedaRepository;
     private final CuentaBancariaRepository cuentaRepository;
     private final MovimientoBancarioRepository movimientoBancarioRepository;
+    private final MovimientoCajaVirtualRepository movimientoCajaRepository;
+    private final MonedaBilleteRepository billeteRepository;
+    private final ConteoCajaVirtualRepository conteoRepository;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -76,17 +94,108 @@ public class AjusteDeSaldoService {
      * <p>No lleva clave de idempotencia porque es absoluto: repetido después de aplicarse, el saldo ya
      * coincide con lo contado (o cambió) y se rechaza; y si el saldo volviera justo al esperado,
      * aplicarlo de nuevo lo deja otra vez en lo contado, que es lo que se pidió.</p>
+     *
+     * <p>Lo usan los desktop anteriores a {@link #guardarConteo}: el conteo queda sin billetes.</p>
      */
     @Transactional
     public MovimientoCajaVirtual ajustarCajaPorConteo(Long cajaVirtualId, Long monedaId, Double saldoEsperado,
                                                       Double contado, Usuario usuario) {
         if (cajaVirtualId == null || monedaId == null) throw new GraphQLException("Debe indicar la caja y la moneda.");
+        BigDecimal contadoExacto = contadoValido(saldoEsperado, contado);
+        return registrarConteo(cajaVirtualId, monedaId, saldoEsperado, contadoExacto, Collections.emptyMap(), true,
+                usuario).getMovimiento();
+    }
+
+    /**
+     * Guarda un conteo de efectivo (issue #815). Con {@code ajustar} además deja el saldo en lo contado y
+     * enlaza el AJUSTE; sin él, el saldo no se toca aunque haya diferencia.
+     *
+     * <p>{@code contado} es solo control: el total sale de los billetes, y si no coinciden se rechaza en
+     * vez de guardar algo distinto de lo que se vio en pantalla.</p>
+     */
+    @Transactional
+    public ConteoCajaVirtual guardarConteo(Long cajaVirtualId, Long monedaId, Double saldoEsperado,
+                                           List<BilleteContadoInput> billetes, Double contado, boolean ajustar,
+                                           String claveIdempotencia, Usuario usuario) {
+        if (cajaVirtualId == null || monedaId == null) throw new GraphQLException("Debe indicar la caja y la moneda.");
+        BigDecimal contadoExacto = contadoValido(saldoEsperado, contado);
+        Map<BigDecimal, Integer> porValor = agrupar(billetes);
+        BigDecimal suma = porValor.entrySet().stream()
+                .map(b -> b.getKey().multiply(BigDecimal.valueOf(b.getValue())))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (suma.compareTo(contadoExacto) != 0) {
+            throw new GraphQLException("La suma de los billetes (" + fmt(suma) + ") no da el total contado ("
+                    + fmt(contadoExacto) + ").");
+        }
+        seguridad.requireEscrituraCaja(cajaVirtualId);
+
+        HuellaPedido huella = new HuellaPedido().id(cajaVirtualId).id(monedaId)
+                .numero(BigDecimal.valueOf(saldoEsperado)).bandera(ajustar);
+        porValor.forEach((valor, cantidad) -> huella.numero(valor).id(cantidad.longValue()));
+
+        return idempotenciaService.ejecutar(claveIdempotencia, OPERACION_CONTEO_CAJA, huella.calcular(), usuario,
+                () -> {
+                    exigirDenominacionesActivas(monedaId, porValor.keySet());
+                    return registrarConteo(cajaVirtualId, monedaId, saldoEsperado, contadoExacto, porValor, ajustar, usuario);
+                },
+                ConteoCajaVirtual::getId,
+                this::conteoYaGuardado);
+    }
+
+    private static BigDecimal contadoValido(Double saldoEsperado, Double contado) {
         if (!finito(saldoEsperado) || !finito(contado)) throw new GraphQLException("Monto inválido.");
         // Se redondea, no se rechaza: lo contado es una suma hecha en el cliente (12.350000000000001).
         BigDecimal contadoExacto = BigDecimal.valueOf(contado).setScale(DECIMALES, RoundingMode.HALF_UP);
         if (contadoExacto.signum() < 0) throw new GraphQLException("Lo contado no puede ser negativo.");
         if (contadoExacto.compareTo(TOPE) >= 0) throw new GraphQLException("Monto fuera de rango.");
+        return contadoExacto;
+    }
 
+    /** Cantidad por valor, de mayor a menor: el orden es parte de la huella del pedido. */
+    private static Map<BigDecimal, Integer> agrupar(List<BilleteContadoInput> billetes) {
+        Map<BigDecimal, Integer> porValor = new TreeMap<>(Comparator.reverseOrder());
+        if (billetes == null) return porValor;
+        for (BilleteContadoInput b : billetes) {
+            if (b == null || !finito(b.getValor()) || b.getValor() <= 0 || b.getCantidad() == null || b.getCantidad() <= 0) {
+                throw new GraphQLException("Cada billete tiene que llevar un valor y una cantidad mayores a cero.");
+            }
+            BigDecimal valor = BigDecimal.valueOf(b.getValor());
+            if (porValor.put(valor, b.getCantidad()) != null) {
+                throw new GraphQLException("El billete de " + fmt(valor) + " está repetido.");
+            }
+        }
+        return porValor;
+    }
+
+    private void exigirDenominacionesActivas(Long monedaId, Set<BigDecimal> valores) {
+        if (valores.isEmpty()) return;
+        // Activo nulo cuenta como activo, igual que en la grilla del desktop.
+        List<BigDecimal> activos = billeteRepository.findByMonedaId(monedaId).stream()
+                .filter(b -> !Boolean.FALSE.equals(b.getActivo()) && b.getValor() != null)
+                .map(MonedaBilletes::getValor).map(BigDecimal::valueOf).collect(Collectors.toList());
+        for (BigDecimal valor : valores) {
+            if (activos.stream().noneMatch(a -> a.compareTo(valor) == 0)) {
+                throw new GraphQLException("El billete de " + fmt(valor) + " no está activo en esa moneda."
+                        + " Cerrá el conteo y volvé a abrirlo.");
+            }
+        }
+    }
+
+    /** El conteo del pedido original. Si su ajuste después se anuló, se rechaza, como en {@link #ajusteYaAplicado}. */
+    private ConteoCajaVirtual conteoYaGuardado(Long conteoId) {
+        ConteoCajaVirtual conteo = conteoRepository.findById(conteoId).orElse(null);
+        if (conteo != null && conteo.getMovimientoId() != null
+                && !movimientoCajaRepository.findActivoById(conteo.getMovimientoId()).orElse(true)) {
+            throw new GraphQLException("Este ajuste ya se aplicó y después fue anulado."
+                    + " Revisá los movimientos de la caja antes de repetirlo.");
+        }
+        return conteo;
+    }
+
+    /** Saldo con lock → refrescar → comparar → registrar. Lo contado ya viene validado. */
+    private ConteoCajaVirtual registrarConteo(Long cajaVirtualId, Long monedaId, Double saldoEsperado,
+                                              BigDecimal contadoExacto, Map<BigDecimal, Integer> porValor,
+                                              boolean ajustar, Usuario usuario) {
         Moneda moneda = monedaRepository.findById(monedaId)
                 .orElseThrow(() -> new GraphQLException("Moneda no encontrada: " + monedaId));
         seguridad.requireEscrituraCaja(cajaVirtualId);
@@ -101,7 +210,7 @@ public class AjusteDeSaldoService {
         BigDecimal actual = saldo.getSaldo() != null ? saldo.getSaldo() : BigDecimal.ZERO;
 
         // Primero «ya coincide»: es lo que tiene que leer quien reintenta un ajuste que sí había entrado.
-        if (actual.compareTo(contadoExacto) == 0) {
+        if (ajustar && actual.compareTo(contadoExacto) == 0) {
             throw new GraphQLException("El saldo de la caja ya coincide con lo contado: no hace falta ajustar.");
         }
         if (!coincide(actual, saldoEsperado)) {
@@ -110,12 +219,31 @@ public class AjusteDeSaldoService {
                     + "). Volvé a abrirlo: lo contado no se pierde.");
         }
 
+        ConteoCajaVirtual conteo = new ConteoCajaVirtual();
+        conteo.setMoneda(moneda);
+        conteo.setUsuario(usuario);
+        conteo.setSaldoSistema(actual);
+        conteo.setContado(contadoExacto);
+        conteo.setDiferencia(contadoExacto.subtract(actual));
+        porValor.forEach((valor, cantidad) -> {
+            ConteoCajaVirtualBillete b = new ConteoCajaVirtualBillete();
+            b.setValor(valor);
+            b.setCantidad(cantidad);
+            conteo.agregarBillete(b);
+        });
+
         // La fila de la caja se lee recién ahora, con el saldo ya tomado, y se refresca: el chequeo de
         // permiso pudo haberla cargado antes, y el shim saldo_gs/rs/ds se guarda con la fila entera.
         CajaVirtual caja = cajaVirtualRepository.findById(cajaVirtualId)
                 .orElseThrow(() -> new GraphQLException("Caja virtual no encontrada: " + cajaVirtualId));
         entityManager.refresh(caja);
+        conteo.setCajaVirtual(caja);
+        if (ajustar) conteo.setMovimiento(postearAjuste(caja, moneda, actual, contadoExacto, usuario));
+        return conteoRepository.save(conteo);
+    }
 
+    private MovimientoCajaVirtual postearAjuste(CajaVirtual caja, Moneda moneda, BigDecimal actual,
+                                                BigDecimal contadoExacto, Usuario usuario) {
         MovimientoCajaVirtual ajuste = new MovimientoCajaVirtual();
         ajuste.setCajaVirtual(caja);
         ajuste.setTipoMovimiento(CajaVirtualTipoMovimiento.AJUSTE);

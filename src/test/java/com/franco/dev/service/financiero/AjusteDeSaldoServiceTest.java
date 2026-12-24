@@ -2,19 +2,25 @@ package com.franco.dev.service.financiero;
 
 import com.franco.dev.domain.financiero.CajaVirtual;
 import com.franco.dev.domain.financiero.CajaVirtualSaldo;
+import com.franco.dev.domain.financiero.ConteoCajaVirtual;
 import com.franco.dev.domain.financiero.CuentaBancaria;
 import com.franco.dev.domain.financiero.Moneda;
+import com.franco.dev.domain.financiero.MonedaBilletes;
 import com.franco.dev.domain.financiero.MovimientoBancario;
 import com.franco.dev.domain.financiero.MovimientoCajaVirtual;
 import com.franco.dev.domain.financiero.enums.CajaVirtualTipoMovimiento;
 import com.franco.dev.domain.financiero.enums.MovimientoBancarioTipo;
 import com.franco.dev.domain.financiero.enums.OrigenMovimientoTipo;
 import com.franco.dev.domain.personas.Usuario;
+import com.franco.dev.graphql.financiero.input.BilleteContadoInput;
 import com.franco.dev.repository.financiero.CajaVirtualRepository;
 import com.franco.dev.repository.financiero.CajaVirtualSaldoRepository;
+import com.franco.dev.repository.financiero.ConteoCajaVirtualRepository;
 import com.franco.dev.repository.financiero.CuentaBancariaRepository;
+import com.franco.dev.repository.financiero.MonedaBilleteRepository;
 import com.franco.dev.repository.financiero.MonedaRepository;
 import com.franco.dev.repository.financiero.MovimientoBancarioRepository;
+import com.franco.dev.repository.financiero.MovimientoCajaVirtualRepository;
 import graphql.GraphQLException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,6 +30,8 @@ import org.mockito.InOrder;
 import javax.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
@@ -50,6 +58,9 @@ class AjusteDeSaldoServiceTest {
     private MonedaRepository monedaRepository;
     private CuentaBancariaRepository cuentaRepository;
     private MovimientoBancarioRepository movimientoBancarioRepository;
+    private MovimientoCajaVirtualRepository movimientoCajaRepository;
+    private MonedaBilleteRepository billeteRepository;
+    private ConteoCajaVirtualRepository conteoRepository;
     private EntityManager em;
     private AjusteDeSaldoService service;
 
@@ -72,9 +83,13 @@ class AjusteDeSaldoServiceTest {
         monedaRepository = mock(MonedaRepository.class);
         cuentaRepository = mock(CuentaBancariaRepository.class);
         movimientoBancarioRepository = mock(MovimientoBancarioRepository.class);
+        movimientoCajaRepository = mock(MovimientoCajaVirtualRepository.class);
+        billeteRepository = mock(MonedaBilleteRepository.class);
+        conteoRepository = mock(ConteoCajaVirtualRepository.class);
         em = mock(EntityManager.class);
         service = new AjusteDeSaldoService(tesoreria, bancoLedger, seguridad, idempotencia, cajaRepository,
-                saldoRepository, monedaRepository, cuentaRepository, movimientoBancarioRepository);
+                saldoRepository, monedaRepository, cuentaRepository, movimientoBancarioRepository,
+                movimientoCajaRepository, billeteRepository, conteoRepository);
         service.setEntityManager(em);
 
         usuario = new Usuario();
@@ -102,7 +117,14 @@ class AjusteDeSaldoServiceTest {
             return null;
         }).when(em).refresh(any());
 
-        when(tesoreria.registrar(any())).thenAnswer(i -> i.getArgument(0));
+        when(tesoreria.registrar(any())).thenAnswer(i -> {
+            MovimientoCajaVirtual m = i.getArgument(0);
+            m.setId(900L);
+            return m;
+        });
+        when(conteoRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(billeteRepository.findByMonedaId(1L)).thenReturn(Arrays.asList(
+                denominacion(500.0, true), denominacion(100.0, null), denominacion(50.0, false)));
         when(bancoLedger.registrar(anyLong(), any(), any(), any(), any(), any(), any())).thenAnswer(i -> {
             MovimientoBancario m = new MovimientoBancario();
             m.setId(55L);
@@ -228,6 +250,157 @@ class AjusteDeSaldoServiceTest {
 
         verify(saldoRepository, never()).ensureRow(anyLong(), anyLong());
         verify(saldoRepository, never()).lockByCajaVirtualIdAndMonedaId(anyLong(), anyLong());
+    }
+
+    // ── Guardar el conteo (issue #815) ───────────────────────────────────────────────────────────
+
+    private static MonedaBilletes denominacion(Double valor, Boolean activo) {
+        MonedaBilletes b = new MonedaBilletes();
+        b.setValor(valor);
+        b.setActivo(activo);
+        return b;
+    }
+
+    private static BilleteContadoInput billete(double valor, int cantidad) {
+        return new BilleteContadoInput(valor, cantidad);
+    }
+
+    private ConteoCajaVirtual guardar(double esperado, double contado, boolean ajustar, BilleteContadoInput... billetes) {
+        return service.guardarConteo(7L, 1L, esperado, Arrays.asList(billetes), contado, ajustar, "clave", usuario);
+    }
+
+    private void nadaGuardado() {
+        verify(tesoreria, never()).registrar(any());
+        verify(conteoRepository, never()).save(any());
+    }
+
+    @Test
+    void un_conteo_sin_diferencia_se_guarda_con_sus_billetes_y_no_postea() {
+        ConteoCajaVirtual c = guardar(1000.0, 1000.0, false, billete(100, 5), billete(500, 1));
+
+        verify(conteoRepository).save(c);
+        verify(tesoreria, never()).registrar(any());
+        assertEquals(0, c.getDiferencia().signum());
+        assertSame(usuario, c.getUsuario());
+        assertEquals(7L, c.getCajaVirtual().getId());
+        assertNull(c.getMovimientoId());
+        assertEquals(2, c.getBilletes().size());
+        assertEquals(500.0, c.getBilletes().get(0).getValor().doubleValue());
+        assertEquals(5, c.getBilletes().get(1).getCantidad());
+        assertSame(c, c.getBilletes().get(0).getConteo());
+    }
+
+    @Test
+    void un_conteo_con_diferencia_sin_ajustar_la_registra_y_no_toca_el_saldo() {
+        ConteoCajaVirtual c = guardar(1000.0, 600.0, false, billete(500, 1), billete(100, 1));
+
+        verify(tesoreria, never()).registrar(any());
+        assertEquals(0, new BigDecimal("-400").compareTo(c.getDiferencia()));
+        assertEquals(0, new BigDecimal("1000").compareTo(c.getSaldoSistema()));
+        assertFalse(c.getAjusteAnulado());
+    }
+
+    @Test
+    void ajustar_postea_la_diferencia_y_enlaza_el_movimiento() {
+        ConteoCajaVirtual c = guardar(1000.0, 600.0, true, billete(500, 1), billete(100, 1));
+
+        assertEquals(-400.0, ajustePosteado().getCantidad());
+        assertEquals(900L, c.getMovimientoId());
+        verify(conteoRepository).save(c);
+    }
+
+    @Test
+    void ajustar_sin_diferencia_se_rechaza_y_no_guarda() {
+        GraphQLException e = assertThrows(GraphQLException.class, () -> guardar(1000.0, 1000.0, true, billete(500, 2)));
+
+        assertTrue(e.getMessage().contains("ya coincide con lo contado"), e.getMessage());
+        nadaGuardado();
+    }
+
+    @Test
+    void con_el_saldo_cambiado_no_se_guarda_aunque_lo_contado_coincida_con_el_nuevo() {
+        saldoEnLaBase = new BigDecimal("600.0000");
+
+        GraphQLException e = assertThrows(GraphQLException.class,
+                () -> guardar(1000.0, 600.0, false, billete(500, 1), billete(100, 1)));
+
+        assertTrue(e.getMessage().contains("cambió"), e.getMessage());
+        nadaGuardado();
+    }
+
+    @Test
+    void una_caja_vacia_se_guarda_sin_billetes() {
+        ConteoCajaVirtual c = guardar(1000.0, 0.0, false);
+
+        assertEquals(0, c.getContado().signum());
+        assertTrue(c.getBilletes().isEmpty());
+        verify(conteoRepository).save(c);
+    }
+
+    @Test
+    void los_billetes_que_no_son_validos_se_rechazan() {
+        assertThrows(GraphQLException.class, () -> guardar(1000.0, 50.0, false, billete(50, 1)));     // desactivado
+        assertThrows(GraphQLException.class, () -> guardar(1000.0, 7.0, false, billete(7, 1)));       // de otra moneda
+        assertThrows(GraphQLException.class, () -> guardar(1000.0, 100.0, false, billete(100, 1), billete(100, 1))); // repetido
+        assertThrows(GraphQLException.class, () -> guardar(1000.0, 0.0, false, billete(100, 0)));
+        assertThrows(GraphQLException.class, () -> guardar(1000.0, 400.0, false, billete(500, 1), billete(100, -1)));
+        nadaGuardado();
+    }
+
+    @Test
+    void si_los_billetes_no_dan_lo_que_se_vio_en_pantalla_se_rechaza() {
+        GraphQLException e = assertThrows(GraphQLException.class, () -> guardar(1000.0, 600.0, true, billete(500, 1)));
+
+        assertTrue(e.getMessage().contains("La suma de los billetes (500)"), e.getMessage());
+        nadaGuardado();
+    }
+
+    @Test
+    void sin_permiso_de_escritura_no_se_toma_ni_la_clave() {
+        doThrow(new GraphQLException("No tenes permiso")).when(seguridad).requireEscrituraCaja(7L);
+
+        assertThrows(GraphQLException.class, () -> guardar(1000.0, 500.0, false, billete(500, 1)));
+
+        assertTrue(huellas.isEmpty());
+        nadaGuardado();
+    }
+
+    @Test
+    void la_huella_del_conteo_no_depende_del_orden_de_los_billetes_y_si_de_lo_demas() {
+        guardar(1000.0, 600.0, false, billete(500, 1), billete(100, 1));
+        guardar(1000.0, 600.0, false, billete(100, 1), billete(500, 1));
+        guardar(1000.0, 600.0, false, billete(100, 6));
+        guardar(1000.0, 600.0, true, billete(500, 1), billete(100, 1));
+
+        assertEquals(huellas.get(0), huellas.get(1));
+        assertEquals(3, new java.util.HashSet<>(huellas).size());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void el_conteo_repetido_devuelve_el_original_y_si_su_ajuste_se_anulo_se_rechaza() {
+        ArgumentCaptor<Function<Long, ConteoCajaVirtual>> cargar = ArgumentCaptor.forClass(Function.class);
+        ConteoCajaVirtual original = guardar(1000.0, 500.0, true, billete(500, 1));
+        verify(idempotencia).ejecutar(eq("clave"), eq(AjusteDeSaldoService.OPERACION_CONTEO_CAJA), any(), same(usuario),
+                any(), any(), cargar.capture());
+        when(conteoRepository.findById(12L)).thenReturn(Optional.of(original));
+
+        when(movimientoCajaRepository.findActivoById(900L)).thenReturn(Optional.of(true));
+        assertSame(original, cargar.getValue().apply(12L));
+
+        when(movimientoCajaRepository.findActivoById(900L)).thenReturn(Optional.of(false));
+        GraphQLException e = assertThrows(GraphQLException.class, () -> cargar.getValue().apply(12L));
+        assertTrue(e.getMessage().contains("después fue anulado"), e.getMessage());
+    }
+
+    @Test
+    void el_ajuste_de_un_desktop_anterior_deja_el_conteo_enlazado_y_sin_billetes() {
+        service.ajustarCajaPorConteo(7L, 1L, 1000.0, 940.0, usuario);
+
+        ArgumentCaptor<ConteoCajaVirtual> cap = ArgumentCaptor.forClass(ConteoCajaVirtual.class);
+        verify(conteoRepository).save(cap.capture());
+        assertEquals(900L, cap.getValue().getMovimientoId());
+        assertEquals(Collections.emptyList(), cap.getValue().getBilletes());
     }
 
     // ── Saldo bancario ───────────────────────────────────────────────────────────────────────────

@@ -341,9 +341,9 @@ class AjusteDeSaldoServiceTest {
     void los_billetes_que_no_son_validos_se_rechazan() {
         assertThrows(GraphQLException.class, () -> guardar(1000.0, 50.0, false, billete(50, 1)));     // desactivado
         assertThrows(GraphQLException.class, () -> guardar(1000.0, 7.0, false, billete(7, 1)));       // de otra moneda
-        assertThrows(GraphQLException.class, () -> guardar(1000.0, 200.0, false, billete(100, 1), billete(100, 1)));
+        assertThrows(GraphQLException.class, () -> guardar(1000.0, 100.0, false, billete(100, 1), billete(100, 1))); // repetido
         assertThrows(GraphQLException.class, () -> guardar(1000.0, 0.0, false, billete(100, 0)));
-        assertThrows(GraphQLException.class, () -> guardar(1000.0, -100.0, false, billete(100, -1)));
+        assertThrows(GraphQLException.class, () -> guardar(1000.0, 400.0, false, billete(500, 1), billete(100, -1)));
         nadaGuardado();
     }
 

@@ -325,6 +325,28 @@ public class ExtractorCuponTest {
     }
 
     @Test
+    public void el_anio_en_dos_cifras_se_lee_como_2000_y_pico() {
+        // Ideal (Tec Toy A910) y BullPag (Positivo L300) imprimen 17/12/26 12:09:15. Sin este
+        // formato la fecha volvia cruda y el control de antiguedad no corria.
+        FormatoTerminalPos f = formato(
+                ".*(?<fecha>\\d{2}/\\d{2}/\\d{2}) (?<hora>[0-9:]+).*AUT: (?<auth>[0-9]+).*",
+                "{\"codigoAutorizacion\":{\"de\":\"auth\"},"
+                        + "\"fecha\":{\"de\":\"fecha\",\"deHora\":\"hora\",\"formato\":\"dd/MM/yy\"}}");
+
+        ExtractorCupon.Resultado r = extractor.extraer("17/12/26 12:09:15\nAUT: 12345", f);
+
+        assertTrue(r.ok(), r.error);
+        assertEquals("2026-12-17T12:09:15", r.campos.get("fecha"));
+    }
+
+    @Test
+    public void el_anio_en_dos_cifras_no_acepta_fechas_inexistentes_ni_cuatro_cifras() {
+        assertNull(ExtractorCupon.fechaIso("31/02/26", "dd/MM/yy", null));
+        assertNull(ExtractorCupon.fechaIso("17/12/2026", "dd/MM/yy", null));
+        assertNull(ExtractorCupon.fechaIso("17/12/26", "dd/MM/yyyy", null));
+    }
+
+    @Test
     public void una_fecha_ilegible_devuelve_el_valor_crudo_en_vez_de_perderlo() {
         // Mismo criterio que `escala`: mostrarlo sin normalizar es mejor que tirarlo. El control
         // de antiguedad simplemente no corre, que es como venia funcionando.

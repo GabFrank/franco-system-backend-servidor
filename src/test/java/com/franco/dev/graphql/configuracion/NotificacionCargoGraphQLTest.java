@@ -55,7 +55,7 @@ class NotificacionCargoGraphQLTest {
 
     @Test
     void tipos_devuelveElCatalogoEnOrden() {
-        assertEquals(15, graphQL.tiposNotificacionAsignables().size());
+        assertEquals(16, graphQL.tiposNotificacionAsignables().size());
         assertEquals("RETIRO", graphQL.tiposNotificacionAsignables().get(0).getTipo());
         assertEquals("Retiro de caja", graphQL.tiposNotificacionAsignables().get(0).getNombre());
     }

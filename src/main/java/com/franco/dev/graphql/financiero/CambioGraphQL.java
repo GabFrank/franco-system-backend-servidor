@@ -10,7 +10,6 @@ import com.franco.dev.fmc.service.NotificationTemplateService;
 import com.franco.dev.fmc.service.PushNotificationService;
 import com.franco.dev.graphql.financiero.input.CambioInput;
 import com.franco.dev.graphql.financiero.input.MonedaInput;
-import com.franco.dev.service.configuracion.InicioSesionService;
 import com.franco.dev.service.financiero.CambioService;
 import com.franco.dev.service.financiero.MonedaService;
 import com.franco.dev.service.financiero.NorteCambiosScraper;
@@ -28,7 +27,6 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.stream.Collectors;
 
 @Component
 public class CambioGraphQL implements GraphQLQueryResolver, GraphQLMutationResolver {
@@ -74,9 +72,6 @@ public class CambioGraphQL implements GraphQLQueryResolver, GraphQLMutationResol
 
     @Autowired
     private NotificationTemplateService notificationTemplateService;
-
-    @Autowired
-    private InicioSesionService inicioSesionService;
 
     public Optional<Cambio> cambio(Long id) {
         return service.findById(id);
@@ -162,20 +157,8 @@ public class CambioGraphQL implements GraphQLQueryResolver, GraphQLMutationResol
                 return;
             }
 
-            // Configurada por cargo: solo a los del cargo. Si no, a todas las
-            // sesiones abiertas como antes (y el tipo sigue suspendido).
-            List<Long> usuariosIds;
-            if (notificacionCargoService.tieneConfiguracion("COTIZACION_ACTUALIZADA")) {
-                usuariosIds = notificacionCargoService.usuariosPorTipo("COTIZACION_ACTUALIZADA");
-            } else {
-                List<com.franco.dev.domain.configuracion.InicioSesion> sesionesActivas = inicioSesionService
-                        .findSessionsWithValidTokens();
-                usuariosIds = sesionesActivas.stream()
-                        .filter(s -> s.getUsuario() != null)
-                        .map(s -> s.getUsuario().getId())
-                        .distinct()
-                        .collect(Collectors.toList());
-            }
+            // Solo a los cargos que la tengan asignada; sin cargo no sale.
+            List<Long> usuariosIds = notificacionCargoService.usuariosPorTipo("COTIZACION_ACTUALIZADA");
 
             if (!usuariosIds.isEmpty()) {
                 request.setUsuarioIds(usuariosIds);

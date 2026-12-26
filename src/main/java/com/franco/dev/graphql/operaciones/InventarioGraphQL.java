@@ -437,13 +437,7 @@ public class InventarioGraphQL implements GraphQLQueryResolver, GraphQLMutationR
 
             String tipoInventario = inventario.getTipo() != null ? inventario.getTipo().name() : "";
 
-            List<String> roles = Arrays.asList(
-                    "ADMIN",
-                    "SOPORTE",
-                    "CREAR INVENTARIO",
-                    "VER INVENTARIO",
-                    "PARTICIPAR DEL INVENTARIO");
-            List<Long> usuarioIds = notificationRoleService.getUserIdsParaTipo("INVENTARIO_INICIADO", roles);
+            List<Long> usuarioIds = notificationRoleService.getUserIdsParaTipo("INVENTARIO_INICIADO");
 
             if (!usuarioIds.isEmpty()) {
                 com.franco.dev.fmc.model.PushNotificationRequest request = notificationTemplateService

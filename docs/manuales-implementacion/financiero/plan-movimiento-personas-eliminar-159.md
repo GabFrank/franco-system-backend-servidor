@@ -177,7 +177,8 @@ el trabajo.
 ### Implementación de N+1 (26/12/2026)
 
 Rama `fix/financiero-movimiento-personas-drop-159` en central (`V312.1`) y filial (`V127.1`). Los
-PRs se abren después de la segunda toma de lecturas (02/01/2027), central primero en cada canal.
+PRs van con el central primero en cada canal. La segunda toma de lecturas se descartó: Franco confirmó
+el 26/12 que nadie usa la tabla.
 
 **Condiciones verificadas en producción (solo lectura, 26/12):**
 

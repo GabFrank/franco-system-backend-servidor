@@ -54,8 +54,7 @@ public class ProductosNotificationListener {
             if (producto.getSubfamilia() != null)
                 producto.getSubfamilia().getNombre();
 
-            List<String> roles = notificationRoleService.getRolesForProductoCreado();
-            List<Long> usuarioIds = notificationRoleService.getUserIdsParaTipo("PRODUCTO_CREADO", roles);
+            List<Long> usuarioIds = notificationRoleService.getUserIdsParaTipo("PRODUCTO_CREADO");
 
             if (usuarioIds.isEmpty()) {
                 return;
@@ -112,8 +111,7 @@ public class ProductosNotificationListener {
             if (precioActualizado.getPresentacion() != null)
                 precioActualizado.getPresentacion().getDescripcion();
 
-            List<String> roles = notificationRoleService.getRolesForPrecioActualizado();
-            List<Long> usuarioIds = notificationRoleService.getUserIdsParaTipo("PRECIO_ACTUALIZADO", roles);
+            List<Long> usuarioIds = notificationRoleService.getUserIdsParaTipo("PRECIO_ACTUALIZADO");
             if (usuarioIds.isEmpty()) {
                 return;
             }

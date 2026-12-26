@@ -26,8 +26,9 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 /**
- * Un tipo configurado por cargo sale solo a los del cargo (los roles viejos
- * no cuentan); sin configuracion, los destinatarios siguen saliendo por rol.
+ * Los avisos del catalogo salen solo a los cargos que los tengan asignados:
+ * tener un rol sin el cargo no alcanza, ni siquiera cuando el aviso todavia no
+ * tiene ningun cargo. Los tipos fuera del catalogo siguen saliendo por rol.
  */
 class NotificationRoleServiceCargoTest {
 
@@ -53,8 +54,6 @@ class NotificationRoleServiceCargoTest {
         when(usuarioRoleService.findByRoleId(25L)).thenReturn(Arrays.asList(usuarioRole(1L), usuarioRole(2L)));
 
         roleResolver = new NotificationRoleService();
-        ReflectionTestUtils.setField(roleResolver, "roleService", roleService);
-        ReflectionTestUtils.setField(roleResolver, "usuarioRoleService", usuarioRoleService);
         ReflectionTestUtils.setField(roleResolver, "notificacionCargoService", cargoService);
 
         preferenciaService = new NotificacionPreferenciaService();
@@ -75,7 +74,6 @@ class NotificationRoleServiceCargoTest {
     void listado_tipoPorCargo_apareceAunqueSusRolesNoLoTengan() {
         when(roleService.findByUsuarioId(5L)).thenReturn(Collections.emptyList());
         when(tipoRoleRepository.findByRoleIdIn(anyList())).thenReturn(Collections.emptyList());
-        when(cargoService.tiposConfigurados()).thenReturn(Collections.singleton("AJUSTE_STOCK"));
         when(cargoService.tiposPorUsuario(5L)).thenReturn(Collections.singletonList("AJUSTE_STOCK"));
 
         List<ConfiguracionNotificacionDto> conf = preferenciaService.obtenerConfiguracionesPorUsuario(usuario(5L));
@@ -95,7 +93,6 @@ class NotificationRoleServiceCargoTest {
         porRol.setTipoNotificacion("AJUSTE_STOCK");
         porRol.setEsObligatorio(false);
         when(tipoRoleRepository.findByRoleIdIn(anyList())).thenReturn(Collections.singletonList(porRol));
-        when(cargoService.tiposConfigurados()).thenReturn(Collections.singleton("AJUSTE_STOCK"));
         when(cargoService.tiposPorUsuario(5L)).thenReturn(Collections.emptyList());
 
         assertTrue(preferenciaService.obtenerConfiguracionesPorUsuario(usuario(5L)).isEmpty());
@@ -105,7 +102,6 @@ class NotificationRoleServiceCargoTest {
     void actualizar_tipoPorCargo_permiteApagar() {
         when(roleService.findByUsuarioId(5L)).thenReturn(Collections.emptyList());
         when(tipoRoleRepository.findByRoleIdIn(anyList())).thenReturn(Collections.emptyList());
-        when(cargoService.tieneConfiguracion("AJUSTE_STOCK")).thenReturn(true);
         when(cargoService.tiposPorUsuario(5L)).thenReturn(Collections.singletonList("AJUSTE_STOCK"));
 
         assertTrue(preferenciaService.actualizarPreferencia(usuario(5L), "AJUSTE_STOCK", false));
@@ -117,7 +113,6 @@ class NotificationRoleServiceCargoTest {
     void actualizar_tipoPorCargo_sinElCargo_rechaza() {
         when(roleService.findByUsuarioId(5L)).thenReturn(Collections.emptyList());
         when(tipoRoleRepository.findByRoleIdIn(anyList())).thenReturn(Collections.emptyList());
-        when(cargoService.tieneConfiguracion("AJUSTE_STOCK")).thenReturn(true);
         when(cargoService.tiposPorUsuario(5L)).thenReturn(Collections.emptyList());
 
         assertFalse(preferenciaService.actualizarPreferencia(usuario(5L), "AJUSTE_STOCK", false));
@@ -126,28 +121,48 @@ class NotificationRoleServiceCargoTest {
 
     @Test
     void conConfiguracion_usaCargoEIgnoraRoles() {
-        when(cargoService.tieneConfiguracion("RETIRO")).thenReturn(true);
         when(cargoService.usuariosPorTipo("RETIRO")).thenReturn(Arrays.asList(5L, 7L));
 
-        List<Long> ids = roleResolver.getUserIdsParaTipo("RETIRO", Collections.singletonList("ADMIN"));
+        List<Long> ids = roleResolver.getUserIdsParaTipo("RETIRO");
 
         assertEquals(Arrays.asList(5L, 7L), ids);
         verify(roleService, never()).findByNombre(anyString());
     }
 
     @Test
-    void sinConfiguracion_usaRoles() {
-        when(cargoService.tieneConfiguracion("RETIRO")).thenReturn(false);
+    void sinCargoAsignado_noLeLlegaANadieAunqueTenganElRol() {
+        for (String tipo : NotificacionCargoService.TIPOS_ASIGNABLES.keySet()) {
+            when(cargoService.usuariosPorTipo(tipo)).thenReturn(Collections.emptyList());
+            when(tipoRoleRepository.findByTipoNotificacion(tipo)).thenReturn(Collections.singletonList(porAdmin(tipo)));
 
-        List<Long> ids = roleResolver.getUserIdsParaTipo("RETIRO", Collections.singletonList("ADMIN"));
+            assertTrue(roleResolver.getUserIdsParaTipo(tipo).isEmpty(), tipo);
+            assertTrue(preferenciaService.obtenerUsuariosPorTipoNotificacion(tipo).isEmpty(), tipo);
+        }
+    }
 
-        assertEquals(new HashSet<>(Arrays.asList(1L, 2L)), new HashSet<>(ids));
-        verify(cargoService, never()).usuariosPorTipo(anyString());
+    private static NotificacionTipoRole porAdmin(String tipo) {
+        NotificacionTipoRole config = new NotificacionTipoRole();
+        config.setRole(role(25L, "ADMIN"));
+        config.setTipoNotificacion(tipo);
+        config.setEsObligatorio(false);
+        return config;
+    }
+
+    @Test
+    void listado_sinCargoAsignado_elRolNoAlcanzaParaVerlo() {
+        when(roleService.findByUsuarioId(5L)).thenReturn(Collections.singletonList(role(25L, "ADMIN")));
+        when(tipoRoleRepository.findByRoleIdIn(anyList()))
+                .thenReturn(Arrays.asList(porAdmin("AJUSTE_STOCK"), porAdmin("GASTO")));
+        when(cargoService.tiposPorUsuario(5L)).thenReturn(Collections.emptyList());
+
+        List<ConfiguracionNotificacionDto> conf = preferenciaService.obtenerConfiguracionesPorUsuario(usuario(5L));
+
+        assertEquals(Collections.singletonList("GASTO"),
+                conf.stream().map(ConfiguracionNotificacionDto::getTipo).collect(Collectors.toList()));
     }
 
     @Test
     void preferencia_conConfiguracion_devuelveUsuariosDelCargo() {
-        when(cargoService.tieneConfiguracion("RRHH_SOLICITUD")).thenReturn(true);
         when(cargoService.usuariosPorTipo("RRHH_SOLICITUD")).thenReturn(Arrays.asList(5L, 7L));
         when(usuarioRepository.findAllById(Arrays.asList(5L, 7L))).thenReturn(Arrays.asList(usuario(5L), usuario(7L)));
 
@@ -158,13 +173,12 @@ class NotificationRoleServiceCargoTest {
     }
 
     @Test
-    void preferencia_sinConfiguracion_usaNotificacionTipoRole() {
-        when(cargoService.tieneConfiguracion("RRHH_SOLICITUD")).thenReturn(false);
+    void preferencia_tipoFueraDelCatalogo_sigueSaliendoPorRol() {
         NotificacionTipoRole config = new NotificacionTipoRole();
         config.setRole(role(25L, "ADMIN"));
-        when(tipoRoleRepository.findByTipoNotificacion("RRHH_SOLICITUD")).thenReturn(Collections.singletonList(config));
+        when(tipoRoleRepository.findByTipoNotificacion("GASTO")).thenReturn(Collections.singletonList(config));
 
-        List<Usuario> usuarios = preferenciaService.obtenerUsuariosPorTipoNotificacion("RRHH_SOLICITUD");
+        List<Usuario> usuarios = preferenciaService.obtenerUsuariosPorTipoNotificacion("GASTO");
 
         assertEquals(new HashSet<>(Arrays.asList(1L, 2L)), new HashSet<>(ids(usuarios)));
     }

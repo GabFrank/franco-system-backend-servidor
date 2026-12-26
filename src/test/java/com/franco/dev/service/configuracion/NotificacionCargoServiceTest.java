@@ -54,6 +54,12 @@ class NotificacionCargoServiceTest {
         verify(repository, never()).save(any());
     }
 
+    /** El aviso de gasto para un cargo es GASTO_REALIZADO; GASTO sigue siendo el personal del responsable. */
+    @Test
+    void agregar_gastoRealizado_sePuedeAsignarAUnCargo() {
+        assertEquals("GASTO_REALIZADO", service.agregar(1L, "GASTO_REALIZADO", null, 9L).getTipoNotificacion());
+    }
+
     @Test
     void agregar_duplicado_falla() {
         when(repository.existeLinea(eq1(), eqRetiro(), isNull())).thenReturn(true);
@@ -91,10 +97,10 @@ class NotificacionCargoServiceTest {
     }
 
     @Test
-    void tiposConfigurados_sonLosQueTienenLineas() {
-        when(repository.findTiposConfigurados()).thenReturn(java.util.Arrays.asList("RETIRO", "AJUSTE_STOCK"));
-        assertEquals(new java.util.HashSet<>(java.util.Arrays.asList("RETIRO", "AJUSTE_STOCK")),
-                service.tiposConfigurados());
+    void salePorCargo_soloLosDelCatalogo() {
+        assertTrue(NotificacionCargoService.salePorCargo("RETIRO"));
+        assertFalse(NotificacionCargoService.salePorCargo("GASTO"));
+        assertFalse(NotificacionCargoService.salePorCargo(null));
     }
 
     @Test
@@ -117,7 +123,7 @@ class NotificacionCargoServiceTest {
                 "RRHH_VALE_RESULTADO", "PERSONALIZADA", "MANUAL", "SISTEMA", "GENERAL"}) {
             assertFalse(NotificacionCargoService.TIPOS_ASIGNABLES.containsKey(personal), personal);
         }
-        assertEquals(15, NotificacionCargoService.TIPOS_ASIGNABLES.size());
+        assertEquals(16, NotificacionCargoService.TIPOS_ASIGNABLES.size());
     }
 
     private static Long eq1() {

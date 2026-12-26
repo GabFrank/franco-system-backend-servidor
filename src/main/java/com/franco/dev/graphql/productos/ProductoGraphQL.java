@@ -428,8 +428,7 @@ public class ProductoGraphQL implements GraphQLQueryResolver, GraphQLMutationRes
                 }
             }
 
-            List<String> roles = notificationRoleService.getRolesForProductoCreado();
-            List<Long> usuarioIds = notificationRoleService.getUserIdsParaTipo("PRODUCTO_CREADO", roles);
+            List<Long> usuarioIds = notificationRoleService.getUserIdsParaTipo("PRODUCTO_CREADO");
 
             if (usuarioIds.isEmpty()) {
                 return;

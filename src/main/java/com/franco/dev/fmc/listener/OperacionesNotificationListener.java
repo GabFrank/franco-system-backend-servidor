@@ -11,7 +11,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
-import java.util.Arrays;
 import java.util.List;
 
 @Component
@@ -62,13 +61,7 @@ public class OperacionesNotificationListener {
     private void sendInventarioIniciadoNotification(Inventario inventario, String sucursalNombre, String usuarioNombre,
             String tipoInventario) {
         try {
-            List<String> roles = Arrays.asList(
-                    "ADMIN",
-                    "SOPORTE",
-                    "CREAR INVENTARIO",
-                    "VER INVENTARIO",
-                    "PARTICIPAR DEL INVENTARIO");
-            List<Long> usuarioIds = notificationRoleService.getUserIdsParaTipo("INVENTARIO_INICIADO", roles);
+            List<Long> usuarioIds = notificationRoleService.getUserIdsParaTipo("INVENTARIO_INICIADO");
 
             if (!usuarioIds.isEmpty()) {
                 PushNotificationRequest request = notificationTemplateService.inventarioIniciado(

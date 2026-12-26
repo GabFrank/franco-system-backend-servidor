@@ -152,6 +152,7 @@ public class ComprasMobileService {
     @Autowired private ProveedorService proveedorService;
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private KudeProveedorService kudeProveedorService;
+    @Autowired private RenglonPendienteService renglonPendienteService;
 
     // =================================================================================== Pedidos
 
@@ -375,6 +376,14 @@ public class ComprasMobileService {
         DocumentoRecibidoItem renglon = renglonObligatorio(renglonId);
         DocumentoRecibido doc = renglon.getDocumentoRecibido();
         exigirSinNota(doc);
+        asignarPresentacion(renglon, presentacionId, factor);
+        renglonRepository.save(renglon);
+        recordar(doc, renglon, recordar);
+        return armarSegunModo(doc);
+    }
+
+    /** El producto que eligió el comprador para el renglón, con las unidades por cada unidad de la factura. */
+    private void asignarPresentacion(DocumentoRecibidoItem renglon, Long presentacionId, Double factor) {
         Presentacion presentacion = presentacionId != null ? presentacionService.findById(presentacionId).orElse(null) : null;
         if (presentacion == null || presentacion.getProducto() == null) {
             throw new GraphQLException("Elegí la presentación del producto.");
@@ -391,11 +400,12 @@ public class ComprasMobileService {
         renglon.setPresentacion(presentacion);
         renglon.setFactor(f);
         renglon.setTipoMatch(TipoMatch.MANUAL.name());
-        renglonRepository.save(renglon);
+    }
+
+    private void recordar(DocumentoRecibido doc, DocumentoRecibidoItem renglon, Boolean recordar) {
         if (Boolean.TRUE.equals(recordar) && doc.getProveedor() != null && AprendizajeProveedor.sePuedeAprender(renglon)) {
-            aprendizaje.aprender(doc.getProveedor(), renglon, presentacion, f);
+            aprendizaje.aprender(doc.getProveedor(), renglon, renglon.getPresentacion(), renglon.getFactor());
         }
-        return armarSegunModo(doc);
     }
 
     /** La observación que justifica una diferencia o un producto fuera del pedido. */
@@ -924,6 +934,62 @@ public class ComprasMobileService {
         doc.setCargarAlFinalizar(true);
         documentoRepository.save(doc);
         return armarPedido(pedidoObligatorio(pedido.getId()));
+    }
+
+    /**
+     * Carga en el pedido un renglón que quedó afuera al crear la compra con solo los reconocidos (#124): le asigna el
+     * producto y crea su ítem igual que al crear la compra, mientras la planificación siga en proceso. El precio se
+     * convierte con la cotización guardada en el pedido, la misma de los otros ítems.
+     */
+    @Transactional
+    public CompraPedidoMobile cargarRenglonPendiente(Long renglonId, Long presentacionId, Double factor, Boolean recordar,
+                                                      List<RepartoRenglonMobileInput> repartos) {
+        seguridad.exigirCompras();
+        Long pedidoId = cargarRenglonEnPedido(renglonId, presentacionId, factor, recordar, repartos);
+        pedidoItemService.getRepository().flush();
+        return armarPedido(pedidoObligatorio(pedidoId));
+    }
+
+    /** @return el pedido en el que quedó cargado. */
+    Long cargarRenglonEnPedido(Long renglonId, Long presentacionId, Double factor, Boolean recordar,
+                               List<RepartoRenglonMobileInput> repartos) {
+        DocumentoRecibidoItem renglon = renglonPendienteService.renglonParaCargar(renglonId);
+        DocumentoRecibido doc = renglon.getDocumentoRecibido();
+        Pedido pedido = doc.getPedido();
+        double alPedido = factorAlPedidoOCotizacionDelDia(doc, pedido);
+        List<Long> sucursales = pedidoSucursalEntregaRepository.findByPedidoIdOrderBySucursalIdAsc(pedido.getId()).stream()
+                .map(e -> e.getSucursal().getId()).distinct().collect(Collectors.toList());
+        if (sucursales.isEmpty()) {
+            throw new GraphQLException("El pedido no tiene sucursal de entrega: cargala en el sistema de escritorio.");
+        }
+        asignarPresentacion(renglon, presentacionId, factor);
+        List<DocumentoRecibidoItem> uno = Collections.singletonList(renglon);
+        CruceFactura.Resultado res = CruceFactura.sinPedido(Collections.singletonList(entradaDe(renglon))).get(0);
+        renglon.setEsBonificacion(res.bonificacion);
+        Map<Long, RenglonFacturaMobile> porId = Collections.singletonMap(renglon.getId(), armarRenglon(renglon, res));
+        Map<Long, double[]> reparto = repartoPorRenglon(uno, porId, sucursales, repartos);
+        Usuario usuario = seguridad.usuarioActual();
+        crearItems(pedido, uno, porId, sucursales, reparto, alPedido, usuario != null ? usuario.getId() : null);
+        recordar(doc, renglon, recordar);
+        return pedido.getId();
+    }
+
+    /**
+     * El factor con la cotización que quedó en el pedido. La que no quedó guardada (una factura en otra moneda que no la
+     * trae) se toma como al crear la compra: la última cargada en el sistema.
+     */
+    private double factorAlPedidoOCotizacionDelDia(DocumentoRecibido doc, Pedido pedido) {
+        Double factor = RenglonPendienteService.factorAlPedido(doc, pedido);
+        if (factor != null) return factor;
+        Moneda delPedido = pedido.getMoneda();
+        Double cotPedido = delPedido != null && !MonedaService.esGuarani(delPedido) && pedido.getCotizacion() != null
+                && pedido.getCotizacion() > 1 ? pedido.getCotizacion() : cotizacionDe(delPedido, doc);
+        factor = CruceFactura.factorFacturaAPedido(false, cotizacionDe(monedaDeOrNull(doc.getMoneda()), doc), cotPedido);
+        if (factor == null) {
+            throw new GraphQLException("No hay cotización para pasar el precio de la factura a la moneda del pedido: "
+                    + "cargá la del día.");
+        }
+        return factor;
     }
 
     /**
@@ -2218,6 +2284,20 @@ public class ComprasMobileService {
         r.setPresentacion(p);
         r.setFactor(factor != null && factor > 0 ? factor : 1.0);
         r.setTipoMatch(tipo.name());
+    }
+
+    /**
+     * Los productos parecidos de un renglón que quedó afuera de la compra (#124), los mismos que se sugieren al
+     * revisar la factura. Uno ya cargado o descartado no tiene.
+     */
+    @Transactional(readOnly = true)
+    public List<SugerenciaProductoMobile> sugerenciasDePendiente(Long renglonId) {
+        DocumentoRecibidoItem r = renglonId != null ? renglonRepository.findById(renglonId).orElse(null) : null;
+        if (r == null || r.getProducto() != null || Boolean.TRUE.equals(r.getDescartado())
+                || r.getDocumentoRecibido() == null) {
+            return Collections.emptyList();
+        }
+        return sugerencias(r, r.getDocumentoRecibido().getProveedor());
     }
 
     /**

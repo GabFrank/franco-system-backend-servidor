@@ -82,6 +82,11 @@ public class ComprasMobileGraphQL implements GraphQLQueryResolver, GraphQLMutati
         return service.vincularRenglon(renglonId, presentacionId, factor, recordar);
     }
 
+    public CompraPedidoMobile cargarRenglonFacturaMobile(Long renglonId, Long presentacionId, Double factor, Boolean recordar,
+                                                         java.util.List<RepartoRenglonMobileInput> repartos) {
+        return service.cargarRenglonPendiente(renglonId, presentacionId, factor, recordar, repartos);
+    }
+
     public FacturaProveedorMobile observarRenglonFacturaMobile(Long renglonId, String observacion) {
         return service.observarRenglon(renglonId, observacion);
     }

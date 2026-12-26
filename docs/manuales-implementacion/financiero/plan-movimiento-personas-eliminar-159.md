@@ -174,6 +174,42 @@ Contenido:
 La issue #159 queda abierta hasta que se haga N+1. Al cerrar N se comenta en qué rama y qué PRs quedó
 el trabajo.
 
+### Implementación de N+1 (26/12/2026)
+
+Rama `fix/financiero-movimiento-personas-drop-159` en central (`V312.1`) y filial (`V127.1`). Los
+PRs van con el central primero en cada canal. La segunda toma de lecturas se descartó: Franco confirmó
+el 26/12 que nadie usa la tabla.
+
+**Condiciones verificadas en producción (solo lectura, 26/12):**
+
+| Condición | Resultado |
+|---|---|
+| `V297.1` y `enabled = false` | Bodega y farmacia, desde el 10/12 |
+| Filas nuevas desde N | Ninguna: bodega 30.656 (última 2024-10-01), farmacia 4.079 (última 2024-09-30) |
+| Publicaciones y suscripciones del central | La tabla no figura en ninguna, en las dos instancias |
+| Filiales con `V122.1` y 0 filas | 22 de 23 (18 de bodega y 4 de farmacia). **Falta la 9 de bodega**, que no respondió |
+| Publicaciones de las filiales | Sigue en `filial<N>pub` de 12 filiales de bodega (1, 3, 8, 10, 11, 12, 14, 18, 20, 21, 22 y 23): son `FOR ALL TABLES` viejas, sin slot ni suscriptor. El `DROP` la saca solo |
+| Lecturas (`pg_stat_user_tables`), primera toma 14:16 | Bodega seq 45 / idx 40; farmacia seq 11 / idx 2. Incluye las consultas de esta revisión |
+
+**Cambios respecto del diseño de arriba:**
+
+- No se saca la tabla de las publicaciones a mano: `DROP TABLE` ya lo hace, y con las
+  `FOR ALL TABLES` un `ALTER PUBLICATION ... DROP TABLE` fallaría.
+- Si un lock no llega en 10 s, o hay un deadlock con la réplica, la migración deja un WARNING, deshace todo y el servidor arranca. Las
+  FK bloquean también `personas.persona` y `personas.usuario`. Queda como aplicada: se termina a mano
+  con el mismo bloque.
+- La filial no borra la tabla si tiene filas: WARNING y sigue.
+- Las bases locales no tienen las dos FK que sí hay en producción: para probar el lock hay que agregarlas.
+
+**Cierre por canal después del deploy:** `to_regclass('financiero.movimiento_personas')` tiene que dar
+NULL en el central y en cada filial, y el archivo del central tiene que tener las filas de la tabla
+de arriba. Si no, el lock no llegó o había filas: mirar el WARNING del log.
+
+**Auditoría del diff (paso 8, 26/12):** esquema y réplica, sin nada bloqueante. Se agregó
+`deadlock_detected` a las dos migraciones y el cierre por canal. Autorización y contrato con los
+clientes: N/A, el diff no toca resolvers ni `.graphqls`, y hay 0 referencias en desktop, PWA y mobile.
+Una filial sembrada con datos del central podría tener filas; las 22 revisadas (incluida la 26) no.
+
 ## Qué queda sin verificar
 
 - Que no haya un consumidor externo que lea la tabla (scripts, SQL manual). Se verifica en N+1 con

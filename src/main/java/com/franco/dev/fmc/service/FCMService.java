@@ -1,7 +1,9 @@
 package com.franco.dev.fmc.service;
 
 import com.franco.dev.fmc.model.DeliveryResult;
+import com.franco.dev.domain.empresarial.ConfiguracionGeneral;
 import com.franco.dev.fmc.model.PushNotificationRequest;
+import com.franco.dev.service.empresarial.ConfiguracionGeneralService;
 import com.google.firebase.messaging.AndroidConfig;
 import com.google.firebase.messaging.AndroidNotification;
 import com.google.firebase.messaging.AndroidNotification.Priority;
@@ -17,6 +19,7 @@ import com.google.firebase.messaging.WebpushNotification;
 import com.google.gson.Gson;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,14 +35,41 @@ public class FCMService {
     // Android usa solo el canal alfa del badge y lo tine: tiene que ser una
     // silueta sobre transparente, no un icono a color. Vive en la PWA.
     private static final String WEB_BADGE = "/icons/badge-96x96.png";
+    // Los de la farmacia. Si la PWA publicada no los tiene, su _redirects responde
+    // index.html con 200 y Android cae al icono generico: se publica primero la PWA.
+    private static final String WEB_ICON_FARMACIA = "/icons/farmacia/icon-192x192.png";
+    private static final String WEB_BADGE_FARMACIA = "/icons/farmacia/badge-96x96.png";
     private static final Logger logger = LoggerFactory.getLogger(FCMService.class);
     private final Gson gson;
     @SuppressWarnings("unused")
     private final FCMInitializer fcmInitializer;
+    private final ConfiguracionGeneralService configuracionGeneralService;
 
-    public FCMService(Gson gson, FCMInitializer fcmInitializer) {
+    public FCMService(Gson gson, FCMInitializer fcmInitializer,
+                      ConfiguracionGeneralService configuracionGeneralService) {
         this.gson = gson;
         this.fcmInitializer = fcmInitializer;
+        this.configuracionGeneralService = configuracionGeneralService;
+    }
+
+    /**
+     * El nombre de la empresa de esta instancia, o null si no se pudo leer. Es solo
+     * para el icono: un fallo aca no puede impedir que salga la notificacion.
+     */
+    String nombreEmpresa() {
+        try {
+            return configuracionGeneralService.findById(1L)
+                    .map(ConfiguracionGeneral::getNombreEmpresa)
+                    .orElse(null);
+        } catch (RuntimeException ex) {
+            logger.warn("No se pudo leer el nombre de la empresa para el icono del push: {}", ex.getMessage());
+            return null;
+        }
+    }
+
+    /** Misma regla que la PWA (marca-empresa.ts): farmacia si el nombre lo dice, si no bodega. */
+    private static boolean esFarmacia(String nombreEmpresa) {
+        return nombreEmpresa != null && nombreEmpresa.toUpperCase(Locale.ROOT).contains("FARMACIA");
     }
 
     public DeliveryResult sendToToken(String token, PushNotificationRequest request) {
@@ -113,7 +143,7 @@ public class FCMService {
         return Message.builder()
                 .setApnsConfig(getApnsConfig(request.getTopic()))
                 .setAndroidConfig(getAndroidConfig(request.getTopic(), request.getTitle(), request.getMessage()))
-                .setWebpushConfig(getWebpushConfig(request))
+                .setWebpushConfig(getWebpushConfig(request, nombreEmpresa()))
                 .setNotification(Notification.builder()
                         .setTitle(request.getTitle())
                         .setBody(request.getMessage())
@@ -142,7 +172,8 @@ public class FCMService {
      *
      * Esto no toca Android ni iOS: `WebpushConfig` solo lo lee el navegador.
      */
-    static WebpushConfig getWebpushConfig(PushNotificationRequest request) {
+    static WebpushConfig getWebpushConfig(PushNotificationRequest request, String nombreEmpresa) {
+        boolean farmacia = esFarmacia(nombreEmpresa);
         String path = request.getData() != null ? request.getData() : DEFAULT_DATA_PATH;
 
         Map<String, Object> alTocar = new HashMap<>();
@@ -163,8 +194,8 @@ public class FCMService {
                 .setNotification(WebpushNotification.builder()
                         .setBody(request.getMessage())
                         .setTitle(request.getTitle())
-                        .setIcon(WEB_ICON)
-                        .setBadge(WEB_BADGE)
+                        .setIcon(farmacia ? WEB_ICON_FARMACIA : WEB_ICON)
+                        .setBadge(farmacia ? WEB_BADGE_FARMACIA : WEB_BADGE)
                         .setRequireInteraction(true)
                         .putCustomData("data", datos)
                         .build())

@@ -103,6 +103,22 @@ class JornadaHistorialQueriesIT {
                 && j.getMarcacionSalida().getSucursalSalida().getId().equals(salida));
     }
 
+    @Test
+    void combinaTurnoYSucursales() {
+        Jornada muestra = rango.stream().filter(j -> j.getTurno() != null
+                        && j.getMarcacionEntrada() != null && j.getMarcacionEntrada().getSucursalEntrada() != null
+                        && j.getMarcacionSalida() != null && j.getMarcacionSalida().getSucursalSalida() != null)
+                .findFirst().get();
+        Turno turno = muestra.getTurno();
+        Long entrada = muestra.getMarcacionEntrada().getSucursalEntrada().getId();
+        Long salida = muestra.getMarcacionSalida().getSucursalSalida().getId();
+        comparar(null, turno, entrada, salida, j -> j.getTurno() == turno
+                && j.getMarcacionEntrada() != null && j.getMarcacionEntrada().getSucursalEntrada() != null
+                && j.getMarcacionEntrada().getSucursalEntrada().getId().equals(entrada)
+                && j.getMarcacionSalida() != null && j.getMarcacionSalida().getSucursalSalida() != null
+                && j.getMarcacionSalida().getSucursalSalida().getId().equals(salida));
+    }
+
     private void comparar(Long usuarioId, Turno turno, Long sucursalEntradaId, Long sucursalSalidaId,
             Predicate<Jornada> filtro) {
         List<Jornada> esperadas = rango.stream().filter(filtro).collect(Collectors.toList());
@@ -117,6 +133,9 @@ class JornadaHistorialQueriesIT {
         } while (historial.getPagina().hasNext());
 
         assertEquals(esperadas.stream().map(JornadaHistorialQueriesIT::clave).collect(Collectors.toList()), paginadas);
+        assertEquals(paginadas, service.findTodasDelHistorial(usuarioId, inicio, fin, turno, sucursalEntradaId,
+                sucursalSalidaId).stream().map(JornadaHistorialQueriesIT::clave).collect(Collectors.toList()),
+                "el PDF (#802) lleva las mismas jornadas que todas las paginas de la lista");
         assertEquals(esperadas.size(), historial.getPagina().getTotalElements());
         assertEquals((int) esperadas.stream().map(Jornada::getFecha).distinct().count(),
                 historial.getResumen().getDiasTrabajados());

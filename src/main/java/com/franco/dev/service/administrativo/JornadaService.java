@@ -12,6 +12,7 @@ import com.franco.dev.service.CrudService;
 import lombok.AllArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -78,6 +79,18 @@ public class JornadaService extends CrudService<Jornada, JornadaRepository, Embe
         Object[] fila = totales.isEmpty() ? new Object[] { 0, 0, 0, 0 } : totales.get(0);
         JornadaResumen resumen = new JornadaResumen(entero(fila[0]), entero(fila[1]), entero(fila[2]), entero(fila[3]));
         return new JornadaHistorial(jornadas, resumen);
+    }
+
+    /** Todas las jornadas que cumplen el filtro del historial, sin paginar y en el mismo orden: las del PDF (#802). */
+    public List<Jornada> findTodasDelHistorial(Long usuarioId, String fechaInicio, String fechaFin, Turno turno,
+            Long sucursalEntradaId, Long sucursalSalidaId) {
+        // Los valores de relleno no filtran nada: su bandera va en false.
+        return repository.findHistorial(fechaInicio, fechaFin,
+                usuarioId != null, usuarioId != null ? usuarioId : -1L,
+                turno != null, turno != null ? turno : Turno.DIA,
+                sucursalEntradaId != null, sucursalEntradaId != null ? sucursalEntradaId : -1L,
+                sucursalSalidaId != null, sucursalSalidaId != null ? sucursalSalidaId : -1L,
+                Pageable.unpaged()).getContent();
     }
 
     private static Integer entero(Object valor) {

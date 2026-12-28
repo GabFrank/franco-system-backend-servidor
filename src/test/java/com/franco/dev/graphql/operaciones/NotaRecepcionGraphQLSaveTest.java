@@ -55,6 +55,7 @@ class NotaRecepcionGraphQLSaveTest {
         n.setId(NOTA_ID);
         n.setEsNotaRechazo(esNotaRechazo);
         n.setCreadoEn(CREADO);
+        n.setValor(1970015.0);
         when(service.findById(NOTA_ID)).thenReturn(Optional.of(n));
     }
 
@@ -118,6 +119,16 @@ class NotaRecepcionGraphQLSaveTest {
         NotaRecepcion e = guardar(in);
         assertTrue(e.getEsNotaRechazo());
         assertEquals(LocalDateTime.of(2026, 10, 16, 9, 0, 0), e.getCreadoEn());
+    }
+
+    /** Lo que manda el desktop al corregir el numero: todos los campos menos valor, que el input no tiene. */
+    @Test
+    void edicionConTodosLosCamposConservaElValorDeLaNota() {
+        notaGuardada(false);
+        NotaRecepcionInput in = edicion();
+        in.setEsNotaRechazo(false);
+        in.setCreadoEn("2026-10-15 08:47:00");
+        assertEquals(1970015.0, guardar(in).getValor());
     }
 
     @Test

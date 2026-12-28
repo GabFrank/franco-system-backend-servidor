@@ -151,8 +151,9 @@ public class NotaRecepcionGraphQL implements GraphQLQueryResolver, GraphQLMutati
         if (input.getCreadoEn() != null)
             e.setCreadoEn(stringToDate(input.getCreadoEn()));
         // El save hace merge: lo que el input no trae se conserva de la nota guardada, no se pisa con null (#439)
-        if (input.getId() != null && (e.getCreadoEn() == null || e.getEsNotaRechazo() == null)) {
+        if (input.getId() != null) {
             service.findById(input.getId()).ifPresent(guardada -> {
+                e.setValor(guardada.getValor()); // el input no lo trae: se calcula desde los items
                 if (e.getCreadoEn() == null) e.setCreadoEn(guardada.getCreadoEn());
                 if (e.getEsNotaRechazo() == null) e.setEsNotaRechazo(guardada.getEsNotaRechazo());
             });

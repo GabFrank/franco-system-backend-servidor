@@ -89,6 +89,15 @@ class ReporteMovimientosProductoServiceTest {
     }
 
     @Test
+    void unResiduoDecimalDelStockNoSaleComoMenosCero() throws Exception {
+        when(repository.stockPorSucursales(917L)).thenReturn(Arrays.asList(
+                new StockPorSucursalDto(1L, 0.3), new StockPorSucursalDto(24L, -0.1 - 0.2)));
+        devolver(fila(1L, "VENTA", "-1", "0.3", true));
+        String t = textos(service.llenar(INICIO, FIN, null, 917L, null, null));
+        assertTrue(t.contains("| Stock actual: | 0 |"), t);
+    }
+
+    @Test
     void sinMovimientosRechazaConMotivo() {
         devolver();
         GraphQLException e = assertThrows(GraphQLException.class, () -> service.generar(INICIO, FIN, null, 917L, null, null));

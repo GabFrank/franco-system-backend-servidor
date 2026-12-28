@@ -70,3 +70,15 @@ pantalla sigue igual. Volver atrás es desplegar la versión anterior: no hay ca
 - Por pantalla: PDF correcto, sin filtrar, sin movimientos, tope superado, central apagado, reset.
 - Central local con Flyway apagado: `develop` trae V312.1, que borra una tabla de la base local compartida.
 - Sin verificar en local: tiempo con la carga de producción.
+
+## Resultados (2026-12-28)
+
+- Central: batería completa 5.022 tests, 0 fallos; después solo cambió el redondeo de los números, con los tests del
+  reporte repetidos (18). `MovimientosConSaldoIT` 3/3 contra PostgreSQL.
+- Desktop: build de producción sin errores y spec de la pantalla 9/9. Ese spec ya no corría en `develop` (el componente
+  usa `inject()`): se arregló. Otros 4 specs ajenos no compilan en `develop` y siguen igual.
+- Por pantalla, producto 147 en febrero de 2026: totales y stock iguales a la pantalla, y los saldos iguales a un cálculo
+  aparte en SQL en 237 (todas), 44 (tipo y dos sucursales) y 23 filas (usuario).
+- Avisos por pantalla: sin buscar, sin movimientos, 24.542 movimientos, después de Limpiar y con el central apagado.
+- Peso: 9.417 movimientos = 206 páginas, 758 KB y 8,4 s, con el central en `-Xmx2g`.
+- Auditoría del diff: autorización y contrato, sin hallazgos altos. Esquema: N/A, no hay migración.

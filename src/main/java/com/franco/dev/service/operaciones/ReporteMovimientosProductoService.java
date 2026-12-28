@@ -29,6 +29,7 @@ import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Timestamp;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
@@ -175,8 +176,9 @@ public class ReporteMovimientosProductoService {
         return tipo.charAt(0) + tipo.substring(1).toLowerCase(Locale.ROOT);
     }
 
-    /** Separadores paraguayos y hasta 3 decimales (los pesables se venden en gramos). */
+    /** Separadores paraguayos y hasta 3 decimales (pesables en gramos). Redondea antes: un residuo daría «-0». */
     private static String numero(BigDecimal valor) {
-        return new DecimalFormat("#,##0.###", new DecimalFormatSymbols(Locale.GERMANY)).format(valor);
+        return new DecimalFormat("#,##0.###", new DecimalFormatSymbols(Locale.GERMANY))
+                .format(valor.setScale(3, RoundingMode.HALF_UP));
     }
 }

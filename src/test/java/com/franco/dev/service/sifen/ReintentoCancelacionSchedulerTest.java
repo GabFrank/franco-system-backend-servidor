@@ -1,5 +1,7 @@
 package com.franco.dev.service.sifen;
 
+import com.franco.dev.domain.financiero.DocumentoElectronico;
+import com.franco.dev.domain.financiero.enums.EstadoDE;
 import com.franco.dev.domain.operaciones.Venta;
 import com.franco.dev.domain.operaciones.enums.VentaEstado;
 import com.franco.dev.repository.financiero.DocumentoElectronicoRepository.CancelacionPorReintentar;
@@ -8,15 +10,19 @@ import com.franco.dev.service.operaciones.VentaService;
 import com.roshka.sifen.core.beans.response.RespuestaConsultaDE;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.transaction.UnexpectedRollbackException;
 
 import java.util.Arrays;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -71,7 +77,9 @@ class ReintentoCancelacionSchedulerTest {
 
         scheduler.reintentar();
 
-        verify(ventas).darDeBajaFactura(venta, false);
+        InOrder orden = inOrder(sifen, ventas);
+        orden.verify(sifen).consultarDE("cdc1");
+        orden.verify(ventas).darDeBajaFactura(venta, false);
     }
 
     @Test
@@ -122,6 +130,30 @@ class ReintentoCancelacionSchedulerTest {
     }
 
     @Test
+    void siTrasLaConsultaQuedaRechazadoNoSeInactiva() {
+        pendientes(fila(1, "APROBADO"));
+        sifenResponde("0422");
+        documentoEn(EstadoDE.RECHAZADO);
+        venta(1, VentaEstado.CANCELADA);
+
+        scheduler.reintentar();
+
+        verify(ventas, never()).darDeBajaFactura(any(), anyBoolean());
+    }
+
+    @Test
+    void siNoSePuedeGuardarLaConsultaDeUnaSigueConLaOtra() {
+        pendientes(fila(1, "APROBADO"), fila(2, "APROBADO"));
+        sifenResponde("0422");
+        when(sifen.consultarDE("cdc1")).thenThrow(new UnexpectedRollbackException("rollback-only"));
+        Venta segunda = venta(2, VentaEstado.CANCELADA);
+
+        scheduler.reintentar();
+
+        verify(ventas).darDeBajaFactura(segunda, false);
+    }
+
+    @Test
     void siFallaUnaSigueConLaSiguiente() {
         pendientes(fila(1, "APROBADO"), fila(2, "APROBADO"));
         sifenResponde("0422");
@@ -143,6 +175,13 @@ class ReintentoCancelacionSchedulerTest {
         RespuestaConsultaDE respuesta = mock(RespuestaConsultaDE.class);
         when(respuesta.getdCodRes()).thenReturn(codigo);
         when(sifen.consultarDE(anyString())).thenReturn(respuesta);
+        documentoEn(EstadoDE.APROBADO);
+    }
+
+    private void documentoEn(EstadoDE estado) {
+        DocumentoElectronico de = new DocumentoElectronico();
+        de.setEstado(estado);
+        when(documentos.findByCdc(anyString())).thenReturn(Optional.of(de));
     }
 
     private Venta venta(long id, VentaEstado estado) {

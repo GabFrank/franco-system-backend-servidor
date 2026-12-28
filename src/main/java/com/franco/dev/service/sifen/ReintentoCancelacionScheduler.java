@@ -1,5 +1,6 @@
 package com.franco.dev.service.sifen;
 
+import com.franco.dev.domain.financiero.DocumentoElectronico;
 import com.franco.dev.domain.financiero.enums.EstadoDE;
 import com.franco.dev.domain.operaciones.Venta;
 import com.franco.dev.domain.operaciones.enums.VentaEstado;
@@ -10,6 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.TransactionException;
 
 import javax.annotation.PreDestroy;
 import java.util.Arrays;
@@ -97,14 +99,22 @@ public class ReintentoCancelacionScheduler {
                 try {
                     // Si SIFEN ya la cancelo y se perdio la respuesta, esto deja el documento CANCELADO.
                     codigo = sifenService.consultarDE(p.getCdc()).getdCodRes();
+                } catch (TransactionException e) {
+                    // Fallo guardar lo que SIFEN contesto por este documento: es de el, no de SIFEN.
+                    log.error("Reintento de cancelaciones: no se pudo actualizar el CDC {}; se saltea", p.getCdc(), e);
+                    continue;
                 } catch (RuntimeException e) {
                     log.warn("Reintento de cancelaciones: SIFEN no responde, se corta hasta la proxima: {}", e.getMessage());
                     return;
                 }
-                if (!CDC_ENCONTRADO.equals(codigo)) {
-                    // Con 0420 el documento queda RECHAZADO, y la baja inactivaria la factura sin cancelarla.
-                    log.error("Reintento de cancelaciones: SIFEN responde {} por el CDC {} de la venta {}/{}; no se toca",
-                            codigo, p.getCdc(), p.getVentaId(), p.getSucursalId());
+                // La consulta puede dejar el documento RECHAZADO (con 0420, por ejemplo), y ahi la baja inactivaria
+                // la factura sin haberla cancelado.
+                EstadoDE estado = documentoElectronicoService.findByCdc(p.getCdc())
+                        .map(DocumentoElectronico::getEstado).orElse(null);
+                if (!CDC_ENCONTRADO.equals(codigo)
+                        || (estado != EstadoDE.APROBADO && estado != EstadoDE.CANCELADO)) {
+                    log.error("Reintento de cancelaciones: SIFEN responde {} y el documento queda {}: CDC {}, venta {}/{};"
+                            + " no se toca, revisar a mano", codigo, estado, p.getCdc(), p.getVentaId(), p.getSucursalId());
                     continue;
                 }
             }

@@ -144,6 +144,18 @@ deshace, pero son facturas de ventas que ya estaban canceladas.
 | Un cambio posterior del filial puede devolver el documento a `APROBADO` | Pasó hasta agosto; ninguno desde septiembre. Se controla en el paso 4 del despliegue |
 | Reactivar la venta mientras se manda el evento | **Aceptado**: ventana de segundos, y ya existe hoy al cancelar |
 
+## Auditoría del diff (paso 8) y qué se hizo
+
+Autorización, migración, espejo en filial y contrato con los clientes: no aplican, el diff no los toca.
+
+| Hallazgo | Resultado |
+|---|---|
+| Al leer los eventos de una consulta, una cancelación podía heredar el «Aprobado» de otro evento | **Corregido** en `SifenEventoParser`: cada una usa su propia respuesta; si no la hay, queda sin estado y la factura no se toca |
+| Un documento cuya consulta no se puede guardar frenaba a todos los demás | **Corregido**: se saltea ese solo |
+| Tras la consulta el documento puede quedar `RECHAZADO` y la baja lo inactivaría sin cancelarlo | **Corregido**: se relee el estado |
+| Con `0420`, `consultarDE` deja `RECHAZADO` un documento que estaba `APROBADO` | **Aceptado**: ya lo hace el botón de consultar. Queda un ERROR en el log con el CDC, para revisar a mano |
+| `darDeBajaFactura` lee la factura antes del envío y pisaría una edición hecha en esos segundos | **Aceptado**: ya existe hoy al cancelar |
+
 ## Fuera de alcance
 
 - **Las facturas que ya pasaron las 48 h**: SIFEN no acepta el evento. Van por nota de crédito, a definir con el

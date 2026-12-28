@@ -223,6 +223,31 @@ public interface MovimientoStockRepository
                         @Param("tipoMovimientoList") List<String> tipoMovimientoList,
                         @Param("usuarioId") Long usuarioId);
 
+        /**
+         * Movimientos de un producto con el stock de su sucursal después de cada uno:
+         * [sucursal_id, creado_en, tipo, cantidad, saldo, nickname, estado].
+         *
+         * El saldo se acumula sobre todo el historial activo del producto y los filtros van afuera: filtrar por tipo o
+         * usuario oculta filas pero no cambia el stock. Las listas no pueden venir vacías; {@code usuarioId} 0 = todos.
+         */
+        @Query(value = "select t.sucursal_id, t.creado_en, cast(t.tipo_movimiento as text), t.cantidad, t.saldo, " +
+                        "u.nickname, t.estado from (" +
+                        "select m.*, sum(case when m.estado then m.cantidad else 0 end) " +
+                        "over (partition by m.sucursal_id order by m.creado_en, m.id) as saldo " +
+                        "from operaciones.movimiento_stock m " +
+                        "where m.producto_id = :productoId and m.sucursal_id in (:sucursales) and m.creado_en <= :fin) t " +
+                        "left join personas.usuario u on u.id = t.usuario_id " +
+                        "where t.creado_en >= :inicio and cast(t.tipo_movimiento as text) in (:tipos) " +
+                        "and (:usuarioId = 0 or t.usuario_id = :usuarioId) " +
+                        "order by t.sucursal_id, t.creado_en, t.id limit :limite", nativeQuery = true)
+        List<Object[]> movimientosConSaldo(@Param("productoId") Long productoId,
+                        @Param("inicio") LocalDateTime inicio,
+                        @Param("fin") LocalDateTime fin,
+                        @Param("sucursales") List<Long> sucursales,
+                        @Param("tipos") List<String> tipos,
+                        @Param("usuarioId") Long usuarioId,
+                        @Param("limite") int limite);
+
         @Query("SELECT MAX(m.id) FROM MovimientoStock m WHERE m.sucursalId = :sucursalId AND m.id % 2 = 1")
         Long findMaxOddIdByProductoIdAndSucursalId(@Param("sucursalId") Long sucursalId);
 

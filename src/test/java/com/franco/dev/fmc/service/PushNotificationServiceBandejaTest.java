@@ -11,6 +11,7 @@ import com.franco.dev.repository.configuracion.NotificacionDestinatarioRepositor
 import com.franco.dev.repository.configuracion.NotificacionEnvioLogRepository;
 import com.franco.dev.repository.configuracion.NotificacionRepository;
 import com.franco.dev.service.configuracion.InicioSesionService;
+import com.franco.dev.service.configuracion.NotificacionCargoService;
 import com.franco.dev.service.configuracion.NotificacionPreferenciaService;
 import com.franco.dev.service.configuracion.NotificacionTipoEstadoService;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,6 +55,8 @@ class PushNotificationServiceBandejaTest {
     private InicioSesionService inicioSesionService;
     private NotificacionPreferenciaService preferenciaService;
     private EntityManager entityManager;
+    private NotificacionTipoEstadoService tipoEstado;
+    private NotificacionCargoService cargoService;
     /** Usuarios que existen en la base. */
     private Set<Long> existentes;
 
@@ -66,7 +69,7 @@ class PushNotificationServiceBandejaTest {
         dispatchService = mock(NotificationDispatchService.class);
         inicioSesionService = mock(InicioSesionService.class);
         preferenciaService = mock(NotificacionPreferenciaService.class);
-        NotificacionTipoEstadoService tipoEstado = mock(NotificacionTipoEstadoService.class);
+        tipoEstado = mock(NotificacionTipoEstadoService.class);
         when(tipoEstado.estaActivo(anyString())).thenReturn(true);
         when(preferenciaService.getUsuariosConNotificacionDeshabilitada(anyString(), anyList()))
                 .thenReturn(Collections.emptySet());
@@ -89,6 +92,80 @@ class PushNotificationServiceBandejaTest {
             return u;
         });
         ReflectionTestUtils.setField(service, "entityManager", entityManager);
+        cargoService = mock(NotificacionCargoService.class);
+        ReflectionTestUtils.setField(service, "notificacionCargoService", cargoService);
+    }
+
+    private PushNotificationRequest retiro(Long... usuarios) {
+        PushNotificationRequest request = pedido(usuarios);
+        request.setType("RETIRO");
+        return request;
+    }
+
+    /**
+     * Los avisos de RRHH salian por el envio personalizado: rotulados
+     * PERSONALIZADA y cortados por su interruptor, asi que configurarlos por
+     * cargo no tenia efecto. Salen con su tipo real.
+     */
+    @Test
+    void enviarATipo_rrhhConfiguradoPorCargo_saleConSuTipo() {
+        when(tipoEstado.estaActivo("RRHH_SOLICITUD")).thenReturn(false);
+        when(tipoEstado.estaActivo("PERSONALIZADA")).thenReturn(false);
+        when(cargoService.tieneConfiguracion("RRHH_SOLICITUD")).thenReturn(true);
+        when(inicioSesionService.findSessionsWithValidTokensByUsuarioIds(anyCollection()))
+                .thenReturn(Collections.emptyList());
+
+        service.enviarATipo("RRHH_SOLICITUD", "VALE SOLICITADO", "mensaje", Arrays.asList(1L, 2L));
+
+        assertEquals("RRHH_SOLICITUD", notificacionGuardada().getTipo());
+        assertEquals(Arrays.asList(1L, 2L), destinatariosGuardados());
+    }
+
+    @Test
+    void enviarATipo_rrhhSuspendidoSinCargo_noSeEnvia() {
+        when(tipoEstado.estaActivo("RRHH_ALERTA")).thenReturn(false);
+        when(cargoService.tieneConfiguracion("RRHH_ALERTA")).thenReturn(false);
+
+        service.enviarATipo("RRHH_ALERTA", "Alertas RRHH", "mensaje", Arrays.asList(1L, 2L));
+
+        verify(notificacionRepository, never()).save(any());
+    }
+
+    @Test
+    void suspendidoConCargo_seEnvia() {
+        when(tipoEstado.estaActivo("RETIRO")).thenReturn(false);
+        when(cargoService.tieneConfiguracion("RETIRO")).thenReturn(true);
+        when(inicioSesionService.findSessionsWithValidTokensByUsuarioIds(anyCollection()))
+                .thenReturn(Collections.emptyList());
+
+        service.sendPushNotificationToToken(retiro(1L, 2L));
+
+        assertEquals(Arrays.asList(1L, 2L), destinatariosGuardados());
+    }
+
+    @Test
+    void suspendidoSinCargo_noSeEnvia() {
+        when(tipoEstado.estaActivo("RETIRO")).thenReturn(false);
+        when(cargoService.tieneConfiguracion("RETIRO")).thenReturn(false);
+
+        service.sendPushNotificationToToken(retiro(1L, 2L));
+
+        verify(notificacionRepository, never()).save(any());
+        verify(destinatarioRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void configuradoPorCargo_respetaPreferencia() {
+        when(tipoEstado.estaActivo("RETIRO")).thenReturn(false);
+        when(cargoService.tieneConfiguracion("RETIRO")).thenReturn(true);
+        when(preferenciaService.getUsuariosConNotificacionDeshabilitada(eq("RETIRO"), anyList()))
+                .thenReturn(Collections.singleton(2L));
+        when(inicioSesionService.findSessionsWithValidTokensByUsuarioIds(anyCollection()))
+                .thenReturn(Collections.emptyList());
+
+        service.sendPushNotificationToToken(retiro(1L, 2L));
+
+        assertEquals(Collections.singletonList(1L), destinatariosGuardados());
     }
 
     private PushNotificationRequest pedido(Long... usuarios) {

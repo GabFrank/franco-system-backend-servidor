@@ -64,7 +64,7 @@ public class GraficoVentasHoraExcelExporter {
             XSSFSheet sheet = workbook.createSheet("Ventas por Hora");
             CellStyle headerStyle = crearEstiloEncabezado(workbook);
             CellStyle textoStyle = crearEstiloTexto(workbook);
-            CellStyle monedaStyle = crearEstiloMoneda(workbook);
+            CellStyle monedaStyle = crearEstiloMoneda(workbook, filtros.getPatronMonto());
             CellStyle enteroStyle = crearEstiloEntero(workbook);
 
             escribirMetadatos(sheet, filtros);

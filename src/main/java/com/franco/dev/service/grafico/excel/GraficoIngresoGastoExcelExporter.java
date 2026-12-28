@@ -57,7 +57,7 @@ public class GraficoIngresoGastoExcelExporter {
             XSSFSheet sheet = workbook.createSheet("Ingresos vs Gastos");
             CellStyle headerStyle = crearEstiloEncabezado(workbook);
             CellStyle textoStyle = crearEstiloTexto(workbook);
-            CellStyle monedaStyle = crearEstiloMoneda(workbook);
+            CellStyle monedaStyle = crearEstiloMoneda(workbook, filtros.getPatronMonto());
             CellStyle enteroStyle = crearEstiloEntero(workbook);
 
             escribirMetadatos(sheet, filtros);

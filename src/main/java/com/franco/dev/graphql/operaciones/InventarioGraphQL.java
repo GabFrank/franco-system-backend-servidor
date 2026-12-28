@@ -443,7 +443,7 @@ public class InventarioGraphQL implements GraphQLQueryResolver, GraphQLMutationR
                     "CREAR INVENTARIO",
                     "VER INVENTARIO",
                     "PARTICIPAR DEL INVENTARIO");
-            List<Long> usuarioIds = notificationRoleService.getUserIdsByRoles(roles);
+            List<Long> usuarioIds = notificationRoleService.getUserIdsParaTipo("INVENTARIO_INICIADO", roles);
 
             if (!usuarioIds.isEmpty()) {
                 com.franco.dev.fmc.model.PushNotificationRequest request = notificationTemplateService

@@ -247,7 +247,7 @@ public class MovimientoGraphQL implements GraphQLQueryResolver, GraphQLMutationR
 
         try {
             List<String> roles = notificationRoleService.getRolesForAjusteStock();
-            List<Long> usuarioIds = notificationRoleService.getUserIdsByRoles(roles);
+            List<Long> usuarioIds = notificationRoleService.getUserIdsParaTipo("AJUSTE_STOCK", roles);
 
             if (usuarioIds.isEmpty()) {
                 return;

@@ -36,6 +36,12 @@ public class NotificacionPreferenciaService {
     @Autowired
     private UsuarioRoleService usuarioRoleService;
 
+    @Autowired
+    private NotificacionCargoService notificacionCargoService;
+
+    @Autowired
+    private com.franco.dev.repository.personas.UsuarioRepository usuarioRepository;
+
     public List<ConfiguracionNotificacionDto> obtenerConfiguracionesPorUsuario(Usuario usuario) {
         List<Role> roles = roleService.findByUsuarioId(usuario.getId());
         List<Long> roleIds = roles.stream().map(Role::getId).collect(Collectors.toList());
@@ -48,6 +54,20 @@ public class NotificacionPreferenciaService {
             if (!tiposMap.containsKey(key) || (!tiposMap.get(key).getEsObligatorio() && tipo.getEsObligatorio())) {
                 tiposMap.put(key, tipo);
             }
+        }
+
+        // Un tipo configurado por cargo sale solo a los del cargo: sus roles
+        // no cuentan, y se agrega si el usuario lo recibe por su cargo.
+        Set<String> porCargo = notificacionCargoService.tiposConfigurados();
+        tiposMap.keySet().removeAll(porCargo);
+        List<String> propiosPorCargo = porCargo.isEmpty() ? Collections.emptyList()
+                : notificacionCargoService.tiposPorUsuario(usuario.getId());
+        for (String tipo : propiosPorCargo) {
+            NotificacionTipoRole porSuCargo = new NotificacionTipoRole();
+            porSuCargo.setTipoNotificacion(tipo);
+            porSuCargo.setDescripcion(NotificacionCargoService.TIPOS_ASIGNABLES.getOrDefault(tipo, tipo));
+            porSuCargo.setEsObligatorio(false);
+            tiposMap.put(tipo, porSuCargo);
         }
 
         List<ConfiguracionNotificacionDto> resultado = new ArrayList<>();
@@ -78,6 +98,14 @@ public class NotificacionPreferenciaService {
 
     @Transactional
     public boolean actualizarPreferencia(Usuario usuario, String tipoNotificacion, Boolean habilitado) {
+        if (notificacionCargoService.tieneConfiguracion(tipoNotificacion)) {
+            // Por cargo nunca es obligatoria; solo la puede tocar quien la recibe.
+            if (!notificacionCargoService.tiposPorUsuario(usuario.getId()).contains(tipoNotificacion)) {
+                return false;
+            }
+            guardarPreferencia(usuario, tipoNotificacion, habilitado);
+            return true;
+        }
         List<Role> roles = roleService.findByUsuarioId(usuario.getId());
         List<Long> roleIds = roles.stream().map(Role::getId).collect(Collectors.toList());
         List<NotificacionTipoRole> permitidos = tipoRoleRepository.findByRoleIdIn(roleIds);
@@ -96,6 +124,11 @@ public class NotificacionPreferenciaService {
             return false;
         }
 
+        guardarPreferencia(usuario, tipoNotificacion, habilitado);
+        return true;
+    }
+
+    private void guardarPreferencia(Usuario usuario, String tipoNotificacion, Boolean habilitado) {
         Optional<NotificacionPreferenciaUsuario> existente = preferenciaUsuarioRepository
                 .findByUsuarioIdAndTipoNotificacion(usuario.getId(), tipoNotificacion);
 
@@ -109,8 +142,6 @@ public class NotificacionPreferenciaService {
             nueva.setHabilitado(habilitado);
             preferenciaUsuarioRepository.save(nueva);
         }
-
-        return true;
     }
 
     public boolean isNotificacionHabilitada(Long usuarioId, String tipoNotificacion) {
@@ -123,7 +154,15 @@ public class NotificacionPreferenciaService {
         return true;
     }
 
+    /**
+     * Si el tipo esta configurado por cargo, salen solo los del cargo (ver
+     * {@link NotificacionCargoService}); si no, el mapa tipo → rol de siempre.
+     */
     public List<Usuario> obtenerUsuariosPorTipoNotificacion(String tipoNotificacion) {
+        if (notificacionCargoService.tieneConfiguracion(tipoNotificacion)) {
+            List<Long> ids = notificacionCargoService.usuariosPorTipo(tipoNotificacion);
+            return ids.isEmpty() ? new ArrayList<>() : usuarioRepository.findAllById(ids);
+        }
         List<NotificacionTipoRole> configs = tipoRoleRepository.findByTipoNotificacion(tipoNotificacion);
 
         Set<Usuario> usuariosSet = new HashSet<>();

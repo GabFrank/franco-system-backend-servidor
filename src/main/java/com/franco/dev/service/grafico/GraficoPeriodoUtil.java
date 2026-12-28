@@ -140,6 +140,27 @@ public final class GraficoPeriodoUtil {
         destino.append(String.join(", ", nombres));
     }
 
+    /**
+     * Quita los períodos con el mismo inicio y fin (se queda con el primero). Consultar dos veces
+     * el mismo rango duplica los totales y los atribuye a un solo año.
+     */
+    public static List<PeriodoGraficoInput> sinPeriodosRepetidos(List<PeriodoGraficoInput> periodos) {
+        if (periodos == null || periodos.size() < 2) {
+            return periodos;
+        }
+        Set<String> vistos = new LinkedHashSet<>();
+        List<PeriodoGraficoInput> unicos = new ArrayList<>();
+        for (PeriodoGraficoInput periodo : periodos) {
+            if (periodo == null) {
+                continue;
+            }
+            if (vistos.add(periodo.getInicio() + "|" + periodo.getFin())) {
+                unicos.add(periodo);
+            }
+        }
+        return unicos;
+    }
+
     public static boolean esMultiPeriodo(List<PeriodoGraficoInput> periodos) {
         return periodos != null && periodos.size() > 1;
     }

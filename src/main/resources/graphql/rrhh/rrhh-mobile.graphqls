@@ -8,7 +8,48 @@ type ResumenRrhhMobile {
     ultimoReciboNeto: Float
 }
 
+type MisDatosMobile {
+    documento: String
+    "yyyy-MM-dd"
+    nacimiento: String
+    sexo: String
+    direccion: String
+    ciudad: Ciudad
+    telefono: String
+    "El de la cuenta (usuario, o persona si el usuario no tiene)"
+    email: String
+    contactoEmergenciaNombre: String
+    contactoEmergenciaTelefono: String
+    tieneFoto: Boolean!
+    ubicacionUrl: String
+    "DOCUMENTO, NACIMIENTO, SEXO, DIRECCION, CIUDAD, TELEFONO, EMERGENCIA_NOMBRE, EMERGENCIA_TELEFONO, FOTO_PERFIL, UBICACION: lo que falta para pedir un vale. Puede sumar codigos nuevos: un cliente que no conoce uno no lo exige."
+    faltantes: [String!]!
+}
+
+"Solo se guarda lo que viene con valor. El documento lo carga RRHH; telefono, nacimiento, correo y foto, una vez cargados, tambien. La ubicacion va en coordenadas y el enlace lo arma el central."
+input MisDatosMobileInput {
+    nacimiento: String
+    sexo: String
+    direccion: String
+    telefono: String
+    ciudadId: ID
+    email: String
+    contactoEmergenciaNombre: String
+    contactoEmergenciaTelefono: String
+    "JPEG en base64. Si ya hay foto se ignora."
+    fotoBase64: String
+    latitud: Float
+    longitud: Float
+    "GPS o MAPA"
+    origenUbicacion: String
+    "Margen del GPS en metros: obligatorio con GPS, hasta 80"
+    precision: Float
+}
+
 extend type Query {
+    misDatosMobile: MisDatosMobile!
+    "La foto de perfil propia como data URI, o null"
+    miFotoPerfilMobile: String
     misRecibosMobile(usuarioId: ID!, page: Int, size: Int): [LiquidacionSueldo]
     misValesMobile(usuarioId: ID!, page: Int, size: Int): [Vale]
     misVacacionesMobile(usuarioId: ID!): [Vacacion]
@@ -19,7 +60,8 @@ extend type Query {
 }
 
 extend type Mutation {
-    solicitarValeMobile(usuarioId: ID!, motivoId: ID, monto: Float!, esAdelanto: Boolean): Vale
+    guardarMisDatosMobile(input: MisDatosMobileInput!): MisDatosMobile!
+    solicitarValeMobile(usuarioId: ID!, motivoId: ID, monto: Float!, esAdelanto: Boolean, claveIdempotencia: String): Vale
     solicitarVacacionMobile(usuarioId: ID!, desde: String!, hasta: String!): VacacionPeriodo
     aprobarVacacionMobile(periodoId: ID!, aprobadorUsuarioId: ID): VacacionPeriodo
 }

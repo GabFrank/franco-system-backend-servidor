@@ -1,12 +1,16 @@
 package com.franco.dev.service.financiero;
 
 import com.franco.dev.domain.financiero.CajaVirtualSaldo;
+import com.franco.dev.domain.financiero.ConteoCajaVirtual;
 import com.franco.dev.domain.financiero.MovimientoBancario;
+import com.franco.dev.graphql.financiero.input.BilleteContadoInput;
+import com.franco.dev.repository.financiero.ConteoCajaVirtualRepository;
 import graphql.GraphQLException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -15,6 +19,7 @@ import javax.persistence.EntityManager;
 import javax.persistence.PersistenceContext;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -24,6 +29,9 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.reset;
 
 /**
  * IT de los ajustes con saldo esperado contra la DB dev real (issue #376). Prueba lo que los mocks no
@@ -43,6 +51,7 @@ class AjusteDeSaldoIT {
 
     @Autowired private AjusteDeSaldoService service;
     @Autowired private PlatformTransactionManager txManager;
+    @SpyBean private ConteoCajaVirtualRepository conteoRepository;
     @PersistenceContext private EntityManager em;
 
     private TransactionTemplate tx;
@@ -117,6 +126,100 @@ class AjusteDeSaldoIT {
             BigDecimal ahora = saldoCaja();
             if (ahora.compareTo(inicial) != 0) {
                 service.ajustarCajaPorConteo(cajaId, monedaId, ahora.doubleValue(), visto, null);
+            }
+            assertEquals(0, inicial.compareTo(saldoCaja()), "la prueba dejó plata en la caja");
+        }
+    }
+
+    // ── Guardar el conteo (issue #815) ──
+
+    private long conteos() {
+        return tx.execute(s -> ((Number) em.createNativeQuery(
+                "select count(*) from financiero.caja_virtual_conteo where caja_virtual_id = :c and moneda_id = :m")
+                .setParameter("c", cajaId).setParameter("m", monedaId).getSingleResult()).longValue());
+    }
+
+    private double unBillete() {
+        List<?> v = tx.execute(s -> em.createNativeQuery("select valor from financiero.moneda_billetes "
+                + "where moneda_id = :m and coalesce(activo, true) and valor > 0 order by valor")
+                .setParameter("m", monedaId).setMaxResults(1).getResultList());
+        assumeTrue(!v.isEmpty(), "la moneda no tiene denominaciones activas");
+        return ((Number) v.get(0)).doubleValue();
+    }
+
+    private ConteoCajaVirtual contar(double visto, double valor, int cantidad, boolean ajustar, String clave) {
+        return service.guardarConteo(cajaId, monedaId, visto,
+                Collections.singletonList(new BilleteContadoInput(valor, cantidad)), valor * cantidad, ajustar, clave, null);
+    }
+
+    @Test
+    void seisPedidosDeConteoConLaMismaClaveDejanUnSoloRegistroYNoTocanElSaldo() throws Exception {
+        BigDecimal inicial = saldoCaja();
+        double valor = unBillete();
+        long antes = conteos();
+        String clave = "it-conteo-" + System.nanoTime();
+        ExecutorService pool = Executors.newFixedThreadPool(6);
+        CountDownLatch largada = new CountDownLatch(1);
+        List<Future<Long>> futuros = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            futuros.add(pool.submit(() -> {
+                largada.await(20, TimeUnit.SECONDS);
+                return contar(inicial.doubleValue(), valor, 3, false, clave).getId();
+            }));
+        }
+        largada.countDown();
+        java.util.Set<Long> ids = new java.util.HashSet<>();
+        for (Future<Long> f : futuros) ids.add(f.get(40, TimeUnit.SECONDS));
+        pool.shutdownNow();
+
+        assertEquals(1, ids.size());
+        assertEquals(antes + 1, conteos());
+        assertEquals(0, inicial.compareTo(saldoCaja()));
+        Object billetes = tx.execute(s -> em.createNativeQuery("select cantidad from financiero.caja_virtual_conteo_detalle "
+                + "where conteo_id = :id").setParameter("id", ids.iterator().next()).getSingleResult());
+        assertEquals(3, ((Number) billetes).intValue());
+        // Otro conteo, otra clave: otro registro.
+        contar(inicial.doubleValue(), valor, 3, false, clave + "-b");
+        assertEquals(antes + 2, conteos());
+    }
+
+    @Test
+    void siFallaElGuardadoDelConteoNoQuedaNiElAjusteNiElSaldo() {
+        BigDecimal inicial = saldoCaja();
+        double valor = unBillete();
+        int cantidad = inicial.compareTo(BigDecimal.valueOf(valor)) == 0 ? 2 : 1;
+        long ajustes = ajustesPorConteo();
+        doThrow(new IllegalStateException("falla simulada")).when(conteoRepository).save(any());
+        try {
+            assertThrows(Exception.class, () -> contar(inicial.doubleValue(), valor, cantidad, true, null));
+        } finally {
+            reset(conteoRepository);
+        }
+        assertEquals(ajustes, ajustesPorConteo());
+        assertEquals(0, inicial.compareTo(saldoCaja()));
+    }
+
+    @Test
+    void elAjusteQuedaEnlazadoAlConteoYSeLeeEnElHistorial() {
+        BigDecimal inicial = saldoCaja();
+        double valor = unBillete();
+        int cantidad = inicial.compareTo(BigDecimal.valueOf(valor)) == 0 ? 2 : 1;
+        try {
+            Long id = contar(inicial.doubleValue(), valor, cantidad, true, null).getId();
+            assertEquals(0, BigDecimal.valueOf(valor * cantidad).compareTo(saldoCaja()));
+            tx.execute(s -> {
+                ConteoCajaVirtual c = conteoRepository.findByCajaVirtualIdAndMonedaIdOrderByIdDesc(cajaId, monedaId,
+                        org.springframework.data.domain.PageRequest.of(0, 1)).getContent().get(0);
+                assertEquals(id, c.getId());
+                assertNotNull(c.getMovimientoId());
+                assertFalse(c.getAjusteAnulado());
+                assertEquals(cantidad, c.getBilletes().get(0).getCantidad());
+                return null;
+            });
+        } finally {
+            BigDecimal ahora = saldoCaja();
+            if (ahora.compareTo(inicial) != 0) {
+                service.ajustarCajaPorConteo(cajaId, monedaId, ahora.doubleValue(), inicial.doubleValue(), null);
             }
             assertEquals(0, inicial.compareTo(saldoCaja()), "la prueba dejó plata en la caja");
         }

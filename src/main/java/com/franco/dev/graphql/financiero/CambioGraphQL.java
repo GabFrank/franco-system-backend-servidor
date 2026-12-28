@@ -42,6 +42,9 @@ public class CambioGraphQL implements GraphQLQueryResolver, GraphQLMutationResol
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(CambioGraphQL.class);
 
     @Autowired
+    private com.franco.dev.service.configuracion.NotificacionCargoService notificacionCargoService;
+
+    @Autowired
     private CambioService service;
 
     @Autowired
@@ -159,14 +162,20 @@ public class CambioGraphQL implements GraphQLQueryResolver, GraphQLMutationResol
                 return;
             }
 
-            List<com.franco.dev.domain.configuracion.InicioSesion> sesionesActivas = inicioSesionService
-                    .findSessionsWithValidTokens();
-
-            List<Long> usuariosIds = sesionesActivas.stream()
-                    .filter(s -> s.getUsuario() != null)
-                    .map(s -> s.getUsuario().getId())
-                    .distinct()
-                    .collect(Collectors.toList());
+            // Configurada por cargo: solo a los del cargo. Si no, a todas las
+            // sesiones abiertas como antes (y el tipo sigue suspendido).
+            List<Long> usuariosIds;
+            if (notificacionCargoService.tieneConfiguracion("COTIZACION_ACTUALIZADA")) {
+                usuariosIds = notificacionCargoService.usuariosPorTipo("COTIZACION_ACTUALIZADA");
+            } else {
+                List<com.franco.dev.domain.configuracion.InicioSesion> sesionesActivas = inicioSesionService
+                        .findSessionsWithValidTokens();
+                usuariosIds = sesionesActivas.stream()
+                        .filter(s -> s.getUsuario() != null)
+                        .map(s -> s.getUsuario().getId())
+                        .distinct()
+                        .collect(Collectors.toList());
+            }
 
             if (!usuariosIds.isEmpty()) {
                 request.setUsuarioIds(usuariosIds);

@@ -69,10 +69,10 @@ public class GraficoDesgloseBarraExcelExporter {
             XSSFSheet sheet = workbook.createSheet(nombreHoja);
             CellStyle headerStyle = crearEstiloEncabezado(workbook);
             CellStyle textoStyle = crearEstiloTexto(workbook);
-            CellStyle monedaStyle = crearEstiloMoneda(workbook);
+            CellStyle monedaStyle = crearEstiloMoneda(workbook, filtros.getPatronMonto());
             CellStyle enteroStyle = crearEstiloEntero(workbook);
             CellStyle totalTextoStyle = crearEstiloTotalTexto(workbook);
-            CellStyle totalMonedaStyle = crearEstiloTotalMoneda(workbook);
+            CellStyle totalMonedaStyle = crearEstiloTotalMoneda(workbook, filtros.getPatronMonto());
             CellStyle totalEnteroStyle = crearEstiloTotalEntero(workbook);
 
             escribirMetadatos(sheet, filtros);

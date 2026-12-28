@@ -234,7 +234,7 @@ public class PrecioPorSucursalGraphQL implements GraphQLQueryResolver, GraphQLMu
                 precioActualizado.getPresentacion().getDescripcion();
 
             List<String> roles = notificationRoleService.getRolesForPrecioActualizado();
-            List<Long> usuarioIds = notificationRoleService.getUserIdsByRoles(roles);
+            List<Long> usuarioIds = notificationRoleService.getUserIdsParaTipo("PRECIO_ACTUALIZADO", roles);
             if (usuarioIds.isEmpty()) {
                 return;
             }

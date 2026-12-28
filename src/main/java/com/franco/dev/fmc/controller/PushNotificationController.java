@@ -122,7 +122,7 @@ public class PushNotificationController {
 
                         Sucursal sucursal = sucursalService.findById(sucursalId).orElse(null);
                         List<String> rolesRelevantes = notificationRoleService.getRolesForFacturaAltoValor();
-                        List<Long> usuariosRelevantes = notificationRoleService.getUserIdsByRoles(rolesRelevantes);
+                        List<Long> usuariosRelevantes = notificationRoleService.getUserIdsParaTipo("FACTURA_ALTO_VALOR", rolesRelevantes);
 
                         if (!usuariosRelevantes.isEmpty()) {
                                 PushNotificationRequest request = notificationTemplateService.facturaAltoValor(
@@ -213,7 +213,7 @@ public class PushNotificationController {
                         }
 
                         List<String> rolesRelevantes = notificationRoleService.getRolesForGastoRetiro();
-                        List<Long> usuariosRelevantes = notificationRoleService.getUserIdsByRoles(rolesRelevantes);
+                        List<Long> usuariosRelevantes = notificationRoleService.getUserIdsParaTipo("RETIRO", rolesRelevantes);
 
                         if (!usuariosRelevantes.isEmpty()) {
                                 PushNotificationRequest request = notificationTemplateService.retiroRealizado(
@@ -300,7 +300,7 @@ public class PushNotificationController {
                         }
 
                         List<String> rolesRelevantes = notificationRoleService.getRolesForVentaTransferencia();
-                        List<Long> usuariosRelevantes = notificationRoleService.getUserIdsByRoles(rolesRelevantes);
+                        List<Long> usuariosRelevantes = notificationRoleService.getUserIdsParaTipo("VENTA_TRANSFERENCIA", rolesRelevantes);
 
                         if (!usuariosRelevantes.isEmpty()) {
                                 PushNotificationRequest request = notificationTemplateService

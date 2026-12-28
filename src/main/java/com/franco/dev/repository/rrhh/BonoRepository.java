@@ -34,4 +34,8 @@ public interface BonoRepository extends HelperRepository<Bono, Long> {
 
     /** Idempotencia del generador: ¿ya existe el bono de esta plantilla para este periodo? */
     boolean existsByBonoRecurrenteIdAndPeriodo(Long bonoRecurrenteId, String periodo);
+
+    /** ¿El mes ya lo cubrio otra regla del mismo funcionario y tipo? Solo cuentan los recurrentes vivos. */
+    boolean existsByFuncionarioIdAndTipoAndPeriodoAndAnuladoFalseAndBonoRecurrenteIdIsNotNull(
+            Long funcionarioId, BonoTipo tipo, String periodo);
 }

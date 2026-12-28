@@ -165,4 +165,22 @@ class ValeTesoreriaServiceTest {
         verify(pagoProveedorService).pagarLoteMixtoObligacionesRrhh(argThat(lote ->
                 lote.get(0).getSolicitudId().equals(88L)), any());
     }
+
+    /** #794: al bajar el monto, la orden vieja queda CANCELADA y al pagar sale otra por el monto nuevo. */
+    @Test
+    void conLaOrdenCanceladaPagaConUnaNuevaPorElMontoActual() {
+        Vale v = vale(1L, ValeEstado.SOLICITADO, 300_000);
+        v.setSolicitudPagoId(62L);
+        SolicitudPago vieja = solicitud(62L);
+        vieja.setEstado(SolicitudPagoEstado.CANCELADO);
+        when(valeRepository.findById(1L)).thenReturn(Optional.of(v));
+        when(solicitudPagoService.findById(62L)).thenReturn(Optional.of(vieja));
+        when(solicitudPagoService.crearSolicitudVale(any(), eq(300_000.0), anyString(), any())).thenReturn(solicitud(63L));
+
+        service.pagarValesMixto(List.of(pago(1L, 300_000)), new Usuario());
+
+        assertEquals(63L, v.getSolicitudPagoId());
+        verify(pagoProveedorService).pagarLoteMixtoObligacionesRrhh(
+                argThat(l -> l.size() == 1 && l.get(0).getSolicitudId().equals(63L)), any());
+    }
 }

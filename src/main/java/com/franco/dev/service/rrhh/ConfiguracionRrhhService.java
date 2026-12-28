@@ -30,6 +30,9 @@ public class ConfiguracionRrhhService extends CrudService<ConfiguracionRrhh, Con
 
     /** Clave que agrupa las cuotas de compras a credito en una fila (pantalla y recibos, #764). */
     public static final String CLAVE_CONSOLIDAR_CREDITO = "LIQUIDACION_CONSOLIDAR_CUOTAS_CREDITO";
+    /** Pedir un vale por la app exige los datos del funcionario completos (#794). */
+    public static final String CLAVE_VALE_EXIGIR_DATOS = "VALE_EXIGIR_DATOS";
+
     /** Texto de esa fila en esta instancia: «COMPRAS EN LA BODEGA», «COMPRAS EN LA FARMACIA». */
     public static final String CLAVE_DESCRIPCION_CREDITO = "LIQUIDACION_DESCRIPCION_COMPRAS_CREDITO";
 

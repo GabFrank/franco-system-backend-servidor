@@ -59,4 +59,10 @@ public interface LiquidacionFinalItemRepository extends HelperRepository<Liquida
     List<Long> findReferenciasEnOtrosFiniquitos(@Param("tipo") String tipo,
                                                 @Param("ids") Collection<Long> ids,
                                                 @Param("excludeLiqId") Long excludeLiqId);
+
+    /** Finiquitos no ANULADOS que descuentan este vale entero (VALE o ADELANTO). */
+    @Query("select distinct i.liquidacionFinal.id from LiquidacionFinalItem i " +
+            "where i.referenciaTipo in ('VALE', 'ADELANTO') and i.referenciaId = :valeId " +
+            "and i.liquidacionFinal.estado <> com.franco.dev.domain.rrhh.enums.LiquidacionFinalEstado.ANULADA")
+    List<Long> findFiniquitosVivosConVale(@Param("valeId") Long valeId);
 }

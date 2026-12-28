@@ -104,10 +104,11 @@ class AltaIdempotenteServiceTest {
         service.maletin(false, "c", "h", usuario, alta(new MovimientoCajaVirtual()));
         service.gastoParaPago("c", "h", usuario, alta(new SolicitudPago()));
         service.valeParaPago("c", "h", usuario, alta(new Vale()));
+        service.valeMobile("c", "h", usuario, alta(new Vale()));
         service.prestamo("c", "h", usuario, alta(new Prestamo()));
 
         for (String operacion : new String[]{"OPERACION_FINANCIERA", "MALETIN_INGRESO", "MALETIN_EGRESO",
-                "GASTO_PARA_PAGO", "VALE_PARA_PAGO", "PRESTAMO_CON_DESEMBOLSO"}) {
+                "GASTO_PARA_PAGO", "VALE_PARA_PAGO", "VALE_MOBILE", "PRESTAMO_CON_DESEMBOLSO"}) {
             verify(idempotencia).ejecutar(eq("c"), eq(operacion), eq("h"), same(usuario), any(), any(), any());
         }
         // Caben en la columna (varchar 40).

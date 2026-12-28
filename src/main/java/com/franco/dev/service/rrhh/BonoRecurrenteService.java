@@ -86,6 +86,12 @@ public class BonoRecurrenteService extends CrudService<BonoRecurrente, BonoRecur
         if (bonoRepository.existsByBonoRecurrenteIdAndPeriodo(p.getId(), clavePeriodo)) {
             return Optional.empty();
         }
+        // Al corregir un mes viejo se anula el bono (apaga la regla A) y se recarga con Recurrente
+        // (regla B): el bono de este mes que A ya genero sigue vivo y B no lo ve (bodega, 12/2026).
+        if (bonoRepository.existsByFuncionarioIdAndTipoAndPeriodoAndAnuladoFalseAndBonoRecurrenteIdIsNotNull(
+                f.getId(), p.getTipo(), clavePeriodo)) {
+            return Optional.empty();
+        }
 
         Bono b = new Bono();
         b.setFuncionario(f);

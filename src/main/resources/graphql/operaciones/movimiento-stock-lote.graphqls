@@ -42,6 +42,22 @@ type MovimientoStockLote {
     estado: Boolean
     usuario: Usuario
     creadoEn: Date
+    # Quien decidio el lote de una venta. Null = sin dato.
+    origenAsignacion: OrigenAsignacionLote
+}
+
+# Quien decidio de que lote salio una venta (#798).
+enum OrigenAsignacionLote {
+    # El cajero marco o tipeo el lote.
+    ELEGIDO
+    # El cajero confirmo el lote premarcado sin tocarlo.
+    SUGERIDO
+    # Habia un solo lote: no se abrio el selector.
+    UNICO
+    # El cajero cerro el selector sin elegir y asigno el sistema.
+    AUTOMATICO
+    # El sistema cubrio lo que faltaba.
+    COMPLETADO
 }
 
 # Saldo disponible de un lote (agregado del ledger + datos del maestro).

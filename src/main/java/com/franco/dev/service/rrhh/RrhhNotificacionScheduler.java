@@ -128,7 +128,7 @@ public class RrhhNotificacionScheduler {
                     .distinct()
                     .collect(Collectors.toList());
             if (ids.isEmpty()) return;
-            pushNotificationService.enviarNotificacionPersonalizada(titulo, mensaje, "ESPECIFICOS", ids);
+            pushNotificationService.enviarATipo(TIPO_ALERTA, titulo, mensaje, ids);
         } catch (Exception e) {
             LOGGER.warn("RrhhNotificacionScheduler: no se pudo enviar la alerta: {}", e.getMessage());
         }

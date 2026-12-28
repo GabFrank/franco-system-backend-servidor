@@ -1,5 +1,6 @@
 package com.franco.dev.domain.operaciones.dto;
 
+import com.franco.dev.domain.operaciones.enums.OrigenAsignacionLote;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -24,4 +25,6 @@ public class LoteVentaItemDto {
     private Double cantidad;
     /** El movimiento de lote quedó inactivo o la venta está cancelada. */
     private Boolean anulado;
+    /** Quién decidió el lote. Null = sin dato. */
+    private OrigenAsignacionLote origenAsignacion;
 }

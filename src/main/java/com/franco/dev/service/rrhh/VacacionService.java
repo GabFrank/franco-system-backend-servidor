@@ -63,6 +63,10 @@ public class VacacionService extends CrudService<Vacacion, VacacionRepository, L
         return periodoRepository.findByEstadoOrderByFechaDesdeAsc(estado);
     }
 
+    public List<VacacionPeriodo> findPeriodosDeFuncionario(Long funcionarioId) {
+        return periodoRepository.findByVacacionFuncionarioIdOrderByFechaDesdeDesc(funcionarioId);
+    }
+
     public List<VacacionVenta> findVentas(Long vacacionId) {
         return ventaRepository.findByVacacionIdOrderByFechaDesc(vacacionId);
     }

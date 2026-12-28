@@ -64,18 +64,18 @@ La consulta se acota a documentos creados en los últimos 5 días para usar el �
 | `service/sifen/ReintentoCancelacionScheduler` (nuevo) | la tarea, con **hilo propio** y una corrida a la vez, como `CotizacionMercadoScheduler`: la librería espera hasta 45 s por respuesta y no debe frenar a las demás tareas |
 | `service/operaciones/VentaService` | `darDeBajaFactura` pasa a `public`, **sin** `@Transactional`: `cancelarDE` y el guardado de la factura ya abren la suya |
 | `service/sifen/SifenService` | corrección en `procesarEventoCancelacion`: falta `setDocumentoElectronicoId(de.getId())` al crear el evento. La columna es obligatoria, el guardado falla y el `catch` lo esconde, así que hoy una cancelación perdida **no** se recupera al consultar |
-| `application.properties` | `sifen.cancelacion.reintento.enabled=${SIFEN_CANCELACION_REINTENTO_ENABLED:false}` |
+| `application.properties` | `sifen.cancelacion.reintento.enabled=${SIFEN_CANCELACION_REINTENTO_ENABLED:true}` |
 
-**Apagada por defecto, a propósito.** Manda eventos reales e irreversibles, y las bases de desarrollo son copias de
-producción: una instancia con SIFEN prendido sobre una copia cancelaría facturas de verdad. Se prende solo en el
-`.env` de bodega, igual que `SIFEN_NOTAS_CONSULTA_ENABLED`, y nunca en dos instancias sobre la misma base. El bean
-existe solo con `sifen.enabled=true`.
+**Encendida por defecto** (decisión de Franco, 28/12, tras la prueba real): corre en toda instancia con
+`sifen.enabled=true`, sin tocar ningún `.env`. La variable queda solo como freno de emergencia. Manda eventos reales e
+irreversibles: nunca prender SIFEN con el certificado real sobre una copia de producción, ni dos instancias sobre la
+misma base.
 
 ### Datos nuevos
 
 | Dato | Quién lo escribe | Quién lo lee |
 |---|---|---|
-| `SIFEN_CANCELACION_REINTENTO_ENABLED` | a mano, en el `.env` de la instancia bodega | `ReintentoCancelacionScheduler` |
+| `SIFEN_CANCELACION_REINTENTO_ENABLED` | nadie; solo a mano (`false`) para apagarla en una emergencia | `ReintentoCancelacionScheduler` |
 
 Sin migración, sin cambios de GraphQL, sin cambios en filial, desktop ni PWA.
 
@@ -115,17 +115,17 @@ La consulta es SQL nativo y el CI no la ejecuta: se prueba contra la base.
 - Punto 2: hecho.
 - La tarea en el central local, sin salida a internet y con un certificado falso: inactivó la factura con documento
   `CANCELADO` sin llamar a SIFEN, y con SIFEN sin responder cortó la corrida sin tocar la otra.
-- Punto 3: **pendiente**, necesita el visto bueno de Franco.
+- Punto 3: hecho, ver «Prueba con SIFEN real».
 
 ## Despliegue
 
 1. PR a `develop`, y promoción normal beta → stable.
-2. Deploy del central de bodega. Con la variable ausente, la tarea no corre.
-3. Agregar `SIFEN_CANCELACION_REINTENTO_ENABLED=true` al `.env` de bodega y reiniciar.
+2. Antes de desplegar en alpha, confirmar que ahí SIFEN está apagado o que su base no es una copia de producción.
+3. Deploy del central. La tarea arranca sola a los 2 minutos; mirar el log de la primera corrida.
 4. A las 24 h, dos conteos: facturas que siguen cumpliendo A o B (cerca de 0), y documentos `APROBADO` con un evento
    `APROBADO` posteriores al deploy (0).
 
-Para volver atrás: quitar la variable y reiniciar. No hay nada que revertir en la base; lo que SIFEN ya canceló no se
+Para volver atrás: poner `SIFEN_CANCELACION_REINTENTO_ENABLED=false` en el `.env` y reiniciar. No hay nada que revertir en la base; lo que SIFEN ya canceló no se
 deshace, pero son facturas de ventas que ya estaban canceladas.
 
 ## Auditoría (paso 5) y qué se hizo

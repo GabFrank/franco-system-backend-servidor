@@ -28,7 +28,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * cada 4, sin relacion con el documento: al repetirlo sale. Plan:
  * docs/manuales-implementacion/sifen/PLAN-REINTENTO-CANCELACION-SIFEN.md
  * <p>
- * Los eventos son reales e irreversibles: el bean existe solo con las dos propiedades prendidas.
+ * Los eventos son reales e irreversibles: corre donde SIFEN esta prendido, salvo que se
+ * apague con {@code sifen.cancelacion.reintento.enabled=false}.
  */
 @Slf4j
 @Component

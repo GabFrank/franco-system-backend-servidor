@@ -83,4 +83,43 @@ public interface DocumentoElectronicoRepository extends HelperRepository<Documen
     List<DocumentoElectronico> findByIdIn(List<Long> ids);
 
     List<DocumentoElectronico> findByLoteDe(com.franco.dev.domain.financiero.LoteDE loteDe);
+
+    /** Una factura vigente cuya venta esta cancelada. {@code estado} es el del documento electronico. */
+    interface CancelacionPorReintentar {
+        Long getVentaId();
+        Long getSucursalId();
+        String getCdc();
+        String getEstado();
+    }
+
+    /**
+     * Facturas vigentes (activo true o NULL) de ventas canceladas que hay que dar de baja: las APROBADAS que
+     * SIFEN todavia acepta cancelar, y las que ya figuran CANCELADAS y quedaron activas por un corte entre
+     * las dos escrituras.
+     * <p>
+     * 47 h: SIFEN acepta el evento hasta las 48 h de la aprobacion. 10 minutos: no cruzarse con quien esta
+     * cancelando a mano. Un evento con un codigo fuera de {@code codigosReintentables} la excluye, asi no se
+     * insiste con un rechazo definitivo. creado_en acota a un indice: las tablas tienen todo el historial.
+     */
+    @Query(nativeQuery = true, value = "SELECT f.venta_id AS \"ventaId\", f.sucursal_id AS \"sucursalId\", "
+            + "d.cdc AS \"cdc\", cast(d.estado as text) AS \"estado\" "
+            + "FROM financiero.documento_electronico d "
+            + "JOIN financiero.factura_legal f ON f.id = d.factura_legal_id AND f.sucursal_id = d.sucursal_id "
+            + "  AND f.activo IS NOT FALSE AND f.cdc = d.cdc "
+            + "JOIN operaciones.venta v ON v.id = f.venta_id AND v.sucursal_id = f.sucursal_id "
+            + "  AND v.estado = 'CANCELADA' "
+            + "WHERE d.creado_en > now() - interval '5 days' "
+            + "AND NOT EXISTS (SELECT 1 FROM operaciones.venta_cancelacion c WHERE c.venta_id = v.id "
+            + "  AND c.sucursal_id = v.sucursal_id AND c.creado_en > now() - interval '10 minutes') "
+            + "AND (d.estado = 'CANCELADO' OR (d.estado = 'APROBADO' "
+            + "  AND d.fecha_recepcion_sifen > now() - interval '47 hours' "
+            + "  AND NOT EXISTS (SELECT 1 FROM financiero.nota_credito n WHERE n.factura_legal_id = f.id "
+            + "    AND n.sucursal_id = f.sucursal_id AND n.activo) "
+            + "  AND NOT EXISTS (SELECT 1 FROM financiero.evento_cancelacion_de e "
+            + "    WHERE e.documento_electronico_id = d.id AND e.sucursal_id = d.sucursal_id "
+            + "    AND (e.estado IN ('PENDIENTE', 'APROBADO') OR e.creado_en > now() - interval '10 minutes' "
+            + "      OR (e.codigo_respuesta IS NOT NULL AND e.codigo_respuesta NOT IN (:codigosReintentables)))))) "
+            + "ORDER BY d.fecha_recepcion_sifen")
+    List<CancelacionPorReintentar> findCancelacionesPorReintentar(
+            @Param("codigosReintentables") List<String> codigosReintentables);
 }

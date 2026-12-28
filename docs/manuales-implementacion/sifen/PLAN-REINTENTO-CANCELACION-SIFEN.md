@@ -156,6 +156,17 @@ Autorización, migración, espejo en filial y contrato con los clientes: no apli
 | Con `0420`, `consultarDE` deja `RECHAZADO` un documento que estaba `APROBADO` | **Aceptado**: ya lo hace el botón de consultar. Queda un ERROR en el log con el CDC, para revisar a mano |
 | `darDeBajaFactura` lee la factura antes del envío y pisaría una edición hecha en esos segundos | **Aceptado**: ya existe hoy al cancelar |
 
+## Prueba con SIFEN real (28/12)
+
+Central local con el certificado de producción y salida a internet solo hacia SIFEN, con una factura emitida para esto.
+
+| Caso | Resultado |
+|---|---|
+| Factura aprobada, venta cancelada, sin evento | La tarea consultó (`0422`), mandó un evento y SIFEN lo aprobó (`0600`): documento CANCELADO y factura inactiva |
+| Cancelada en SIFEN, pero en la base sigue aprobada y sin evento (respuesta perdida) | La tarea consultó, registró el evento con su documento y dio de baja la factura **sin mandar otro evento** |
+
+No se pudo provocar un `0100` real: ese camino queda cubierto por los tests y por la consulta sobre datos reales.
+
 ## Fuera de alcance
 
 - **Las facturas que ya pasaron las 48 h**: SIFEN no acepta el evento. Van por nota de crédito, a definir con el

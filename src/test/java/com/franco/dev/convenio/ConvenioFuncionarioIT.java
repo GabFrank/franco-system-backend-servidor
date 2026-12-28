@@ -333,7 +333,7 @@ class ConvenioFuncionarioIT {
 
     private static Map<String, Object> fila(Long cliente, Long idRemoto, String doc, String estado, String propio) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("clienteId", cliente);
+        m.put("clienteId", String.valueOf(cliente)); // como llega por GraphQL (ID = texto)
         m.put("idRemoto", String.valueOf(idRemoto));
         m.put("tipoDoc", "CI");
         m.put("documento", doc);

@@ -1,6 +1,6 @@
 # Plan: reintentar la cancelación de una factura cuando SIFEN falla
 
-Estado: **auditado y aprobado por Franco el 28/12/2026**. Rama `fix/sifen-reintento-cancelacion`, desde `develop`.
+Estado: **aprobado por Franco e implementado el 28/12/2026; falta la prueba con SIFEN real**. Rama `fix/sifen-reintento-cancelacion`, desde `develop`.
 
 ## El problema
 
@@ -28,7 +28,7 @@ está cada una y llama a la misma `darDeBajaFactura` que usa la cancelación de 
 
 ### Qué facturas toma
 
-La venta está `CANCELADA`, la factura está activa, tiene el mismo CDC que su documento, y se cumple **A** o **B**:
+La venta está `CANCELADA`, la factura está vigente (`activo` true o NULL), tiene el mismo CDC que su documento, y se cumple **A** o **B**:
 
 **A. Falta cancelar en SIFEN.** Todas a la vez:
 
@@ -102,11 +102,20 @@ La consulta es SQL nativo y el CI no la ejecuta: se prueba contra la base.
 1. **Consulta**, en la base local con una fila por condición. Salen: 0100 en plazo, sin evento, dos eventos 0100, y
    documento `CANCELADO` con factura activa. No salen: `4009`, evento `PENDIENTE`, evento `APROBADO`, venta reactivada,
    más de 47 h, fecha nula, factura inactiva, nota de crédito activa, cancelación de hace menos de 10 minutos.
-2. **Consulta en producción**, solo lectura. Un borrador ya se corrió el 28/12: 2,1 s y exactamente las mismas facturas
-   que el conteo a mano.
+2. **Consulta en producción**, solo lectura. Corrida el 28/12: menos de 1 s y exactamente las mismas facturas que el
+   conteo a mano.
 3. **De punta a punta con SIFEN real**: una factura de prueba de la sucursal 24 emitida y aprobada desde local, venta
    cancelada sin evento, y que la tarea la cancele sola. Es un documento fiscal real: **solo con el visto bueno de
    Franco**. Antes de prender la tarea en local, comprobar que la consulta devuelve únicamente esa factura.
+
+### Resultado (28/12/2026)
+
+- Batería del CI: 5011 tests, 0 fallas.
+- Punto 1: 18 casos, todos como se esperaba. Apareció ahí que hay facturas vigentes con `activo` NULL.
+- Punto 2: hecho.
+- La tarea en el central local, sin salida a internet y con un certificado falso: inactivó la factura con documento
+  `CANCELADO` sin llamar a SIFEN, y con SIFEN sin responder cortó la corrida sin tocar la otra.
+- Punto 3: **pendiente**, necesita el visto bueno de Franco.
 
 ## Despliegue
 
@@ -147,7 +156,6 @@ deshace, pero son facturas de ventas que ya estaban canceladas.
 
 - `fecha_recepcion_sifen` es la hora en que nuestro sistema supo de la aprobación, no la de SIFEN. Puede ser algo
   posterior, así que algún intento tardío puede volver con `4009`; en ese caso no se insiste.
-- El tiempo de la consulta nativa en su versión final (el borrador no incluía `venta_cancelacion`).
 
 ## Decisiones (Franco, 28/12/2026)
 

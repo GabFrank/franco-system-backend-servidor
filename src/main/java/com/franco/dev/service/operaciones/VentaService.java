@@ -464,7 +464,8 @@ public class VentaService extends CrudService<Venta, VentaRepository, EmbebedPri
         return BajaFactura.DEJAR_ACTIVA;
     }
 
-    void darDeBajaFactura(Venta venta, boolean yaCanceladaEnSifen) {   // visible para el test
+    /** La usan {@link #cancelarVenta} y el reintento (ReintentoCancelacionScheduler). */
+    public void darDeBajaFactura(Venta venta, boolean yaCanceladaEnSifen) {
         FacturaLegal facturaLegal = facturaLegalService.findByVentaIdAndSucursalId(venta.getId(),
                 venta.getSucursalId());
         if (facturaLegal == null) {

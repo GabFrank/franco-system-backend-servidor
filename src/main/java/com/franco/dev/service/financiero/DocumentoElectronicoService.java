@@ -35,6 +35,11 @@ public class DocumentoElectronicoService extends CrudService<DocumentoElectronic
         return repository.findByFacturaLegalId(facturaLegalId, sucursalId);
     }
 
+    public List<DocumentoElectronicoRepository.CancelacionPorReintentar> findCancelacionesPorReintentar(
+            List<String> codigosReintentables) {
+        return repository.findCancelacionesPorReintentar(codigosReintentables);
+    }
+
     public List<DocumentoElectronico> findByEstado(EstadoDE estado) {
         return repository.findByEstado(estado);
     }

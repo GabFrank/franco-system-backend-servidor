@@ -499,6 +499,8 @@ public class ConvenioFuncionarioReceptor {
     }
 
     private static long num(Object o) {
-        return ((Number) o).longValue();
+        // Por GraphQL los ID llegan como texto (convenioVinculosImportar: clienteId es ID!); desde la base, como número.
+        if (o instanceof Number) return ((Number) o).longValue();
+        return Long.parseLong(o.toString().trim());
     }
 }

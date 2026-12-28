@@ -64,7 +64,8 @@ public class SifenEventoParser {
                 // Verificar si es un evento de cancelación
                 if (bloqueGesEve.contains("rGeVeCan")) {
                     log.debug("Encontrado evento de cancelación, extrayendo datos...");
-                    EventoCancelacion evento = extraerDatosCancelacion(bloqueGesEve, bloqueEventos);
+                    EventoCancelacion evento = extraerDatosCancelacion(bloqueGesEve,
+                            bloqueDeRespuestas(bloqueEventos, inicioGesEve, finGesEve));
                     if (evento != null) {
                         eventos.add(evento);
                         log.info("✅ Evento de cancelación extraído - ID: {}, CDC: {}, Estado: {}", 
@@ -83,6 +84,20 @@ public class SifenEventoParser {
         return eventos;
     }
     
+    /**
+     * Donde buscar la respuesta de un evento: desde su cierre hasta el evento siguiente. Antes se tomaba la
+     * primera de todo el contenedor, y una cancelacion heredaba el «Aprobado» de otro evento. Con un solo
+     * evento no hay con que confundirse y se busca en todo el contenedor.
+     */
+    private static String bloqueDeRespuestas(String bloqueEventos, int inicioGesEve, int finGesEve) {
+        int siguiente = buscarTag(bloqueEventos, "rGesEve", true, finGesEve);
+        boolean unico = siguiente == -1 && buscarTag(bloqueEventos, "rGesEve", true) == inicioGesEve;
+        if (unico) {
+            return bloqueEventos;
+        }
+        return bloqueEventos.substring(finGesEve, siguiente == -1 ? bloqueEventos.length() : siguiente);
+    }
+
     /**
      * Busca un tag XML con o sin namespace.
      * @param xml El XML donde buscar

@@ -221,7 +221,7 @@
 				<textElement textAlignment="Left" verticalAlignment="Middle">
 					<font fontName="SansSerif" size="9" isBold="true"/>
 				</textElement>
-				<text><![CDATA[Total del período por tipo (sin inactivos)]]></text>
+				<text><![CDATA[Total del período por tipo]]></text>
 			</staticText>
 			<textField textAdjust="StretchHeight" isBlankWhenNull="true">
 				<reportElement x="6" y="19" width="543" height="16"/>

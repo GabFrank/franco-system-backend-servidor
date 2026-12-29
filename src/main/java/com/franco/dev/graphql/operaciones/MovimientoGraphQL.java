@@ -51,6 +51,9 @@ public class MovimientoGraphQL implements GraphQLQueryResolver, GraphQLMutationR
     private MovimientoStockService service;
 
     @Autowired
+    private com.franco.dev.service.operaciones.ReporteMovimientosProductoService reporteMovimientosProducto;
+
+    @Autowired
     private UsuarioService usuarioService;
 
     @Autowired
@@ -220,6 +223,18 @@ public class MovimientoGraphQL implements GraphQLQueryResolver, GraphQLMutationR
         if (sucursalList != null && sucursalList.isEmpty()) return java.util.Collections.emptyList();
         return service.findStockPorTipoMovimiento(stringToDate(inicio), stringToDate(fin), sucursalList, productoId,
                 tipoMovimientoList, usuarioId);
+    }
+
+    /** PDF (base64) de los movimientos de un producto. Una lista null, vacía o con null («Todas») no filtra. */
+    public String reporteMovimientosProducto(String inicio, String fin, List<Long> sucursalList, Long productoId,
+                                             List<TipoMovimiento> tipoMovimientoList, Long usuarioId) {
+        List<Long> visibles = sucursalesVisibles(sinFiltroSiVacia(sucursalList));
+        return reporteMovimientosProducto.generar(stringToDate(inicio), stringToDate(fin), visibles, productoId,
+                sinFiltroSiVacia(tipoMovimientoList), usuarioId);
+    }
+
+    private static <T> List<T> sinFiltroSiVacia(List<T> lista) {
+        return lista == null || lista.isEmpty() || lista.contains(null) ? null : lista;
     }
 
     /**

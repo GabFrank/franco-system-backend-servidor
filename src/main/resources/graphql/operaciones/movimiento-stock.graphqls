@@ -93,6 +93,8 @@ extend type Query {
     findMovimientoStockByFilters(inicio: String, fin: String, sucursalList: [ID], productoId: ID,tipoMovimientoList: [TipoMovimiento],usuarioId: ID, page: Int, size: Int): MovimientoStockPage
     findStockWithFilters(inicio: String, fin: String, sucursalList: [ID], productoId: ID,tipoMovimientoList: [TipoMovimiento],usuarioId: ID): Float
     findStockPorTipoMovimiento(inicio: String, fin: String, sucursalList: [ID], productoId: ID,tipoMovimientoList: [TipoMovimiento],usuarioId: ID): [StockPorTipoMovimientoDto]
+    # PDF (base64) de los movimientos de un producto, con los filtros de findMovimientoStockByFilters.
+    reporteMovimientosProducto(inicio: String!, fin: String!, sucursalList: [ID], productoId: ID!, tipoMovimientoList: [TipoMovimiento], usuarioId: ID): String
     cantidadSugeridaPorSucursales(productoId: ID!, inicio: String!, fin: String!, sucursalList: [ID]): [CantidadSugeridaPorSucursal]!
     productosConCantidadPositiva(sucursalId: ID, productoId: ID, page: Int = 0, size: Int = 10): ProductoSaldoPage
     productosConCantidadNegativa(sucursalId: ID, productoId: ID, page: Int = 0, size: Int = 10): ProductoSaldoPage

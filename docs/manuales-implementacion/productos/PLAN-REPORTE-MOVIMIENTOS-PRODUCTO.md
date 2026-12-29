@@ -82,3 +82,9 @@ pantalla sigue igual. Volver atrás es desplegar la versión anterior: no hay ca
 - Avisos por pantalla: sin buscar, sin movimientos, 24.542 movimientos, después de Limpiar y con el central apagado.
 - Peso: 9.417 movimientos = 206 páginas, 758 KB y 8,4 s, con el central en `-Xmx2g`.
 - Auditoría del diff: autorización y contrato, sin hallazgos altos. Esquema: N/A, no hay migración.
+
+## Logo de la empresa (2026-12-29)
+
+Pedido de Franco tras aprobar el PDF. Usa `ImageService.getLogoReporte()`, como el reporte de solicitudes de pago: cada
+instancia imprime su `logo.png`, y si no lo tiene el PDF sale sin logo. Probado por pantalla con el producto 147 y con un
+nombre de dos renglones (6099).

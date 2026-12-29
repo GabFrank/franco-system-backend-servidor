@@ -8,6 +8,7 @@
 			<style forecolor="#8A8A8A" isStrikeThrough="true"/>
 		</conditionalStyle>
 	</style>
+	<parameter name="logo" class="java.awt.Image"/>
 	<parameter name="producto" class="java.lang.String"/>
 	<parameter name="desdeFiltro" class="java.lang.String"/>
 	<parameter name="hastaFiltro" class="java.lang.String"/>
@@ -43,15 +44,22 @@
 	</group>
 	<title>
 		<band height="190" splitType="Stretch">
+			<!-- Sin logo en el servidor, getLogoReporte da null y el reporte sale sin él. -->
+			<image hAlign="Left" vAlign="Middle" onErrorType="Blank">
+				<reportElement x="0" y="0" width="100" height="42">
+					<printWhenExpression><![CDATA[$P{logo} != null]]></printWhenExpression>
+				</reportElement>
+				<imageExpression><![CDATA[$P{logo}]]></imageExpression>
+			</image>
 			<textField isBlankWhenNull="true">
-				<reportElement stretchType="RelativeToTallestObject" x="0" y="0" width="555" height="22"/>
+				<reportElement x="105" y="0" width="345" height="22"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle">
 					<font fontName="SansSerif" size="14" isBold="true"/>
 				</textElement>
 				<textFieldExpression><![CDATA["Movimientos de producto"]]></textFieldExpression>
 			</textField>
 			<textField textAdjust="StretchHeight" isBlankWhenNull="true">
-				<reportElement x="0" y="22" width="555" height="18"/>
+				<reportElement x="105" y="22" width="345" height="18"/>
 				<textElement textAlignment="Center" verticalAlignment="Middle">
 					<font fontName="SansSerif" size="10"/>
 				</textElement>

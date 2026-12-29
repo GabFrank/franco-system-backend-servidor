@@ -10,14 +10,17 @@ import com.franco.dev.service.empresarial.SucursalService;
 import com.franco.dev.service.financiero.TesoreriaSecurityService;
 import com.franco.dev.service.personas.UsuarioService;
 import com.franco.dev.service.productos.ProductoService;
+import com.franco.dev.service.utils.ImageService;
 import graphql.GraphQLException;
 import net.sf.jasperreports.engine.JRPrintFrame;
+import net.sf.jasperreports.engine.JRPrintImage;
 import net.sf.jasperreports.engine.JRPrintPage;
 import net.sf.jasperreports.engine.JRPrintText;
 import net.sf.jasperreports.engine.JasperPrint;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.awt.image.BufferedImage;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
@@ -48,8 +51,9 @@ class ReporteMovimientosProductoServiceTest {
     private final SucursalService sucursales = mock(SucursalService.class);
     private final UsuarioService usuarios = mock(UsuarioService.class);
     private final TesoreriaSecurityService seguridad = mock(TesoreriaSecurityService.class);
+    private final ImageService imagenes = mock(ImageService.class);
     private final ReporteMovimientosProductoService service =
-            new ReporteMovimientosProductoService(repository, productos, sucursales, usuarios, seguridad);
+            new ReporteMovimientosProductoService(repository, productos, sucursales, usuarios, seguridad, imagenes);
 
     @BeforeEach
     void preparar() {
@@ -95,6 +99,14 @@ class ReporteMovimientosProductoServiceTest {
         devolver(fila(1L, "VENTA", "-1", "0.3", true));
         String t = textos(service.llenar(INICIO, FIN, null, 917L, null, null));
         assertTrue(t.contains("| Stock actual: | 0 |"), t);
+    }
+
+    @Test
+    void llevaElLogoSoloSiElServidorLoTiene() throws Exception {
+        devolver(fila(1L, "VENTA", "-1", "9", true));
+        assertEquals(0, logos(service.llenar(INICIO, FIN, null, 917L, null, null)));
+        when(imagenes.getLogoReporte()).thenReturn(new BufferedImage(200, 116, BufferedImage.TYPE_INT_RGB));
+        assertEquals(1, logos(service.llenar(INICIO, FIN, null, 917L, null, null)));
     }
 
     @Test
@@ -144,6 +156,10 @@ class ReporteMovimientosProductoServiceTest {
         s.setId(id);
         s.setNombre(nombre);
         return s;
+    }
+
+    private static long logos(JasperPrint print) {
+        return print.getPages().stream().flatMap(p -> p.getElements().stream()).filter(e -> e instanceof JRPrintImage).count();
     }
 
     private static String textos(JasperPrint print) {

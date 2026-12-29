@@ -10,6 +10,7 @@ import com.franco.dev.service.empresarial.SucursalService;
 import com.franco.dev.service.financiero.TesoreriaSecurityService;
 import com.franco.dev.service.personas.UsuarioService;
 import com.franco.dev.service.productos.ProductoService;
+import com.franco.dev.service.utils.ImageService;
 import graphql.GraphQLException;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -65,6 +66,7 @@ public class ReporteMovimientosProductoService {
     private final SucursalService sucursalService;
     private final UsuarioService usuarioService;
     private final TesoreriaSecurityService seguridad;
+    private final ImageService imageService;
 
     private volatile JasperReport plantilla;
 
@@ -138,6 +140,7 @@ public class ReporteMovimientosProductoService {
                 .mapToDouble(StockPorSucursalDto::getCantidad).sum();
 
         Map<String, Object> p = new HashMap<>();
+        p.put("logo", imageService.getLogoReporte());
         p.put("producto", producto.getId() + " - " + producto.getDescripcion());
         p.put("desdeFiltro", FMT_FECHA.format(inicio));
         p.put("hastaFiltro", FMT_FECHA.format(fin));

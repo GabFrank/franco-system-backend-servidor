@@ -44,7 +44,7 @@ public class MisCreditosRedService {
 
     /** Tope de compras por empresa: la lista se corta acá y {@code total} dice cuántas hay. */
     static final int TOPE_COMPRAS = 100;
-    /** Tope del detalle que se devuelve por compra. */
+    /** Tope del detalle que se devuelve por compra; si es más largo no se manda (un JSON cortado no sirve). */
     static final int TOPE_DETALLE = 16 * 1024;
 
     /**
@@ -107,7 +107,7 @@ public class MisCreditosRedService {
                     Integer.class, funcionarioId, par);
             List<ConvenioRedCompra> compras = jdbc.query("select v.id, to_char(v.fecha, 'YYYY-MM-DD\"T\"HH24:MI:SSTZH:TZM') as fecha,"
                     + " v.numero_comprobante, greatest(" + PENDIENTE + ", 0) as pendiente, v.monto_original, v.estado, v.periodo,"
-                    + " v.fuera_termino, left(v.detalle::text, " + TOPE_DETALLE + ") as detalle"
+                    + " v.fuera_termino, case when length(v.detalle::text) <= " + TOPE_DETALLE + " then v.detalle::text end as detalle"
                     + " from convenio.venta_red v where v.rol = 'EMPLEADORA' and v.funcionario_id = ? and v.empresa_par_id = ?"
                     + " and v.estado in ('VIGENTE', 'EN_RECLAMO') order by v.fecha desc, v.id desc limit " + TOPE_COMPRAS,
                     (rs, i) -> new ConvenioRedCompra(rs.getLong("id"), rs.getString("fecha"), rs.getString("numero_comprobante"),

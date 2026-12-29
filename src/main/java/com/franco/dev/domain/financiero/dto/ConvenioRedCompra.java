@@ -19,6 +19,6 @@ public class ConvenioRedCompra {
     private String estado;
     private String periodo;
     private Boolean fueraTermino;
-    /** Detalle de la venta (jsonb) como texto, hasta 16 KB; hoy ninguna empresa lo manda. */
+    /** Detalle de la venta (jsonb) como texto; null si pasa de 16 KB; hoy ninguna empresa lo manda. */
     private String detalle;
 }

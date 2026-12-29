@@ -140,11 +140,12 @@ class MisCreditosRedIT {
 
     @Test
     void comprasSumanLoMismoQueElUtilizado() {
+        venta(PAR_RESTAURANTE, 40_000, "NO_DESCONTAR");
         MisCreditosRedService s = new MisCreditosRedService(jdbc, "https://farmacia-it.example.com/graphql");
         Map<String, ConvenioRedCompras> r = comprasIt(s);
         assertEquals(1, r.size(), "mismas empresas que la tarjeta: sin la vieja ni la sin adhesión");
         ConvenioRedCompras c = r.get("DON FRANCO IT");
-        assertEquals(2, c.getTotal(), "VIGENTE y EN_RECLAMO; la ANULADA no");
+        assertEquals(2, c.getTotal(), "VIGENTE y EN_RECLAMO; ANULADA y NO_DESCONTAR no");
         assertEquals(2, c.getCompras().size());
         double suma = c.getCompras().stream().mapToDouble(ConvenioRedCompra::getMonto).sum();
         assertEquals(deIt(s.dePersona(persona)).get("DON FRANCO IT").getUtilizado(), suma);
@@ -166,6 +167,11 @@ class MisCreditosRedIT {
         ConvenioRedCompras c = comprasIt(new MisCreditosRedService(jdbc, "")).get("DON FRANCO IT");
         assertEquals(2, c.getTotal(), "la del otro funcionario no entra");
         assertTrue(c.getCompras().stream().anyMatch(x -> x.getDetalle() != null && x.getDetalle().contains("Milanesa")));
+
+        jdbc.update("update convenio.venta_red set detalle = jsonb_build_object('x', repeat('a', 20000)) where funcionario_id = ? and empresa_par_id = ?"
+                + " and estado = 'EN_RECLAMO'", funcionario, PAR_RESTAURANTE);
+        ConvenioRedCompras grande = comprasIt(new MisCreditosRedService(jdbc, "")).get("DON FRANCO IT");
+        assertTrue(grande.getCompras().stream().allMatch(x -> x.getDetalle() == null), "más de 16 KB: no se manda cortado");
     }
 
     @Test

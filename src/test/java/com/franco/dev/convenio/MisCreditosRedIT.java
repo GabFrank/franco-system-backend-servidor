@@ -1,5 +1,7 @@
 package com.franco.dev.convenio;
 
+import com.franco.dev.domain.financiero.dto.ConvenioRedCompra;
+import com.franco.dev.domain.financiero.dto.ConvenioRedCompras;
 import com.franco.dev.domain.financiero.dto.ConvenioRemoto;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -129,5 +131,60 @@ class MisCreditosRedIT {
         assertEquals("farmacia-api.frcsuite.com", MisCreditosRedService.host("farmacia-api.frcsuite.com"));
         assertNull(MisCreditosRedService.host(""));
         assertNull(MisCreditosRedService.host(null));
+    }
+
+    private Map<String, ConvenioRedCompras> comprasIt(MisCreditosRedService s) {
+        return s.comprasDePersona(persona).stream().filter(c -> c.getEmpresa().endsWith(" IT"))
+                .collect(Collectors.toMap(ConvenioRedCompras::getEmpresa, c -> c));
+    }
+
+    @Test
+    void comprasSumanLoMismoQueElUtilizado() {
+        venta(PAR_RESTAURANTE, 40_000, "NO_DESCONTAR");
+        MisCreditosRedService s = new MisCreditosRedService(jdbc, "https://farmacia-it.example.com/graphql");
+        Map<String, ConvenioRedCompras> r = comprasIt(s);
+        assertEquals(1, r.size(), "mismas empresas que la tarjeta: sin la vieja ni la sin adhesión");
+        ConvenioRedCompras c = r.get("DON FRANCO IT");
+        assertEquals(2, c.getTotal(), "VIGENTE y EN_RECLAMO; ANULADA y NO_DESCONTAR no");
+        assertEquals(2, c.getCompras().size());
+        double suma = c.getCompras().stream().mapToDouble(ConvenioRedCompra::getMonto).sum();
+        assertEquals(deIt(s.dePersona(persona)).get("DON FRANCO IT").getUtilizado(), suma);
+        assertTrue(c.getCompras().stream().anyMatch(x -> x.getMonto() == 80_000d && x.getMontoOriginal() == 200_000d),
+                "pendiente = 200.000 − 120.000 vigente");
+        assertTrue(c.getCompras().stream().allMatch(x -> x.getFecha().matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}")),
+                "fecha ISO con zona");
+        assertTrue(c.getCompras().stream().allMatch(x -> x.getDetalle() == null));
+    }
+
+    @Test
+    void comprasNoTraenOtroFuncionarioYDevuelvenElDetalle() {
+        Long otro = jdbc.queryForObject("select id from personas.funcionario where id <> ? order by id limit 1", Long.class, funcionario);
+        jdbc.update("insert into convenio.venta_red (uuid, rol, empresa_par_id, funcionario_id, fecha, periodo, monto_original, monto, estado,"
+                + " hash_sha256) values (cast(? as uuid), 'EMPLEADORA', ?, ?, now(), '2026-12', 999, 999, 'VIGENTE', repeat('0', 64))",
+                UUID.randomUUID().toString(), PAR_RESTAURANTE, otro);
+        jdbc.update("update convenio.venta_red set detalle = cast(? as jsonb) where funcionario_id = ? and empresa_par_id = ? and estado = 'EN_RECLAMO'",
+                "{\"items\":[{\"producto\":\"Milanesa\",\"cantidad\":1}]}", funcionario, PAR_RESTAURANTE);
+        ConvenioRedCompras c = comprasIt(new MisCreditosRedService(jdbc, "")).get("DON FRANCO IT");
+        assertEquals(2, c.getTotal(), "la del otro funcionario no entra");
+        assertTrue(c.getCompras().stream().anyMatch(x -> x.getDetalle() != null && x.getDetalle().contains("Milanesa")));
+
+        jdbc.update("update convenio.venta_red set detalle = jsonb_build_object('x', repeat('a', 20000)) where funcionario_id = ? and empresa_par_id = ?"
+                + " and estado = 'EN_RECLAMO'", funcionario, PAR_RESTAURANTE);
+        ConvenioRedCompras grande = comprasIt(new MisCreditosRedService(jdbc, "")).get("DON FRANCO IT");
+        assertTrue(grande.getCompras().stream().allMatch(x -> x.getDetalle() == null), "más de 16 KB: no se manda cortado");
+    }
+
+    @Test
+    void comprasSeCortanEnElTopeConElTotal() {
+        for (int i = 0; i < MisCreditosRedService.TOPE_COMPRAS + 3; i++) venta(PAR_VIEJO, 1_000, "VIGENTE");
+        ConvenioRedCompras c = comprasIt(new MisCreditosRedService(jdbc, "")).get("FARMACIA IT");
+        assertEquals(MisCreditosRedService.TOPE_COMPRAS + 4, c.getTotal());
+        assertEquals(MisCreditosRedService.TOPE_COMPRAS, c.getCompras().size());
+    }
+
+    @Test
+    void comprasSinPersonaListaVacia() {
+        assertTrue(new MisCreditosRedService(jdbc, "").comprasDePersona(null).isEmpty());
+        assertTrue(new MisCreditosRedService(jdbc, "").comprasDePersona(-1L).isEmpty());
     }
 }

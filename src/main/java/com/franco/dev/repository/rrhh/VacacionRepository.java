@@ -8,7 +8,6 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
-import java.util.Optional;
 
 public interface VacacionRepository extends HelperRepository<Vacacion, Long> {
 
@@ -26,8 +25,6 @@ public interface VacacionRepository extends HelperRepository<Vacacion, Long> {
                             Pageable pageable);
 
     List<Vacacion> findByFuncionarioIdOrderByAnioServicioDesc(Long funcionarioId);
-
-    Optional<Vacacion> findByFuncionarioIdAndAnioServicio(Long funcionarioId, Integer anioServicio);
 
     List<Vacacion> findByFuncionarioIdAndPrescritaFalse(Long funcionarioId);
 

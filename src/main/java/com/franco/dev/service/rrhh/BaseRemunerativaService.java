@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -25,8 +26,10 @@ public class BaseRemunerativaService {
     /**
      * Percibido del anio, mes por mes. Cuentan las liquidaciones APROBADA y PAGADA; un
      * BORRADOR no, porque todavia puede cambiar.
+     *
+     * @param desde primer mes a contar (reincorporado: lo anterior ya se lo pago su finiquito); null = todo el anio
      */
-    public BaseRemunerativa.Resultado percibidoAnual(Long funcionarioId, int anio) {
+    public BaseRemunerativa.Resultado percibidoAnual(Long funcionarioId, int anio, YearMonth desde) {
         if (funcionarioId == null) return BaseRemunerativa.de(null);
         List<Object[]> filas = liquidacionItemRepository.percibidoPorPeriodo(funcionarioId, anio);
         List<BaseRemunerativa.Mes> meses = new ArrayList<>();
@@ -35,6 +38,7 @@ public class BaseRemunerativaService {
                 if (f == null || f.length < 2) continue;
                 int mes = BaseRemunerativa.mesDePeriodo(f[0] != null ? f[0].toString() : null);
                 if (mes == 0) continue;
+                if (desde != null && YearMonth.of(anio, mes).isBefore(desde)) continue;
                 BigDecimal monto = f[1] instanceof BigDecimal
                         ? (BigDecimal) f[1]
                         : new BigDecimal(String.valueOf(f[1] != null ? f[1] : "0"));

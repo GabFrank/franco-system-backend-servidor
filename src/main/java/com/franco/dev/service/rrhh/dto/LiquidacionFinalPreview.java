@@ -27,4 +27,6 @@ public class LiquidacionFinalPreview {
     private Integer preavisoDias;
     private BigDecimal ipsBase;
     private Boolean ipsActivo;
+    /** Egreso del finiquito anterior si es un reincorporado; null si no hay. */
+    private String fechaFiniquitoAnterior;
 }

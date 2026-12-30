@@ -234,7 +234,7 @@ public class ReporteRrhhService {
                     lf.getObservacion(), anchoMm, escpos);
         }
 
-        java.time.LocalDate ingreso = f != null && f.getFechaIngreso() != null ? f.getFechaIngreso().toLocalDate() : null;
+        java.time.LocalDate ingreso = ingresoDelPeriodo(lf, f);
         java.time.LocalDate egreso = lf.getFechaEgreso();
         BigDecimal sueldo = f != null && f.getSueldo() != null ? f.getSueldo() : BigDecimal.ZERO;
         BigDecimal jornal = sueldo.divide(new BigDecimal("30"), 0, java.math.RoundingMode.HALF_UP);
@@ -272,6 +272,14 @@ public class ReporteRrhhService {
             if (cg.getNombreEmpresa() != null) return cg.getNombreEmpresa();
         }
         return "";
+    }
+
+    /** Entrada del periodo liquidado: si despues se reincorporo, la ficha ya tiene la nueva y sale de la antiguedad guardada. */
+    static java.time.LocalDate ingresoDelPeriodo(com.franco.dev.domain.rrhh.LiquidacionFinal lf, Funcionario f) {
+        java.time.LocalDate ingreso = f != null && f.getFechaIngreso() != null ? f.getFechaIngreso().toLocalDate() : null;
+        java.time.LocalDate egreso = lf.getFechaEgreso();
+        if (ingreso == null || egreso == null || !egreso.isBefore(ingreso)) return ingreso;
+        return lf.getAntiguedadDias() != null && lf.getAntiguedadDias() > 0 ? egreso.minusDays(lf.getAntiguedadDias()) : null;
     }
 
     /** "X año(s) Y mes(es) Z día(s)" entre ingreso y egreso. */

@@ -119,11 +119,11 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
                 : (f.getFechaIngreso() != null ? f.getFechaIngreso().toLocalDate() : null);
         LocalDate egreso = in.getFechaEgreso() != null ? parseLocalDate(in.getFechaEgreso())
                 : egresoPorDefecto(f);
-        LocalDate corte = corteDelPeriodo(funcionarioId, ingreso);
+        LocalDate corte = corteDelPeriodo(funcionarioId, ingreso, egreso);
 
         // Overrides opcionales del diálogo (antes de generar). Si no vienen, se auto-calculan.
         BigDecimal salarioPromedio = in.getSalarioBase() != null ? in.getSalarioBase() : calcularSalarioPromedio(f);
-        int diasNoGozados = in.getDiasVacaciones() != null ? Math.max(0, in.getDiasVacaciones()) : calcularDiasVacacionesNoGozadas(funcionarioId, corte, ingreso);
+        int diasNoGozados = in.getDiasVacaciones() != null ? Math.max(0, in.getDiasVacaciones()) : calcularDiasVacacionesNoGozadas(funcionarioId, corte);
         BigDecimal aguinaldoProporcional = in.getAguinaldo() != null ? in.getAguinaldo() : calcularAguinaldoProporcional(f, egreso, corte, ingreso);
         BigDecimal diasPorAnio = configuracionRrhhService.getNumber("INDEMNIZACION_DIAS_POR_ANIO", new BigDecimal("15"));
         int minDiasIndemnizacion = configuracionRrhhService.getNumber("INDEMNIZACION_ANTIGUEDAD_MIN_DIAS", new BigDecimal("90")).intValue();
@@ -249,13 +249,13 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
                 .orElseThrow(() -> new GraphQLException("Funcionario no encontrado"));
         LocalDate ingreso = f.getFechaIngreso() != null ? f.getFechaIngreso().toLocalDate() : null;
         LocalDate egreso = fechaEgreso != null ? fechaEgreso : egresoPorDefecto(f);
-        LocalDate corte = corteDelPeriodo(funcionarioId, ingreso);
+        LocalDate corte = corteDelPeriodo(funcionarioId, ingreso, egreso);
         int diasMes = configuracionRrhhService.getNumber("DIAS_MES_PROMEDIO", new BigDecimal("30")).intValue();
         int diasAnio = configuracionRrhhService.getNumber("DIAS_ANIO_ANTIGUEDAD", new BigDecimal("365")).intValue();
         LiquidacionFinalCalculator.Antiguedad ant = LiquidacionFinalCalculator.antiguedad(ingreso, egreso, diasMes, diasAnio);
         BigDecimal salarioPromedio = calcularSalarioPromedio(f);
         BigDecimal aguinaldo = calcularAguinaldoProporcional(f, egreso, corte, ingreso);
-        int diasVac = calcularDiasVacacionesNoGozadas(funcionarioId, corte, ingreso);
+        int diasVac = calcularDiasVacacionesNoGozadas(funcionarioId, corte);
         int preavisoDias = diasPreavisoPorTramo(ant.getAnios());
         // IPS: por defecto se descuenta salvo que el funcionario tenga ipsActivo=false explícito.
         boolean ipsActivo = !Boolean.FALSE.equals(f.getIpsActivo());
@@ -278,12 +278,16 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
      * Egreso del finiquito anterior de un reincorporado, o null si no hay. El periodo nuevo empieza en
      * {@code ingreso}, asi que tiene que ser posterior: si no, se le pagaria otra vez lo ya liquidado.
      */
-    private LocalDate corteDelPeriodo(Long funcionarioId, LocalDate ingreso) {
+    private LocalDate corteDelPeriodo(Long funcionarioId, LocalDate ingreso, LocalDate egreso) {
         LocalDate corte = repository.ultimoEgresoLiquidado(funcionarioId);
         if (corte != null && (ingreso == null || !ingreso.isAfter(corte))) {
             throw new GraphQLException("El funcionario ya tiene un finiquito hasta el "
                     + corte.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
-                    + ". Si se reincorporo, actualiza la fecha de ingreso en su legajo.");
+                    + ". Si se reincorporó, actualizá la fecha de ingreso en su legajo.");
+        }
+        if (ingreso != null && egreso.isBefore(ingreso)) {
+            throw new GraphQLException("La fecha de egreso es anterior al ingreso del funcionario ("
+                    + ingreso.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ").");
         }
         return corte;
     }
@@ -706,11 +710,11 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
         return f.getSueldo() != null ? f.getSueldo() : BigDecimal.ZERO;
     }
 
-    private int calcularDiasVacacionesNoGozadas(Long funcionarioId, LocalDate corte, LocalDate ingreso) {
+    private int calcularDiasVacacionesNoGozadas(Long funcionarioId, LocalDate corte) {
         int dias = 0;
         for (Vacacion v : vacacionRepository.findByFuncionarioIdAndPrescritaFalse(funcionarioId)) {
             // Con corte, las filas de antes del reingreso ya las pago el finiquito anterior.
-            if (corte != null && !VacacionService.esDelPeriodo(v, ingreso)) continue;
+            if (corte != null && !VacacionService.esDelPeriodo(v, corte)) continue;
             int gen = v.getDiasGenerados() != null ? v.getDiasGenerados() : 0;
             int goz = v.getDiasGozados() != null ? v.getDiasGozados() : 0;
             dias += Math.max(0, gen - goz);
@@ -792,6 +796,11 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
     public LiquidacionFinal volverBorrador(Long id) {
         LiquidacionFinal lf = repository.findById(id).orElseThrow(() -> new GraphQLException("Liquidacion final no encontrada"));
         if (lf.getEstado() != LiquidacionFinalEstado.APROBADA) throw new GraphQLException("Solo una APROBADA vuelve a BORRADOR");
+        // Regenerar pisa el borrador del funcionario: con dos, pisaria el del otro periodo.
+        if (lf.getFuncionario() != null && repository.findFirstByFuncionarioIdAndEstadoOrderByCreadoEnDesc(
+                lf.getFuncionario().getId(), LiquidacionFinalEstado.BORRADOR).isPresent()) {
+            throw new GraphQLException("El funcionario ya tiene otro finiquito en BORRADOR: terminalo antes de reabrir este");
+        }
         lf.setEstado(LiquidacionFinalEstado.BORRADOR);
         lf.setAprobadoPor(null);
         lf.setFechaAprobacion(null);

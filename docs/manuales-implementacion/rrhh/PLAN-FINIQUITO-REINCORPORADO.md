@@ -99,6 +99,15 @@ Dos auditores (contrato, estado). Los dos pidieron revisar la primera versión. 
 finiquito que vuelve a APROBADA, penalizaciones, comparación por año y mes, fecha de ingreso sin actualizar, limpieza de
 `fechaEgreso`, protección contra central viejo, lista de tests.
 
+## Ajustes tras la prueba y la auditoría del diff (2026-12-30)
+
+- Egreso anterior al ingreso: se rechaza en el preview y al generar, haya o no finiquito previo.
+- Un finiquito APROBADA no vuelve a borrador si el funcionario ya tiene otro BORRADOR: «Regenerar» pisaría el del otro período.
+- Vacaciones del período: se comparan contra el corte y no contra el ingreso, así corregir la fecha de reingreso no pierde días.
+- Recibo del finiquito anterior: la entrada sale de la antigüedad guardada, no del ingreso nuevo del legajo.
+- Desktop: ítems releídos al generar, selector también con el anulado a la vista, «Regenerar» ya no corre el egreso un día,
+  y las fechas tipeadas dd/mm/aaaa se leen bien en el legajo y en el diálogo.
+
 ## Fuera de alcance
 
 - Salario promedio: sigue promediando los últimos 6 meses liquidados aunque crucen períodos. Es editable en el diálogo.
@@ -108,3 +117,4 @@ finiquito que vuelve a APROBADA, penalizaciones, comparación por año y mes, fe
 - La asistencia de quien egresó con el botón «Egresar» y se reincorporó (lee `funcionario_egreso_historico`).
 - Aguinaldo anual de un reincorporado sin fecha de ingreso nueva: cuenta el año entero.
 - Corregir datos de producción.
+- Recibo del finiquito anterior: «Salario» y «Jornal diario» salen del sueldo actual del legajo.

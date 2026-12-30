@@ -81,9 +81,9 @@ public class VacacionService extends CrudService<Vacacion, VacacionRepository, L
                 .diasPorAntiguedad(anios, dias5, dias10, diasMas);
     }
 
-    /** La fila es de un anio de servicio que empezo en {@code ingreso} o despues. fechaCorte es el FIN de ese anio. */
-    static boolean esDelPeriodo(Vacacion v, LocalDate ingreso) {
-        return v.getFechaCorte() != null && !v.getFechaCorte().isBefore(ingreso.plusYears(1));
+    /** La fila es de un anio de servicio que empezo despues del ultimo egreso liquidado. fechaCorte es el FIN de ese anio. */
+    static boolean esDelPeriodo(Vacacion v, LocalDate egresoLiquidado) {
+        return v.getFechaCorte() != null && v.getFechaCorte().isAfter(egresoLiquidado.plusYears(1));
     }
 
     /**
@@ -104,7 +104,7 @@ public class VacacionService extends CrudService<Vacacion, VacacionRepository, L
         boolean reincorporado = corte != null && ingreso.isAfter(corte);
         Optional<Vacacion> existente = repository.findByFuncionarioIdOrderByAnioServicioDesc(funcionarioId).stream()
                 .filter(v -> v.getAnioServicio() != null && v.getAnioServicio() == anioServicio)
-                .filter(v -> !reincorporado || esDelPeriodo(v, ingreso))
+                .filter(v -> !reincorporado || esDelPeriodo(v, corte))
                 .findFirst();
         if (existente.isPresent()) return existente.get();
 

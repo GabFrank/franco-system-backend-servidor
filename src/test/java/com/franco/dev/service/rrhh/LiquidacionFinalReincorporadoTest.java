@@ -313,4 +313,49 @@ class LiquidacionFinalReincorporadoTest {
         when(vacacionRepository.findByFuncionarioIdOrderByAnioServicioDesc(7L)).thenReturn(List.of(v));
         assertSame(v, vacaciones().devengar(7L));
     }
+
+    @Test
+    void elReciboDelPrimeroConservaSuFechaDeEntrada() {
+        LiquidacionFinal primero = new LiquidacionFinal();
+        primero.setFechaEgreso(EGRESO_ANTERIOR);
+        primero.setAntiguedadDias(564);
+        assertEquals(EGRESO_ANTERIOR.minusDays(564), ReporteRrhhService.ingresoDelPeriodo(primero, f));
+
+        LiquidacionFinal segundo = new LiquidacionFinal();
+        segundo.setFechaEgreso(EGRESO);
+        segundo.setAntiguedadDias(10);
+        assertEquals(REINGRESO, ReporteRrhhService.ingresoDelPeriodo(segundo, f));
+    }
+
+    @Test
+    void noAceptaUnEgresoAnteriorAlIngreso() {
+        assertThrows(GraphQLException.class, () -> service.previewDefaults(7L, EGRESO_ANTERIOR));
+        assertThrows(GraphQLException.class, () -> service.generarBorrador(input(EGRESO_ANTERIOR)));
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void noVuelveABorradorSiYaHayOtroBorrador() {
+        LiquidacionFinal viejo = new LiquidacionFinal();
+        viejo.setId(42L);
+        viejo.setFuncionario(f);
+        viejo.setEstado(LiquidacionFinalEstado.APROBADA);
+        when(repository.findById(42L)).thenReturn(Optional.of(viejo));
+        when(repository.findFirstByFuncionarioIdAndEstadoOrderByCreadoEnDesc(7L, LiquidacionFinalEstado.BORRADOR))
+                .thenReturn(Optional.of(new LiquidacionFinal()));
+
+        assertThrows(GraphQLException.class, () -> service.volverBorrador(42L));
+        assertEquals(LiquidacionFinalEstado.APROBADA, viejo.getEstado());
+    }
+
+    @Test
+    void corregirElReingresoNoPierdeLasVacacionesYaDevengadas() {
+        Vacacion v = new Vacacion();
+        v.setAnioServicio(1);
+        v.setDiasGenerados(12);
+        v.setFechaCorte(REINGRESO.plusYears(1));
+        when(vacacionRepository.findByFuncionarioIdAndPrescritaFalse(7L)).thenReturn(List.of(v));
+        f.setFechaIngreso(REINGRESO.plusDays(2).atStartOfDay());
+        assertEquals(12, service.previewDefaults(7L, EGRESO).getDiasVacacionesNoGozadas());
+    }
 }

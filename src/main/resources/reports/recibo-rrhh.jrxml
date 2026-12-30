@@ -7,6 +7,10 @@
 	<parameter name="documento" class="java.lang.String"/>
 	<parameter name="fecha" class="java.lang.String"/>
 	<parameter name="clausula" class="java.lang.String"/>
+	<!-- Moneda del total. Quien no lo manda imprime en guaranies, como siempre (#836). -->
+	<parameter name="simbolo" class="java.lang.String">
+		<defaultValueExpression><![CDATA["Gs."]]></defaultValueExpression>
+	</parameter>
 	<parameter name="total" class="java.lang.String"/>
 	<parameter name="totalEnLetras" class="java.lang.String"/>
 	<parameter name="observacion" class="java.lang.String"/>
@@ -116,12 +120,12 @@
 			<textField>
 				<reportElement x="400" y="6" width="155" height="18"/>
 				<textElement textAlignment="Right" verticalAlignment="Middle"><font fontName="SansSerif" size="10" isBold="true"/></textElement>
-				<textFieldExpression><![CDATA["Gs. " + ($P{total} != null ? $P{total} : "")]]></textFieldExpression>
+				<textFieldExpression><![CDATA[$P{simbolo} + " " + ($P{total} != null ? $P{total} : "")]]></textFieldExpression>
 			</textField>
 			<textField isStretchWithOverflow="true">
 				<reportElement positionType="Float" x="0" y="52" width="555" height="44"/>
 				<textElement textAlignment="Justified"><font fontName="SansSerif" size="9"/></textElement>
-				<textFieldExpression><![CDATA[($P{clausula} != null ? $P{clausula} : "") + " La suma de " + ($P{totalEnLetras} != null ? $P{totalEnLetras} : "") + " (Gs. " + ($P{total} != null ? $P{total} : "") + ")."]]></textFieldExpression>
+				<textFieldExpression><![CDATA[($P{clausula} != null ? $P{clausula} : "") + " La suma de " + ($P{totalEnLetras} != null ? $P{totalEnLetras} : "") + " (" + $P{simbolo} + " " + ($P{total} != null ? $P{total} : "") + ")."]]></textFieldExpression>
 			</textField>
 			<line>
 				<reportElement positionType="Float" x="180" y="136" width="220" height="1"/>

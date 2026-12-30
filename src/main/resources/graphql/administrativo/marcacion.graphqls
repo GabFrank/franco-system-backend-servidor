@@ -84,7 +84,7 @@ extend type Query {
     marcacion(id: ID!, sucursalId: ID!): Marcacion
     marcacionesPorUsuario(usuarioId: ID!, fechaInicio: String, fechaFin: String, page: Int, size: Int): MarcacionPage
     marcaciones(fechaInicio: String, fechaFin: String, page: Int, size: Int): MarcacionPage
-    imprimirReporteMarcaciones(usuarioId: ID, fechaInicio: String, fechaFin: String, usuarioResponsableId: ID): String
+    imprimirReporteMarcaciones(usuarioId: ID, fechaInicio: String, fechaFin: String, usuarioResponsableId: ID, turno: Turno, sucursalEntradaId: ID, sucursalSalidaId: ID): String
 }
 
 extend type Mutation {

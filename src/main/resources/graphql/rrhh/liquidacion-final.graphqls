@@ -51,6 +51,8 @@ type LiquidacionFinalPreview {
     preavisoDias: Int
     ipsBase: Float
     ipsActivo: Boolean
+    # Egreso del finiquito anterior (reincorporado): este cuenta solo lo posterior. Null si no hay.
+    fechaFiniquitoAnterior: String
 }
 
 enum LiquidacionFinalConcepto {

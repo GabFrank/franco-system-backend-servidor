@@ -14,9 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.Map;
 
 /**
@@ -24,17 +22,24 @@ import java.util.Map;
  * recibe cada cargo, opcionalmente exigiendo ademas un rol.
  *
  * <p>
- * Regla: si un tipo tiene al menos una linea, sus destinatarios salen
- * <b>solo</b> de aca (los roles viejos dejan de contar para ese tipo) y el
- * tipo se envia aunque este suspendido. Sin lineas, todo sigue como antes.
+ * Regla: los tipos del catalogo salen <b>solo</b> a quien tenga un cargo con
+ * el aviso asignado (y el rol, si la linea lo pide). Tener el rol sin el cargo
+ * no alcanza, y sin ningun cargo asignado no le llega a nadie. Un tipo con al
+ * menos una linea se envia aunque este suspendido.
  *
  * <p>
  * Solo se configuran los avisos del catalogo. Las notificaciones personales
- * (gasto, compra a credito, inicio de sesion, nuevo dispositivo, resultado
+ * (gasto propio, compra a credito, inicio de sesion, nuevo dispositivo, resultado
  * del vale, envio manual) tienen un destinatario fijo y no pasan por aca.
  */
 @Service
 public class NotificacionCargoService {
+
+    /**
+     * Gasto cargado en una caja, para los cargos que lo tengan asignado. No es
+     * GASTO: ese es el aviso personal al responsable del gasto.
+     */
+    public static final String GASTO_REALIZADO = "GASTO_REALIZADO";
 
     /** Tipo → nombre legible, en el orden en que se muestran. */
     public static final Map<String, String> TIPOS_ASIGNABLES;
@@ -42,6 +47,7 @@ public class NotificacionCargoService {
     static {
         Map<String, String> m = new LinkedHashMap<>();
         m.put("RETIRO", "Retiro de caja");
+        m.put(GASTO_REALIZADO, "Gasto realizado");
         m.put("VENTA_TRANSFERENCIA", "Venta por transferencia");
         m.put("FACTURA_ALTO_VALOR", "Factura de alto valor");
         m.put("DIFERENCIA_MALETIN", "Diferencia de maletín");
@@ -99,17 +105,17 @@ public class NotificacionCargoService {
         this.jdbcTemplate = jdbcTemplate;
     }
 
+    /** El tipo esta en el catalogo: sus destinatarios salen de los cargos y nunca de los roles. */
+    public static boolean salePorCargo(String tipo) {
+        return tipo != null && TIPOS_ASIGNABLES.containsKey(tipo);
+    }
+
     public boolean tieneConfiguracion(String tipo) {
         return tipo != null && repository.existsByTipoNotificacion(tipo);
     }
 
     public List<Long> usuariosPorTipo(String tipo) {
         return jdbcTemplate.queryForList(SQL_USUARIOS_POR_TIPO, Long.class, tipo);
-    }
-
-    /** Tipos que tienen al menos una linea: esos salen solo por cargo. */
-    public Set<String> tiposConfigurados() {
-        return new HashSet<>(repository.findTiposConfigurados());
     }
 
     /**

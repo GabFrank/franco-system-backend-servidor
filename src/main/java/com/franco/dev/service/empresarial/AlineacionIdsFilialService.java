@@ -33,8 +33,7 @@ public class AlineacionIdsFilialService {
             new Tabla("configuraciones.inicio_sesion", true),
             new Tabla("financiero.gasto", true),
             new Tabla("financiero.venta_tarjeta", true),
-            new Tabla("financiero.maletin", false),
-            new Tabla("financiero.movimiento_personas", false));
+            new Tabla("financiero.maletin", false));
 
     private final JdbcTemplate jdbcTemplate;
     private final SucursalService sucursalService;

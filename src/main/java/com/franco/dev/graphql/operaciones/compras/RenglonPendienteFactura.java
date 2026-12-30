@@ -10,6 +10,8 @@ import lombok.Data;
 public class RenglonPendienteFactura {
     private Long id;
     private Integer orden;
+    private String codigoProveedor;
+    private String gtin;
     private String descripcion;
     private Double cantidad;
     private String unidadMedida;

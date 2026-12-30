@@ -69,8 +69,7 @@ public class TransferenciaNotificationListener {
     private void sendCambioSucursalNotification(Transferencia transferencia,
             Sucursal oldSucursal,
             Sucursal newSucursal, boolean isOrigen) {
-        List<String> roles = notificationRoleService.getRolesForCambioSucursalPreTransferencia();
-        List<Long> userIds = notificationRoleService.getUserIdsParaTipo("CAMBIO_SUCURSAL_PRE_TRANSFERENCIA", roles);
+        List<Long> userIds = notificationRoleService.getUserIdsParaTipo("CAMBIO_SUCURSAL_PRE_TRANSFERENCIA");
 
         if (userIds.isEmpty())
             return;
@@ -114,8 +113,7 @@ public class TransferenciaNotificationListener {
             return;
 
         try {
-            List<String> roles = notificationRoleService.getRolesForTransferenciaIniciada();
-            List<Long> usuarioIds = notificationRoleService.getUserIdsParaTipo("TRANSFERENCIA_INICIADA", roles);
+            List<Long> usuarioIds = notificationRoleService.getUserIdsParaTipo("TRANSFERENCIA_INICIADA");
 
             if (usuarioIds.isEmpty()) {
                 return;

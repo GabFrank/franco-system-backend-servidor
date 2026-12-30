@@ -36,6 +36,7 @@ public class VacacionService extends CrudService<Vacacion, VacacionRepository, L
     private final VacacionRepository repository;
     private final VacacionPeriodoRepository periodoRepository;
     private final VacacionVentaRepository ventaRepository;
+    private final com.franco.dev.repository.rrhh.LiquidacionFinalRepository liquidacionFinalRepository;
     private final FuncionarioService funcionarioService;
     private final ConfiguracionRrhhService configuracionRrhhService;
     private final JustificativoService justificativoService;
@@ -80,6 +81,11 @@ public class VacacionService extends CrudService<Vacacion, VacacionRepository, L
                 .diasPorAntiguedad(anios, dias5, dias10, diasMas);
     }
 
+    /** La fila es de un anio de servicio que empezo despues del ultimo egreso liquidado. fechaCorte es el FIN de ese anio. */
+    static boolean esDelPeriodo(Vacacion v, LocalDate egresoLiquidado) {
+        return v.getFechaCorte() != null && v.getFechaCorte().isAfter(egresoLiquidado.plusYears(1));
+    }
+
     /**
      * Devenga (genera) la vacacion del anio de servicio corriente del funcionario
      * segun su antiguedad. Idempotente: si ya existe la del anio, la devuelve.
@@ -93,7 +99,13 @@ public class VacacionService extends CrudService<Vacacion, VacacionRepository, L
         LocalDate ingreso = f.getFechaIngreso().toLocalDate();
         int anioServicio = (int) Math.max(1, ChronoUnit.YEARS.between(ingreso, LocalDate.now()) + 1);
 
-        Optional<Vacacion> existente = repository.findByFuncionarioIdAndAnioServicio(funcionarioId, anioServicio);
+        // Reincorporado: el anio de servicio vuelve a 1 y la fila del periodo anterior ya la pago su finiquito.
+        LocalDate corte = liquidacionFinalRepository.ultimoEgresoLiquidado(funcionarioId);
+        boolean reincorporado = corte != null && ingreso.isAfter(corte);
+        Optional<Vacacion> existente = repository.findByFuncionarioIdOrderByAnioServicioDesc(funcionarioId).stream()
+                .filter(v -> v.getAnioServicio() != null && v.getAnioServicio() == anioServicio)
+                .filter(v -> !reincorporado || esDelPeriodo(v, corte))
+                .findFirst();
         if (existente.isPresent()) return existente.get();
 
         int dias = diasPorAntiguedad(anioServicio - 1);

@@ -19,6 +19,16 @@ public interface LiquidacionFinalRepository extends HelperRepository<Liquidacion
 
     List<LiquidacionFinal> findByEstadoOrderByCreadoEnDesc(LiquidacionFinalEstado estado);
 
+    /**
+     * Hasta cuando cobro finiquito el funcionario: el mayor egreso de los APROBADA o PAGADA, o null. Quien se
+     * reincorpora arranca un periodo nuevo despues de esa fecha.
+     */
+    @org.springframework.data.jpa.repository.Query("select max(e.fechaEgreso) from LiquidacionFinal e " +
+            "where e.funcionario.id = :funcionarioId " +
+            "and e.estado in (com.franco.dev.domain.rrhh.enums.LiquidacionFinalEstado.APROBADA, " +
+            "com.franco.dev.domain.rrhh.enums.LiquidacionFinalEstado.PAGADA)")
+    java.time.LocalDate ultimoEgresoLiquidado(@org.springframework.data.repository.query.Param("funcionarioId") Long funcionarioId);
+
     /** Documento dueno de una obligacion de pago (puente tesoreria, V199.5). */
     LiquidacionFinal findBySolicitudPagoId(Long solicitudPagoId);
 

@@ -123,6 +123,11 @@ public class FuncionarioService extends CrudService<Funcionario, FuncionarioRepo
             // El resolver re-sincroniza cliente.credito desde funcionario.credito después
             // de este save; sin esto el cliente recuperaría el crédito que la cascada borró.
             entity.setCredito(0f);
+        } else if (Boolean.TRUE.equals(entity.getActivo())) {
+            // Reincorporado: con el egreso viejo cargado no se le genera el bono recurrente y el finiquito
+            // siguiente no registra su fecha.
+            entity.setFechaEgreso(null);
+            entity.setMotivoEgreso(null);
         }
 
         Funcionario e = repository.save(entity);

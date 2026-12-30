@@ -21,6 +21,7 @@ import com.franco.dev.domain.productos.Presentacion;
 import com.franco.dev.domain.productos.Producto;
 import com.franco.dev.repository.operaciones.DocumentoRecibidoItemRepository;
 import com.franco.dev.repository.operaciones.PedidoItemRepository;
+import com.franco.dev.repository.operaciones.PedidoSucursalEntregaRepository;
 import graphql.GraphQLException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,6 +50,7 @@ class RenglonPendienteServiceTest {
     @Mock private ProcesoEtapaService procesoEtapaService;
     @Mock private MonedaService monedaService;
     @Mock private PedidoItemRepository pedidoItemRepository;
+    @Mock private PedidoSucursalEntregaRepository pedidoSucursalEntregaRepository;
     @InjectMocks private RenglonPendienteService service;
     private AutoCloseable mocks;
 
@@ -557,5 +559,26 @@ class RenglonPendienteServiceTest {
         e = assertThrows(GraphQLException.class, () -> service.exigirFacturaCompleta(7L));
         assertEquals("Faltan cargar 3 renglones de la factura 001-002-0000123: Yerba, Azúcar y Sal. "
                 + "Cargalos o marcá “No cargar” con el motivo.", e.getMessage());
+    }
+
+    @Test
+    void renglonParaCargarExigePendienteYPlanificacionEnProceso() {
+        Pedido pedido = pedido(7L);
+        DocumentoRecibidoItem r = pendiente(1L, documento(pedido));
+        when(renglonRepository.findById(1L)).thenReturn(Optional.of(r));
+        when(procesoEtapaService.getEtapaByPedidoAndTipo(7L, ProcesoEtapaTipo.CREACION)).thenReturn(Optional.empty());
+        assertEquals("Solo se puede cargar con la planificación en proceso.",
+                assertThrows(GraphQLException.class, () -> service.renglonParaCargar(1L)).getMessage());
+
+        ProcesoEtapa etapa = new ProcesoEtapa();
+        etapa.setEstadoEtapa(ProcesoEtapaEstado.EN_PROCESO);
+        when(procesoEtapaService.getEtapaByPedidoAndTipo(7L, ProcesoEtapaTipo.CREACION)).thenReturn(Optional.of(etapa));
+        assertSame(r, service.renglonParaCargar(1L));
+
+        r.setDescartado(true);
+        assertThrows(GraphQLException.class, () -> service.renglonParaCargar(1L));
+        r.setDescartado(false);
+        r.setProducto(new Producto());
+        assertThrows(GraphQLException.class, () -> service.renglonParaCargar(1L));
     }
 }

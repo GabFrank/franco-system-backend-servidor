@@ -280,9 +280,13 @@ public class ReciboLiquidacionService {
 
     /** "R$ 110,00" / "Gs 159.500": separadores fijos de Paraguay, no los del locale de la JVM. */
     static String montoConMoneda(BigDecimal v, com.franco.dev.domain.financiero.Moneda m) {
-        String simbolo = m.getSimbolo() != null && !m.getSimbolo().trim().isEmpty()
-                ? m.getSimbolo().trim() : m.getDenominacion();
-        return simbolo + " " + numeroEnMoneda(v, m);
+        return simbolo(m) + " " + numeroEnMoneda(v, m);
+    }
+
+    /** El simbolo de la moneda o, si no tiene, su denominacion. */
+    static String simbolo(com.franco.dev.domain.financiero.Moneda m) {
+        return m.getSimbolo() != null && !m.getSimbolo().trim().isEmpty()
+                ? m.getSimbolo().trim() : m.getDenominacion() != null ? m.getDenominacion().trim() : "";
     }
 
     /** Monto de una fila de ticket. Los descuentos llevan un menos (no hay columna de signo). */

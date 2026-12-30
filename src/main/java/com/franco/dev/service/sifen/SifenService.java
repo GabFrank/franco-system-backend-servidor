@@ -1082,7 +1082,7 @@ public class SifenService {
     /**
      * Procesa un evento de cancelación individual.
      */
-    private void procesarEventoCancelacion(
+    void procesarEventoCancelacion(   // visible para el test
             com.franco.dev.domain.financiero.DocumentoElectronico de, 
             SifenEventoParser.EventoCancelacion eventoParsed) {
         
@@ -1125,6 +1125,8 @@ public class SifenService {
                 
                 EventoCancelacionDE nuevoEvento = new EventoCancelacionDE();
                 nuevoEvento.setDocumentoElectronico(de);
+                // La relacion es de solo lectura: sin la columna plana el INSERT falla y el catch lo esconde.
+                nuevoEvento.setDocumentoElectronicoId(de.getId());
                 nuevoEvento.setSucursal(de.getSucursal()); // Asignar sucursal desde DE
                 nuevoEvento.setSucursalId(de.getSucursalId()); // Asignar sucursalId desde DE
                 nuevoEvento.setEventoId(eventoParsed.getEventoId());

@@ -10,10 +10,12 @@ import com.franco.dev.domain.operaciones.enums.ProcesoEtapaTipo;
 import com.franco.dev.domain.personas.Usuario;
 import com.franco.dev.domain.productos.Presentacion;
 import com.franco.dev.graphql.operaciones.compras.FacturaPendientePedido;
+import com.franco.dev.graphql.operaciones.compras.OpcionMobile;
 import com.franco.dev.graphql.operaciones.compras.RenglonPendienteFactura;
 import com.franco.dev.repository.operaciones.DocumentoRecibidoItemRepository;
 import com.franco.dev.repository.operaciones.DocumentoRecibidoRepository;
 import com.franco.dev.repository.operaciones.PedidoItemRepository;
+import com.franco.dev.repository.operaciones.PedidoSucursalEntregaRepository;
 import com.franco.dev.service.financiero.MonedaService;
 import com.franco.dev.service.operaciones.ProcesoEtapaService;
 import graphql.GraphQLException;
@@ -28,6 +30,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Los renglones de la factura que quedaron afuera al crear la compra con solo los reconocidos (#124): el desktop los
@@ -44,6 +47,7 @@ public class RenglonPendienteService {
     @Autowired private DocumentoRecibidoItemRepository renglonRepository;
     static final String SIN_MOTIVO = "Escribí por qué no se carga este renglón.";
     static final String PLANIFICACION_CERRADA = "Solo se puede descartar con la planificación en proceso.";
+    static final String CARGA_CERRADA = "Solo se puede cargar con la planificación en proceso.";
     static final String NO_DESCARTADO = "Ese renglón de la factura no está descartado.";
     static final String YA_DESCARTADO = "Ese renglón de la factura ya está descartado.";
     static final String FACTURA_NO_ESPERA = "Ese renglón no es de una factura que espera la planificación.";
@@ -54,6 +58,7 @@ public class RenglonPendienteService {
     @Autowired private ProcesoEtapaService procesoEtapaService;
     @Autowired private MonedaService monedaService;
     @Autowired private PedidoItemRepository pedidoItemRepository;
+    @Autowired private PedidoSucursalEntregaRepository pedidoSucursalEntregaRepository;
 
     /**
      * Vincula un renglón pendiente (sin producto, no descartado) con el ítem recién guardado, como «Vincular» +
@@ -137,6 +142,23 @@ public class RenglonPendienteService {
         renglonRepository.save(renglon);
     }
 
+    /** El renglón pendiente que se va a cargar como ítem desde el celular, con la planificación todavía en proceso. */
+    @Transactional(readOnly = true)
+    public DocumentoRecibidoItem renglonParaCargar(Long renglonId) {
+        DocumentoRecibidoItem renglon = renglonDeFacturaEnEspera(renglonId);
+        if (Boolean.TRUE.equals(renglon.getDescartado())) {
+            throw new GraphQLException(DESCARTADO);
+        }
+        if (renglon.getProducto() != null) {
+            throw new GraphQLException(YA_CARGADO);
+        }
+        Pedido pedido = renglon.getDocumentoRecibido().getPedido();
+        if (!planificacionEnProceso(pedido)) {
+            throw new GraphQLException(CARGA_CERRADA);
+        }
+        return renglon;
+    }
+
     /** Un renglón descartado vuelve a pendiente. */
     @Transactional
     public void restaurar(Long renglonId) {
@@ -179,6 +201,9 @@ public class RenglonPendienteService {
             f.setMonedaSimbolo(simboloDeFactura(doc));
             f.setMontoPendiente(CruceFactura.redondear(pendiente, 2));
             f.setMontoDescartado(CruceFactura.redondear(descartado, 2));
+            f.setSucursales(pedidoSucursalEntregaRepository.findByPedidoIdOrderBySucursalIdAsc(pedidoId).stream()
+                    .map(e -> new OpcionMobile(e.getSucursal().getId(), e.getSucursal().getNombre()))
+                    .distinct().collect(Collectors.toList()));
             facturas.add(f);
         }
         return facturas;
@@ -260,17 +285,22 @@ public class RenglonPendienteService {
     }
 
     private void exigirPlanificacionEnProceso(Pedido pedido) {
-        boolean enProceso = procesoEtapaService.getEtapaByPedidoAndTipo(pedido.getId(), ProcesoEtapaTipo.CREACION)
-                .map(e -> e.getEstadoEtapa() == ProcesoEtapaEstado.EN_PROCESO).orElse(false);
-        if (!enProceso) {
+        if (!planificacionEnProceso(pedido)) {
             throw new GraphQLException(PLANIFICACION_CERRADA);
         }
+    }
+
+    private boolean planificacionEnProceso(Pedido pedido) {
+        return procesoEtapaService.getEtapaByPedidoAndTipo(pedido.getId(), ProcesoEtapaTipo.CREACION)
+                .map(e -> e.getEstadoEtapa() == ProcesoEtapaEstado.EN_PROCESO).orElse(false);
     }
 
     private RenglonPendienteFactura renglonPendiente(DocumentoRecibidoItem r, Double factor) {
         RenglonPendienteFactura rp = new RenglonPendienteFactura();
         rp.setId(r.getId());
         rp.setOrden(r.getOrden());
+        rp.setCodigoProveedor(r.getCodigoProveedor());
+        rp.setGtin(r.getGtin());
         rp.setDescripcion(r.getDescripcion());
         rp.setCantidad(r.getCantidad());
         rp.setUnidadMedida(r.getUnidadMedida());

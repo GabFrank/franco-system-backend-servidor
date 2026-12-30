@@ -1,13 +1,17 @@
 package com.franco.dev.fmc.service;
 
 import com.franco.dev.fmc.model.PushNotificationRequest;
+import com.franco.dev.service.empresarial.ConfiguracionGeneralService;
 import com.google.api.client.json.gson.GsonFactory;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * El service worker de Angular arma la notificacion copiando campos de
@@ -17,9 +21,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class FCMServiceWebpushConfigTest {
 
     private JsonObject notificacion(PushNotificationRequest request) throws Exception {
+        return notificacion(request, "BODEGA FRANCO");
+    }
+
+    private JsonObject notificacion(PushNotificationRequest request, String empresa) throws Exception {
         // Mismo serializador que usa el SDK al enviar: se mira lo que sale por
         // el cable, no los campos internos del builder.
-        String json = GsonFactory.getDefaultInstance().toString(FCMService.getWebpushConfig(request));
+        String json = GsonFactory.getDefaultInstance().toString(FCMService.getWebpushConfig(request, empresa));
         return JsonParser.parseString(json).getAsJsonObject().getAsJsonObject("notification");
     }
 
@@ -39,6 +47,27 @@ class FCMServiceWebpushConfigTest {
     @Test
     void llevaElBadgeMonocromo() throws Exception {
         assertEquals("/icons/badge-96x96.png", notificacion(request("/caja")).get("badge").getAsString());
+    }
+
+    @Test
+    void laFarmaciaLlevaSuIconoYSuBadge() throws Exception {
+        JsonObject notificacion = notificacion(request("/caja"), "Farmacia Franco Arevalos S.A");
+        assertEquals("/icons/farmacia/icon-192x192.png", notificacion.get("icon").getAsString());
+        assertEquals("/icons/farmacia/badge-96x96.png", notificacion.get("badge").getAsString());
+    }
+
+    @Test
+    void sinNombreDeEmpresaVaElDeLaBodega() throws Exception {
+        JsonObject notificacion = notificacion(request("/caja"), null);
+        assertEquals("/icons/icon-192x192.png", notificacion.get("icon").getAsString());
+        assertEquals("/icons/badge-96x96.png", notificacion.get("badge").getAsString());
+    }
+
+    @Test
+    void siFallaLaConfiguracionLaNotificacionSaleIgual() {
+        ConfiguracionGeneralService configuracion = mock(ConfiguracionGeneralService.class);
+        when(configuracion.findById(1L)).thenThrow(new IllegalStateException("sin base"));
+        assertNull(new FCMService(null, null, configuracion).nombreEmpresa());
     }
 
     @Test

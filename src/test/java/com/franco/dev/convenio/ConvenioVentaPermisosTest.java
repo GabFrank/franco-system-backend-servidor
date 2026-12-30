@@ -37,12 +37,14 @@ class ConvenioVentaPermisosTest {
     private final CierrePeriodoService cierres = mock(CierrePeriodoService.class);
     private final CierreConfigService configuracion = mock(CierreConfigService.class);
 
+    private final LimiteRedService limites = mock(LimiteRedService.class);
+
     private ConvenioVentaGraphQL g(boolean redEncendida) {
         TesoreriaSecurityService seg = new TesoreriaSecurityService();
         ReflectionTestUtils.setField(seg, "usuarioService", usuarioService);
         ReflectionTestUtils.setField(seg, "roleService", roleService);
         return new ConvenioVentaGraphQL(new ConvenioConfig(redEncendida, new MockEnvironment()), seg, ventas, descuentos, cierres,
-                configuracion, mock(JdbcTemplate.class));
+                configuracion, mock(JdbcTemplate.class), limites);
     }
 
     @AfterEach
@@ -62,7 +64,8 @@ class ConvenioVentaPermisosTest {
     /** Acciones de la empleadora (RRHH). */
     private List<Executable> rrhh(ConvenioVentaGraphQL g) {
         return Arrays.asList(() -> g.convenioVentaReclamar("u", "NO_RECONOCIDA", null), () -> g.convenioVentaRetirarReclamo("u"),
-                () -> g.convenioVentaNoDescontar("u", "x"), () -> g.convenioVentaVincular("u", 1L));
+                () -> g.convenioVentaNoDescontar("u", "x"), () -> g.convenioVentaVincular("u", 1L),
+                () -> g.convenioLimiteAsignar(1L, 2L, "500000", null));
     }
 
     /** Acciones de la vendedora. */
@@ -112,6 +115,7 @@ class ConvenioVentaPermisosTest {
         autenticar("lector", "RRHH VER");
         ConvenioVentaGraphQL g = g(true);
         g.convenioVentasRed("EMPLEADORA", null, null, null, null, 50, 0);
+        g.convenioLimites();
         rechazadas(rrhh(g), "No autorizado");
         rechazadas(vendedora(g), "No autorizado");
     }
@@ -121,6 +125,7 @@ class ConvenioVentaPermisosTest {
         autenticar("cajero", TesoreriaSecurityService.CAJA);
         ConvenioVentaGraphQL g = g(true);
         rechazadas(Collections.singletonList(() -> g.convenioVentasRed("EMPLEADORA", null, null, null, null, 50, 0)), "No autorizado");
+        rechazadas(Collections.singletonList(g::convenioLimites), "No autorizado");
         rechazadas(rrhh(g), "No autorizado");
         verifyNoInteractions(ventas);
     }

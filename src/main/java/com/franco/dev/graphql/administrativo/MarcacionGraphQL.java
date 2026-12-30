@@ -1,6 +1,7 @@
 package com.franco.dev.graphql.administrativo;
 
 import com.franco.dev.domain.administrativo.enums.TipoMarcacion;
+import com.franco.dev.domain.administrativo.enums.Turno;
 
 import com.franco.dev.domain.administrativo.Marcacion;
 import com.franco.dev.domain.EmbebedPrimaryKey;
@@ -365,7 +366,7 @@ public class MarcacionGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
     }
 
     public String imprimirReporteMarcaciones(Long usuarioId, String fechaInicio, String fechaFin,
-            Long usuarioResponsableId) {
+            Long usuarioResponsableId, Turno turno, Long sucursalEntradaId, Long sucursalSalidaId) {
         seg.requireVer();
         LocalDate inicio = fecha(fechaInicio);
         LocalDate fin = fecha(fechaFin);
@@ -378,9 +379,9 @@ public class MarcacionGraphQL implements GraphQLQueryResolver, GraphQLMutationRe
         // El responsable es quien lo pide: el usuarioResponsableId del cliente se ignora.
         com.franco.dev.domain.personas.Usuario usuarioReporte = seg.currentUsuario();
 
-        List<com.franco.dev.domain.administrativo.Jornada> jornadaList = usuarioId != null
-                ? jornadaService.findByUsuarioIdAndFechaRange(usuarioId, fechaInicio, fechaFin)
-                : jornadaService.findByFechaRange(fechaInicio, fechaFin);
+        // La misma consulta que la lista de la pantalla: el PDF imprime lo que se ve filtrado (#802).
+        List<com.franco.dev.domain.administrativo.Jornada> jornadaList = jornadaService.findTodasDelHistorial(
+                usuarioId, fechaInicio, fechaFin, turno, sucursalEntradaId, sucursalSalidaId);
 
         return impresionService.imprimirMarcaciones(jornadaList, fechaInicio, fechaFin, usuarioReporte);
     }

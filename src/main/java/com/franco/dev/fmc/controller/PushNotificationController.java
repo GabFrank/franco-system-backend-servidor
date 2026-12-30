@@ -9,6 +9,7 @@ import com.franco.dev.fmc.model.VentaStockCriticoNotificationRequest;
 import com.franco.dev.fmc.service.NotificationRoleService;
 import com.franco.dev.fmc.service.NotificationTemplateService;
 import com.franco.dev.fmc.service.PushNotificationService;
+import com.franco.dev.service.configuracion.NotificacionCargoService;
 import com.franco.dev.service.configuracion.NotificacionPreferenciaService;
 import com.franco.dev.service.empresarial.SucursalService;
 import com.franco.dev.service.financiero.VentaCreditoService;
@@ -51,6 +52,9 @@ public class PushNotificationController {
 
         @Autowired
         private NotificacionPreferenciaService notificacionPreferenciaService;
+
+        @Autowired
+        private NotificacionCargoService notificacionCargoService;
 
         public PushNotificationController(PushNotificationService pushNotificationService) {
                 this.pushNotificationService = pushNotificationService;
@@ -121,8 +125,7 @@ public class PushNotificationController {
                         }
 
                         Sucursal sucursal = sucursalService.findById(sucursalId).orElse(null);
-                        List<String> rolesRelevantes = notificationRoleService.getRolesForFacturaAltoValor();
-                        List<Long> usuariosRelevantes = notificationRoleService.getUserIdsParaTipo("FACTURA_ALTO_VALOR", rolesRelevantes);
+                        List<Long> usuariosRelevantes = notificationRoleService.getUserIdsParaTipo("FACTURA_ALTO_VALOR");
 
                         if (!usuariosRelevantes.isEmpty()) {
                                 PushNotificationRequest request = notificationTemplateService.facturaAltoValor(
@@ -132,9 +135,7 @@ public class PushNotificationController {
                                 return new ResponseEntity<>(new PushNotificationResponse(HttpStatus.ACCEPTED.value(),
                                                 "Notificación enviada exitosamente"), HttpStatus.ACCEPTED);
                         } else {
-                                return new ResponseEntity<>(new PushNotificationResponse(HttpStatus.NOT_FOUND.value(),
-                                                "No se encontraron usuarios con roles relevantes"),
-                                                HttpStatus.NOT_FOUND);
+                                return sinDestinatarios();
                         }
 
                 } catch (Exception e) {
@@ -151,6 +152,11 @@ public class PushNotificationController {
         @Autowired
         private com.franco.dev.service.financiero.RetiroService retiroService;
 
+        /**
+         * Gasto cargado en una caja: le llega solo a los cargos que tengan
+         * "Gasto realizado" en la lista de Cargos. No hay reparto por rol: sin
+         * cargo asignado no sale a nadie, y eso no es un error para la caja.
+         */
         @PostMapping("/notification/gasto/{gastoId}/{sucursalId}/{personaId}/{valorTotal}")
         public ResponseEntity<PushNotificationResponse> sendGastoNotification(
                         @PathVariable Long gastoId,
@@ -169,21 +175,19 @@ public class PushNotificationController {
                                 usuarioNombre = u != null && u.getPersona() != null ? u.getPersona().getNombre() : "";
                         }
 
-                        List<String> rolesRelevantes = notificationRoleService.getRolesForGastoRetiro();
-                        List<Long> usuariosRelevantes = notificationRoleService.getUserIdsByRoles(rolesRelevantes);
-
-                        if (!usuariosRelevantes.isEmpty()) {
-                                PushNotificationRequest request = notificationTemplateService.gastoRealizado(
-                                                gastoId, valorTotal, 0.0, 0.0, sucursalNombre, usuarioNombre, df);
-                                request.setUsuarioIds(usuariosRelevantes);
-                                pushNotificationService.sendPushNotificationToToken(request);
-                                return new ResponseEntity<>(new PushNotificationResponse(HttpStatus.ACCEPTED.value(),
-                                                "Notificación enviada exitosamente"), HttpStatus.ACCEPTED);
-                        } else {
-                                return new ResponseEntity<>(new PushNotificationResponse(HttpStatus.NOT_FOUND.value(),
-                                                "No se encontraron usuarios con roles relevantes"),
-                                                HttpStatus.NOT_FOUND);
+                        List<Long> usuariosDelCargo = notificacionCargoService
+                                        .usuariosPorTipo(NotificacionCargoService.GASTO_REALIZADO);
+                        if (usuariosDelCargo.isEmpty()) {
+                                return sinDestinatarios();
                         }
+
+                        PushNotificationRequest request = notificationTemplateService.gastoRealizado(
+                                        gastoId, valorTotal, 0.0, 0.0, sucursalNombre, usuarioNombre, df);
+                        request.setType(NotificacionCargoService.GASTO_REALIZADO);
+                        request.setUsuarioIds(usuariosDelCargo);
+                        pushNotificationService.sendPushNotificationToToken(request);
+                        return new ResponseEntity<>(new PushNotificationResponse(HttpStatus.ACCEPTED.value(),
+                                        "Notificación enviada exitosamente"), HttpStatus.ACCEPTED);
 
                 } catch (Exception e) {
                         return new ResponseEntity<>(
@@ -212,8 +216,7 @@ public class PushNotificationController {
                                 usuarioNombre = u != null && u.getPersona() != null ? u.getPersona().getNombre() : "";
                         }
 
-                        List<String> rolesRelevantes = notificationRoleService.getRolesForGastoRetiro();
-                        List<Long> usuariosRelevantes = notificationRoleService.getUserIdsParaTipo("RETIRO", rolesRelevantes);
+                        List<Long> usuariosRelevantes = notificationRoleService.getUserIdsParaTipo("RETIRO");
 
                         if (!usuariosRelevantes.isEmpty()) {
                                 PushNotificationRequest request = notificationTemplateService.retiroRealizado(
@@ -223,9 +226,7 @@ public class PushNotificationController {
                                 return new ResponseEntity<>(new PushNotificationResponse(HttpStatus.ACCEPTED.value(),
                                                 "Notificación enviada exitosamente"), HttpStatus.ACCEPTED);
                         } else {
-                                return new ResponseEntity<>(new PushNotificationResponse(HttpStatus.NOT_FOUND.value(),
-                                                "No se encontraron usuarios con roles relevantes"),
-                                                HttpStatus.NOT_FOUND);
+                                return sinDestinatarios();
                         }
 
                 } catch (Exception e) {
@@ -273,9 +274,7 @@ public class PushNotificationController {
                                 return new ResponseEntity<>(new PushNotificationResponse(HttpStatus.ACCEPTED.value(),
                                                 "Notificación enviada exitosamente"), HttpStatus.ACCEPTED);
                         } else {
-                                return new ResponseEntity<>(new PushNotificationResponse(HttpStatus.NOT_FOUND.value(),
-                                                "No se encontraron usuarios con roles relevantes"),
-                                                HttpStatus.NOT_FOUND);
+                                return sinDestinatarios();
                         }
 
                 } catch (Exception e) {
@@ -299,8 +298,7 @@ public class PushNotificationController {
                                 sucursalNombre = sucursal != null ? sucursal.getNombre() : "";
                         }
 
-                        List<String> rolesRelevantes = notificationRoleService.getRolesForVentaTransferencia();
-                        List<Long> usuariosRelevantes = notificationRoleService.getUserIdsParaTipo("VENTA_TRANSFERENCIA", rolesRelevantes);
+                        List<Long> usuariosRelevantes = notificationRoleService.getUserIdsParaTipo("VENTA_TRANSFERENCIA");
 
                         if (!usuariosRelevantes.isEmpty()) {
                                 PushNotificationRequest request = notificationTemplateService
@@ -310,9 +308,7 @@ public class PushNotificationController {
                                 return new ResponseEntity<>(new PushNotificationResponse(HttpStatus.ACCEPTED.value(),
                                                 "Notificación enviada exitosamente"), HttpStatus.ACCEPTED);
                         } else {
-                                return new ResponseEntity<>(new PushNotificationResponse(HttpStatus.NOT_FOUND.value(),
-                                                "No se encontraron usuarios con roles relevantes"),
-                                                HttpStatus.NOT_FOUND);
+                                return sinDestinatarios();
                         }
 
                 } catch (Exception e) {
@@ -355,9 +351,7 @@ public class PushNotificationController {
                                                 "Notificación de stock crítico enviada exitosamente"),
                                                 HttpStatus.ACCEPTED);
                         } else {
-                                return new ResponseEntity<>(new PushNotificationResponse(HttpStatus.NOT_FOUND.value(),
-                                                "No se encontraron usuarios con roles relevantes"),
-                                                HttpStatus.NOT_FOUND);
+                                return sinDestinatarios();
                         }
                 } catch (Exception e) {
                         return new ResponseEntity<>(
@@ -365,6 +359,12 @@ public class PushNotificationController {
                                                         "Error al enviar notificación: " + e.getMessage()),
                                         HttpStatus.INTERNAL_SERVER_ERROR);
                 }
+        }
+
+        /** Ningun cargo tiene asignado el aviso: no se envia, y para la caja no es un error. */
+        private static ResponseEntity<PushNotificationResponse> sinDestinatarios() {
+                return new ResponseEntity<>(new PushNotificationResponse(HttpStatus.ACCEPTED.value(),
+                                "Ningún cargo recibe este aviso: no se envía"), HttpStatus.ACCEPTED);
         }
 
 }

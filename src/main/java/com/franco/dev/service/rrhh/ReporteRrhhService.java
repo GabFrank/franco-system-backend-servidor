@@ -1,10 +1,12 @@
 package com.franco.dev.service.rrhh;
 
+import com.franco.dev.domain.financiero.Moneda;
 import com.franco.dev.domain.personas.Funcionario;
 import com.franco.dev.domain.rrhh.LiquidacionSueldo;
 import com.franco.dev.domain.rrhh.enums.LiquidacionSueldoEstado;
 import com.franco.dev.repository.rrhh.LiquidacionSueldoRepository;
 import com.franco.dev.service.rrhh.dto.NominaMesItemDto;
+import com.franco.dev.service.financiero.MonedaService;
 import com.franco.dev.service.rrhh.dto.ResumenIpsItemDto;
 import graphql.GraphQLException;
 import net.sf.jasperreports.engine.JasperCompileManager;
@@ -52,6 +54,7 @@ public class ReporteRrhhService {
     private final com.franco.dev.service.utils.ImageService imageService;
     private final DecimalFormat formato = new DecimalFormat("#,##0.##");
     private final DecimalFormat formatoGs = new DecimalFormat("#,##0");   // guaraníes sin decimales
+    { formatoGs.setRoundingMode(java.math.RoundingMode.HALF_UP); }        // como las letras y el pago: ,50 sube
 
     public ReporteRrhhService(LiquidacionSueldoRepository liquidacionSueldoRepository,
                               ConfiguracionRrhhService configuracionRrhhService,
@@ -231,7 +234,7 @@ public class ReporteRrhhService {
                     lf.getObservacion(), anchoMm, escpos);
         }
 
-        java.time.LocalDate ingreso = f != null && f.getFechaIngreso() != null ? f.getFechaIngreso().toLocalDate() : null;
+        java.time.LocalDate ingreso = ingresoDelPeriodo(lf, f);
         java.time.LocalDate egreso = lf.getFechaEgreso();
         BigDecimal sueldo = f != null && f.getSueldo() != null ? f.getSueldo() : BigDecimal.ZERO;
         BigDecimal jornal = sueldo.divide(new BigDecimal("30"), 0, java.math.RoundingMode.HALF_UP);
@@ -271,6 +274,14 @@ public class ReporteRrhhService {
         return "";
     }
 
+    /** Entrada del periodo liquidado: si despues se reincorporo, la ficha ya tiene la nueva y sale de la antiguedad guardada. */
+    static java.time.LocalDate ingresoDelPeriodo(com.franco.dev.domain.rrhh.LiquidacionFinal lf, Funcionario f) {
+        java.time.LocalDate ingreso = f != null && f.getFechaIngreso() != null ? f.getFechaIngreso().toLocalDate() : null;
+        java.time.LocalDate egreso = lf.getFechaEgreso();
+        if (ingreso == null || egreso == null || !egreso.isBefore(ingreso)) return ingreso;
+        return lf.getAntiguedadDias() != null && lf.getAntiguedadDias() > 0 ? egreso.minusDays(lf.getAntiguedadDias()) : null;
+    }
+
     /** "X año(s) Y mes(es) Z día(s)" entre ingreso y egreso. */
     private String antiguedadTexto(java.time.LocalDate ingreso, java.time.LocalDate egreso) {
         if (ingreso == null || egreso == null || egreso.isBefore(ingreso)) return "";
@@ -286,6 +297,45 @@ public class ReporteRrhhService {
         String palabras = numeroALetrasService.converter(entero, true);
         String txt = palabras != null ? palabras.trim() + " GUARANIES" : "";
         return neg ? "MENOS " + txt : txt;
+    }
+
+    private static boolean enGuaranies(Moneda m) {
+        return m == null || MonedaService.esGuarani(m);
+    }
+
+    /** Un solo redondeo para el numero y las letras: tienen que decir el mismo importe. */
+    private static BigDecimal enEscala(BigDecimal monto, Moneda m) {
+        return (monto != null ? monto : BigDecimal.ZERO)
+                .setScale(MonedaService.decimales(m), java.math.RoundingMode.HALF_UP);
+    }
+
+    /** El monto sin simbolo, con los decimales de su moneda. */
+    private String numero(BigDecimal monto, Moneda m) {
+        return enGuaranies(m) ? formatoGs.format(nz(monto))
+                : ReciboLiquidacionService.numeroEnMoneda(enEscala(monto, m), m);
+    }
+
+    /** "CIEN DOLARES CON 50/100", "UN MILLON DE REALES CON 00/100". */
+    private String enLetras(BigDecimal monto, Moneda m) {
+        if (enGuaranies(m)) return enLetrasGs(monto);
+        BigDecimal v = enEscala(monto, m);
+        java.math.BigInteger entero = v.toBigInteger();
+        String palabras = numeroALetrasService.converter(entero.toString(), true);
+        if (palabras == null) return "";
+        palabras = palabras.trim();
+        String de = palabras.endsWith("MILLON") || palabras.endsWith("MILLONES") ? " DE " : " ";
+        String nombre = m.getDenominacion() != null ? m.getDenominacion().trim().toUpperCase(java.util.Locale.ROOT) : "";
+        String txt = palabras + de + (entero.equals(java.math.BigInteger.ONE) ? nombre : plural(nombre));
+        return v.scale() == 0 ? txt : txt + " CON " + v.toPlainString().substring(v.toPlainString().indexOf('.') + 1)
+                + "/1" + "0".repeat(v.scale());
+    }
+
+    /** Plural de la primera palabra: REAL → REALES, PESO ARG → PESOS ARG. */
+    private static String plural(String nombre) {
+        String[] p = nombre.split(" ", 2);
+        if (p[0].isEmpty() || p[0].endsWith("S")) return nombre;
+        String s = p[0] + ("AEIOU".indexOf(p[0].charAt(p[0].length() - 1)) >= 0 ? "S" : "ES");
+        return p.length > 1 ? s + " " + p[1] : s;
     }
 
     public static class FiniquitoRow {
@@ -369,10 +419,10 @@ public class ReporteRrhhService {
                 : (adelanto ? "ADELANTO DE SALARIO" : "VALE"))
                 + (v.getFecha() != null ? " (" + v.getFecha() + ")" : "");
         List<FiniquitoRow> filas = new ArrayList<>();
-        filas.add(new FiniquitoRow(concepto, formatoGs.format(nz(v.getMonto()))));
+        filas.add(new FiniquitoRow(concepto, numero(v.getMonto(), v.getMoneda())));
         String clausula = "Recibí conforme, en concepto de " + (adelanto ? "adelanto de salario" : "vale") + ",";
         return reciboRrhh("RECIBO DE " + (adelanto ? "ADELANTO" : "VALE"), v.getId(), v.getFuncionario(), filas,
-                nz(v.getMonto()), clausula, v.getObservacion(), anchoMm, escpos);
+                nz(v.getMonto()), v.getMoneda(), clausula, v.getObservacion(), anchoMm, escpos);
     }
 
     /** Recibo / notificación de penalización. */
@@ -457,9 +507,11 @@ public class ReporteRrhhService {
         String concepto = "AGUINALDO " + (a.getAnio() != null ? a.getAnio() : "")
                 + (a.getMesesTrabajados() != null ? " (" + a.getMesesTrabajados() + " meses)" : "");
         List<FiniquitoRow> filas = new ArrayList<>();
-        filas.add(new FiniquitoRow(concepto, formatoGs.format(nz(a.getMontoCalculado()))));
+        // La entidad no lleva moneda: se paga en la del funcionario (AguinaldoService.pagar).
+        Moneda moneda = a.getFuncionario() != null ? a.getFuncionario().getMoneda() : null;
+        filas.add(new FiniquitoRow(concepto, numero(a.getMontoCalculado(), moneda)));
         String clausula = "Recibí conforme, en concepto de aguinaldo,";
-        return reciboRrhh("RECIBO DE AGUINALDO", a.getId(), a.getFuncionario(), filas, nz(a.getMontoCalculado()), clausula,
+        return reciboRrhh("RECIBO DE AGUINALDO", a.getId(), a.getFuncionario(), filas, nz(a.getMontoCalculado()), moneda, clausula,
                 null, anchoMm, escpos);
     }
 
@@ -472,9 +524,9 @@ public class ReporteRrhhService {
                 + (p.getDescripcion() != null && !p.getDescripcion().isEmpty() ? " - " + p.getDescripcion() : "")
                 + (p.getCantidadCuotas() != null ? " (" + p.getCantidadCuotas() + " cuotas)" : "");
         List<FiniquitoRow> filas = new ArrayList<>();
-        filas.add(new FiniquitoRow(concepto, formatoGs.format(nz(p.getMontoTotal()))));
+        filas.add(new FiniquitoRow(concepto, numero(p.getMontoTotal(), p.getMoneda())));
         String clausula = "Recibí conforme el importe entregado en concepto de préstamo, a descontar en las cuotas pactadas,";
-        return reciboRrhh("RECIBO DE PRESTAMO", p.getId(), p.getFuncionario(), filas, nz(p.getMontoTotal()), clausula,
+        return reciboRrhh("RECIBO DE PRESTAMO", p.getId(), p.getFuncionario(), filas, nz(p.getMontoTotal()), p.getMoneda(), clausula,
                 p.getObservacion(), anchoMm, escpos);
     }
 
@@ -578,6 +630,12 @@ public class ReporteRrhhService {
      */
     private String reciboRrhh(String titulo, Long numero, Funcionario f, List<FiniquitoRow> filas, BigDecimal total,
                               String clausula, String observacion, Integer anchoMm, boolean escpos) {
+        return reciboRrhh(titulo, numero, f, filas, total, null, clausula, observacion, anchoMm, escpos);
+    }
+
+    /** Igual, con el total en la moneda del registro (#836). Sin moneda, guaraníes. */
+    private String reciboRrhh(String titulo, Long numero, Funcionario f, List<FiniquitoRow> filas, BigDecimal total,
+                              Moneda moneda, String clausula, String observacion, Integer anchoMm, boolean escpos) {
         if (filas.isEmpty()) filas.add(new FiniquitoRow("-", "0"));
         String tituloNumerado = tituloConNumero(titulo, numero);
         String obs = com.franco.dev.utilitarios.print.ReciboTicketEscPos.textoEnUnaLinea(observacion);
@@ -588,7 +646,8 @@ public class ReporteRrhhService {
             }
             return com.franco.dev.utilitarios.print.ReciboTicketEscPos.build(
                     razonSocialEmpresa(), tituloNumerado, nombreFuncionario(f), documentoOf(f), LocalDate.now().toString(),
-                    rows, formatoGs.format(nz(total)), enLetrasGs(total), clausula, obs, anchoMm);
+                    rows, enGuaranies(moneda) ? "Gs" : ReciboLiquidacionService.simbolo(moneda), numero(total, moneda),
+                    enLetras(total, moneda), clausula, obs, anchoMm);
         }
         Map<String, Object> params = new HashMap<>();
         params.put("empresa", razonSocialEmpresa());
@@ -599,8 +658,10 @@ public class ReporteRrhhService {
         params.put("documento", documentoOf(f));
         params.put("fecha", LocalDate.now().toString());
         params.put("clausula", clausula);
-        params.put("total", formatoGs.format(nz(total)));
-        params.put("totalEnLetras", enLetrasGs(total));
+        // Sin put, la plantilla usa su valor por defecto ("Gs."); un null explicito se imprimiria.
+        if (!enGuaranies(moneda)) params.put("simbolo", ReciboLiquidacionService.simbolo(moneda));
+        params.put("total", numero(total, moneda));
+        params.put("totalEnLetras", enLetras(total, moneda));
         return generar(plantillaRecibo(anchoMm), params, filas);
     }
 

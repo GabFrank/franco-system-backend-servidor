@@ -1,6 +1,7 @@
 package com.franco.dev.graphql.administrativo;
 
 import com.franco.dev.domain.administrativo.Jornada;
+import com.franco.dev.domain.administrativo.enums.Turno;
 import com.franco.dev.domain.personas.Usuario;
 import com.franco.dev.service.administrativo.JornadaService;
 import com.franco.dev.service.administrativo.MarcacionService;
@@ -15,6 +16,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDate;
 import java.util.Collections;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -179,7 +181,7 @@ class MarcacionLecturaRolTest {
     void elPdfPideRol() {
         sesion("VER PERSONAS");
         assertThrows(GraphQLException.class,
-                () -> marcacionGraphQL.imprimirReporteMarcaciones(null, hace(7), hace(0), YO));
+                () -> marcacionGraphQL.imprimirReporteMarcaciones(null, hace(7), hace(0), YO, null, null, null));
         verifyNoInteractions(jornadas, impresion);
     }
 
@@ -187,23 +189,23 @@ class MarcacionLecturaRolTest {
     void elPdfPideFechasYUnRangoAcotado() {
         sesion(RrhhSecurityService.VER);
         assertThrows(GraphqlErrorException.class,
-                () -> marcacionGraphQL.imprimirReporteMarcaciones(null, null, null, YO));
+                () -> marcacionGraphQL.imprimirReporteMarcaciones(null, null, null, YO, null, null, null));
         assertThrows(GraphqlErrorException.class,
-                () -> marcacionGraphQL.imprimirReporteMarcaciones(OTRO, null, null, YO));
+                () -> marcacionGraphQL.imprimirReporteMarcaciones(OTRO, null, null, YO, null, null, null));
         assertThrows(GraphqlErrorException.class,
-                () -> marcacionGraphQL.imprimirReporteMarcaciones(null, hace(0), hace(7), YO));
+                () -> marcacionGraphQL.imprimirReporteMarcaciones(null, hace(0), hace(7), YO, null, null, null));
         assertThrows(GraphqlErrorException.class,
-                () -> marcacionGraphQL.imprimirReporteMarcaciones(null, hace(400), hace(0), YO));
+                () -> marcacionGraphQL.imprimirReporteMarcaciones(null, hace(400), hace(0), YO, null, null, null));
         verifyNoInteractions(jornadas, impresion);
     }
 
     @Test
     void elResponsableDelPdfEsLaSesionNoElDelCliente() {
         RrhhSecurityFalso seg = sesion(RrhhSecurityService.VER);
-        when(jornadas.findByFechaRange(any(), any())).thenReturn(Collections.emptyList());
+        when(jornadas.findTodasDelHistorial(any(), any(), any(), any(), any(), any())).thenReturn(Collections.emptyList());
         String inicio = LocalDate.now().minusDays(7).toString();
         String fin = LocalDate.now().toString();
-        marcacionGraphQL.imprimirReporteMarcaciones(null, inicio, fin, 999L);
+        marcacionGraphQL.imprimirReporteMarcaciones(null, inicio, fin, 999L, null, null, null);
         verify(impresion).imprimirMarcaciones(anyList(), eq(inicio), eq(fin), same(seg.currentUsuario()));
     }
 
@@ -212,8 +214,19 @@ class MarcacionLecturaRolTest {
         sesion(RrhhSecurityService.VER);
         String inicio = LocalDate.now().minusDays(7).toString();
         String fin = LocalDate.now().toString();
-        marcacionGraphQL.imprimirReporteMarcaciones(OTRO, inicio, fin, null);
-        verify(jornadas).findByUsuarioIdAndFechaRange(OTRO, inicio, fin);
-        verify(jornadas, never()).findByFechaRange(any(), any());
+        marcacionGraphQL.imprimirReporteMarcaciones(OTRO, inicio, fin, null, null, null, null);
+        verify(jornadas).findTodasDelHistorial(OTRO, inicio, fin, null, null, null);
+    }
+
+    /** #802: el PDF salia con todos los turnos y sucursales aunque la lista estuviera filtrada. */
+    @Test
+    void elPdfImprimeLoQueMuestraLaListaConTurnoYSucursales() {
+        RrhhSecurityFalso seg = sesion(RrhhSecurityService.VER);
+        String inicio = LocalDate.now().minusDays(7).toString();
+        String fin = LocalDate.now().toString();
+        List<Jornada> filtradas = Collections.singletonList(new Jornada());
+        when(jornadas.findTodasDelHistorial(OTRO, inicio, fin, Turno.NOCHE, 13L, 1L)).thenReturn(filtradas);
+        marcacionGraphQL.imprimirReporteMarcaciones(OTRO, inicio, fin, null, Turno.NOCHE, 13L, 1L);
+        verify(impresion).imprimirMarcaciones(same(filtradas), eq(inicio), eq(fin), same(seg.currentUsuario()));
     }
 }

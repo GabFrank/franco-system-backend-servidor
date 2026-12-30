@@ -23,7 +23,8 @@ import java.util.Set;
  *
  * <p><b>Crédito.</b> El cliente tiene un solo crédito. La red guarda aparte, por cliente, el crédito PROPIO (lo que no
  * viene de ningún convenio de la red, en {@code convenio.cliente_previo}) y, por vínculo ACTIVO, su límite de
- * convenio. Regla única: {@code credito = max(credito_propio, límites de sus vínculos ACTIVO)}.</p>
+ * convenio. Regla única en {@link #recalcularCredito}: si alguna empleadora le asignó un límite, manda la empleadora (hacia
+ * arriba o hacia abajo, #830); si ninguna lo hizo, {@code max(credito_propio, límites iniciales de sus vínculos ACTIVO)}.</p>
  *
  * <p><b>Concurrencia.</b> Locks en orden fijo: par → documento → fila del cliente. Serializa los eventos de una par,
  * dos altas del mismo documento desde pares distintas, y cualquier cambio sobre el mismo cliente.</p>
@@ -118,9 +119,14 @@ public class ConvenioFuncionarioReceptor {
             Long anterior = v.get("cliente_id") == null ? null : num(v.get("cliente_id"));
             jdbc.update("update convenio.vinculo set id_remoto = ?, tipo_doc = ?, documento_canonico = ?, cliente_id = coalesce(?, cliente_id),"
                             + " estado = ?, version = ?, nombre_remoto = ?, limite_convenio = ?, requiere_revision = ?, motivo_revision = ?,"
+                            // con otro id de funcionario, el límite asignado era del legajo anterior (#830)
+                            + " limite_asignado = case when id_remoto = ? then limite_asignado end,"
+                            + " limite_vigente_desde = case when id_remoto = ? then limite_vigente_desde end,"
+                            + " limite_version = case when id_remoto = ? then limite_version end,"
                             + " fecha_baja = null, actualizado_en = now() where id = ?",
                     idRemoto, tipoDoc, canonico == null ? v.get("documento_canonico") : canonico, clienteId,
-                    motivo != null ? "A_REVISAR" : "ACTIVO", version, nombre, limite, motivo != null, motivo, vid);
+                    motivo != null ? "A_REVISAR" : "ACTIVO", version, nombre, limite, motivo != null, motivo,
+                    idRemoto, idRemoto, idRemoto, vid);
             if (clienteId == null) clienteId = anterior;
         }
         if (motivo != null) {
@@ -170,13 +176,62 @@ public class ConvenioFuncionarioReceptor {
 
     // ---- crédito y estado previo ----
 
-    /** credito = max(credito_propio, límites de sus vínculos ACTIVO). */
+    /**
+     * El límite de cada vínculo ACTIVO es el que asignó la empleadora o, si no asignó ninguno, el inicial del alta. Con al
+     * menos uno asignado manda la empleadora: el crédito propio no cuenta, así también lo puede bajar (#830). El cliente
+     * tiene un solo crédito: con varias empleadoras rige el límite mayor. Al dar de baja el vínculo vuelve el propio.
+     */
     void recalcularCredito(Long clienteId) {
         BigDecimal propio = jdbc.queryForObject("select coalesce((select credito_propio from convenio.cliente_previo where cliente_id = ?), 0)",
                 BigDecimal.class, clienteId);
-        BigDecimal conv = jdbc.queryForObject("select coalesce(max(limite_convenio), 0) from convenio.vinculo where cliente_id = ? and estado = 'ACTIVO'",
-                BigDecimal.class, clienteId);
-        jdbc.update("update personas.cliente set credito = ? where id = ?", propio.max(conv), clienteId);
+        Map<String, Object> conv = jdbc.queryForMap("select coalesce(max(coalesce(limite_asignado, limite_convenio)), 0) as limite,"
+                + " count(limite_asignado) as asignados from convenio.vinculo where cliente_id = ? and estado = 'ACTIVO'", clienteId);
+        BigDecimal limite = (BigDecimal) conv.get("limite");
+        boolean mandaEmpleadora = num(conv.get("asignados")) > 0;
+        jdbc.update("update personas.cliente set credito = ? where id = ?", mandaEmpleadora ? limite : propio.max(limite), clienteId);
+    }
+
+    /**
+     * LIMITE_ASIGNADO (#830): guarda el límite que puso la empleadora y recalcula. Un vínculo dado de baja o sin resolver
+     * solo lo guarda, no recibe crédito. {@code version} ordena los envíos: un reintento viejo no pisa un límite más nuevo
+     * (0 = la par todavía no la manda, se aplica siempre).
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recibirLimite(Long par, String idRemoto, BigDecimal limite, String vigenteDesde, long version) {
+        jdbc.queryForObject("select pg_advisory_xact_lock(hashtext('convenio-par'), ?::int)", Object.class, par.intValue());
+        Map<String, Object> v = vinculoPorRemoto(par, idRemoto);
+        if (v == null) throw new IllegalStateException("Vínculo " + idRemoto + " todavía no recibido: se reintenta");
+        if (version > 0 && v.get("limite_version") != null && version <= num(v.get("limite_version"))) return;
+        jdbc.update("update convenio.vinculo set limite_asignado = ?, limite_vigente_desde = cast(? as date),"
+                        + " limite_version = coalesce(cast(? as bigint), limite_version), actualizado_en = now() where id = ?",
+                limite, vigenteDesde, version > 0 ? version : null, v.get("id"));
+        if (v.get("cliente_id") == null || !"ACTIVO".equals(v.get("estado"))) return;
+        Long clienteId = num(v.get("cliente_id"));
+        lockCliente(clienteId);
+        recalcularCredito(clienteId);
+    }
+
+    /** Para la empleadora: el crédito que tiene hoy acá cada funcionario suyo. Solo mira los vínculos de esa par. */
+    public List<Map<String, Object>> creditosParaPar(Long par, List<String> idsRemotos) {
+        List<Map<String, Object>> r = new ArrayList<>();
+        if (idsRemotos == null || idsRemotos.isEmpty()) return r;
+        Object[] args = new Object[idsRemotos.size() + 1];
+        args[0] = par;
+        for (int i = 0; i < idsRemotos.size(); i++) args[i + 1] = idsRemotos.get(i);
+        String marcas = String.join(",", java.util.Collections.nCopies(idsRemotos.size(), "?"));
+        for (Map<String, Object> v : jdbc.queryForList("select v.id_remoto, v.estado, coalesce(cast(c.credito as numeric),"
+                + " (select g.limite_credito from personas.cliente_grupo_convenio cg join personas.grupo_convenio g on g.id = cg.grupo_convenio_id"
+                + "   where cg.cliente_id = c.id and cg.principal limit 1), 0) as credito"
+                + " from convenio.vinculo v left join personas.cliente c on c.id = v.cliente_id"
+                + " where v.empresa_par_id = ? and v.id_remoto in (" + marcas + ")", args)) {
+            Map<String, Object> fila = new LinkedHashMap<>();
+            fila.put("idRemoto", v.get("id_remoto"));
+            fila.put("estado", v.get("estado"));
+            fila.put("credito", "ACTIVO".equals(v.get("estado")) ? ((BigDecimal) v.get("credito"))
+                    .setScale(0, java.math.RoundingMode.DOWN).toPlainString() : null);
+            r.add(fila);
+        }
+        return r;
     }
 
     /**
@@ -499,6 +554,8 @@ public class ConvenioFuncionarioReceptor {
     }
 
     private static long num(Object o) {
-        return ((Number) o).longValue();
+        // Por GraphQL los ID llegan como texto (convenioVinculosImportar: clienteId es ID!); desde la base, como número.
+        if (o instanceof Number) return ((Number) o).longValue();
+        return Long.parseLong(o.toString().trim());
     }
 }

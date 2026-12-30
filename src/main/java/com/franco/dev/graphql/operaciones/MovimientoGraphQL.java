@@ -51,6 +51,9 @@ public class MovimientoGraphQL implements GraphQLQueryResolver, GraphQLMutationR
     private MovimientoStockService service;
 
     @Autowired
+    private com.franco.dev.service.operaciones.ReporteMovimientosProductoService reporteMovimientosProducto;
+
+    @Autowired
     private UsuarioService usuarioService;
 
     @Autowired
@@ -222,6 +225,18 @@ public class MovimientoGraphQL implements GraphQLQueryResolver, GraphQLMutationR
                 tipoMovimientoList, usuarioId);
     }
 
+    /** PDF (base64) de los movimientos de un producto. Una lista null, vacía o con null («Todas») no filtra. */
+    public String reporteMovimientosProducto(String inicio, String fin, List<Long> sucursalList, Long productoId,
+                                             List<TipoMovimiento> tipoMovimientoList, Long usuarioId) {
+        List<Long> visibles = sucursalesVisibles(sinFiltroSiVacia(sucursalList));
+        return reporteMovimientosProducto.generar(stringToDate(inicio), stringToDate(fin), visibles, productoId,
+                sinFiltroSiVacia(tipoMovimientoList), usuarioId);
+    }
+
+    private static <T> List<T> sinFiltroSiVacia(List<T> lista) {
+        return lista == null || lista.isEmpty() || lista.contains(null) ? null : lista;
+    }
+
     /**
      * Sin VER STOCK COMPRAS se saca COMPRAS de la lista (#731). Una lista null significa "todas":
      * se reemplaza por todas menos COMPRAS. Puede quedar vacía si solo se pidió COMPRAS.
@@ -246,8 +261,7 @@ public class MovimientoGraphQL implements GraphQLQueryResolver, GraphQLMutationR
         }
 
         try {
-            List<String> roles = notificationRoleService.getRolesForAjusteStock();
-            List<Long> usuarioIds = notificationRoleService.getUserIdsParaTipo("AJUSTE_STOCK", roles);
+            List<Long> usuarioIds = notificationRoleService.getUserIdsParaTipo("AJUSTE_STOCK");
 
             if (usuarioIds.isEmpty()) {
                 return;

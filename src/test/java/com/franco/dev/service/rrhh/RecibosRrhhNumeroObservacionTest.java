@@ -1,5 +1,6 @@
 package com.franco.dev.service.rrhh;
 
+import com.franco.dev.domain.financiero.Moneda;
 import com.franco.dev.domain.rrhh.*;
 import com.franco.dev.domain.rrhh.enums.LiquidacionItemTipo;
 import com.franco.dev.repository.rrhh.*;
@@ -58,8 +59,7 @@ class RecibosRrhhNumeroObservacionTest {
         liquidacionSueldoService = mock(LiquidacionSueldoService.class);
         ConfiguracionGeneralService configGeneral = mock(ConfiguracionGeneralService.class);
         when(configGeneral.findAll2()).thenReturn(Collections.emptyList());
-        NumeroALetrasService letras = mock(NumeroALetrasService.class);
-        when(letras.converter(anyString(), anyBoolean())).thenReturn("CIEN MIL");
+        NumeroALetrasService letras = new NumeroALetrasService();
         ConfiguracionRrhhService configRrhh = mock(ConfiguracionRrhhService.class);
         when(configRrhh.getString(anyString(), any())).thenAnswer(i -> i.getArgument(1));
 
@@ -257,7 +257,107 @@ class RecibosRrhhNumeroObservacionTest {
         assertEquals(0, imagenesPdf(reportes.reciboValeBase64(12L, null, false)));
     }
 
+    /** Vale y prestamo en otra moneda (#836): simbolo, decimales y letras de esa moneda, en los cuatro formatos. */
+    @Test
+    void valeYPrestamoSalenEnSuMoneda() throws Exception {
+        Moneda dolar = moneda("DOLAR", "US$", "USD", 2);
+        assertImporte(vale("100.50", dolar), "US$ 100,50", "CIEN DOLARES CON 50/100");
+        assertTicket(vale("1.00", dolar), "US$ 1,00", "UN DOLAR CON 00/100");
+        assertTicket(vale("0.75", dolar), "US$ 0,75", "CERO DOLARES CON 75/100");
+        assertTicket(vale("1250.05", moneda("REAL", "R$", "BRL", 2)), "R$ 1.250,05", "REALES CON 05/100");
+        // Sin simbolo va la denominacion. Siete cifras: el ancho de 58mm no recorta ni el total ni las letras.
+        assertImporte(vale("1234567.89", moneda("PESO ARG", null, null, 2)), "PESO ARG 1.234.567,89", "PESOS ARG CON 89/100");
+        assertTicket(vale("20.00", moneda("EURO", null, "EUR", null)), "EURO 20,00", "VEINTE EUROS CON 00/100");
+        assertTicket(vale("1000000.00", moneda("PESO ARG", null, null, 2)), "PESO ARG 1.000.000,00",
+                "UN MILLON DE PESOS ARG CON 00/100");
+        // Numero y letras se redondean una sola vez.
+        assertTicket(vale("100.50", moneda("YEN", "JPY", "JPY", 0)), "JPY 101", "CIENTO UN YENES");
+
+        Prestamo p = new Prestamo();
+        p.setId(9L);
+        p.setMontoTotal(new BigDecimal("600.25"));
+        p.setMoneda(dolar);
+        when(prestamoRepository.findById(9L)).thenReturn(Optional.of(p));
+        assertImporte((ancho, escpos) -> reportes.reciboPrestamoBase64(9L, ancho, escpos),
+                "US$ 600,25", "SEISCIENTOS DOLARES CON 25/100");
+
+        // El aguinaldo no lleva moneda: se paga en la del funcionario.
+        com.franco.dev.domain.personas.Funcionario f = new com.franco.dev.domain.personas.Funcionario();
+        f.setMoneda(dolar);
+        Aguinaldo a = new Aguinaldo();
+        a.setId(3L);
+        a.setMontoCalculado(new BigDecimal("300.10"));
+        a.setFuncionario(f);
+        when(aguinaldoRepository.findById(3L)).thenReturn(Optional.of(a));
+        assertTicket((ancho, escpos) -> reportes.reciboAguinaldoBase64(3L, ancho, escpos),
+                "US$ 300,10", "TRESCIENTOS DOLARES CON 10/100");
+    }
+
+    /** En guaranies o sin moneda el recibo es el de siempre. */
+    @Test
+    void valeEnGuaraniesOSinMonedaNoCambia() throws Exception {
+        String miles = new java.text.DecimalFormat("#,##0").format(100000);
+        for (Moneda m : new Moneda[]{null, moneda("GUARANI", "Gs.", "PYG", 0)}) {
+            Recibo r = vale("100000.00", m);
+            for (Integer ancho : new Integer[]{null, 58, 80}) {
+                String pdf = textoPdf(r.base64(ancho, false));
+                assertTrue(pdf.contains("Gs. " + miles) && pdf.contains("CIEN MIL GUARANIES (Gs. " + miles + ")"), pdf);
+            }
+            String ticket = String.join(" ", ReciboTicketEscPosTest.lineas(r.base64(80, true)));
+            assertTrue(ticket.contains("Gs " + miles) && ticket.contains("CIEN MIL GUARANIES."), ticket);
+        }
+        // Medio guarani: el numero sube como las letras y como lo que se paga.
+        String medio = String.join(" ", ReciboTicketEscPosTest.lineas(vale("100000.50", null).base64(80, true)));
+        assertTrue(medio.contains("Gs " + new java.text.DecimalFormat("#,##0").format(100001))
+                && medio.contains("CIEN MIL UN"), medio);
+    }
+
     // ===== helpers =====
+
+    private interface Recibo { String base64(Integer anchoMm, boolean escpos); }
+
+    private Recibo vale(String monto, Moneda moneda) {
+        Vale v = new Vale();
+        v.setId(12L);
+        v.setMonto(new BigDecimal(monto));
+        v.setMoneda(moneda);
+        when(valeRepository.findById(12L)).thenReturn(Optional.of(v));
+        return (ancho, escpos) -> reportes.reciboValeBase64(12L, ancho, escpos);
+    }
+
+    private static Moneda moneda(String denominacion, String simbolo, String iso, Integer decimales) {
+        Moneda m = new Moneda();
+        m.setDenominacion(denominacion);
+        m.setSimbolo(simbolo);
+        m.setCodigoIso(iso);
+        m.setDecimales(decimales);
+        return m;
+    }
+
+    /** El total y las letras, en los tres PDF y en los dos tickets, sin rastro de guaranies. */
+    private static void assertImporte(Recibo r, String total, String letras) throws Exception {
+        for (Integer ancho : new Integer[]{null, 58, 80}) {
+            String pdf = textoPdf(r.base64(ancho, false));
+            assertTrue(pdf.contains("TOTAL " + total), "PDF " + ancho + " sin [" + total + "]: " + pdf);
+            assertTrue(pdf.contains(letras + " (" + total + ")"), "PDF " + ancho + " sin [" + letras + "]: " + pdf);
+            assertFalse(pdf.contains("Gs") || pdf.contains("GUARANI"), "PDF " + ancho + ": " + pdf);
+        }
+        assertTicket(r, total, letras);
+    }
+
+    /** Lo mismo en ESC/POS; no compila plantillas, asi que los casos de letras se prueban aca. */
+    private static void assertTicket(Recibo r, String total, String letras) {
+        for (int ancho : new int[]{58, 80}) {
+            List<String> lineas = ReciboTicketEscPosTest.lineas(r.base64(ancho, true));
+            String ticket = String.join(" ", lineas);
+            assertTrue(ticket.contains(total) && ticket.contains(letras + "."), ancho + "mm: " + lineas);
+            assertFalse(ticket.contains("Gs") || ticket.contains("GUARANI"), ancho + "mm: " + lineas);
+            String numero = total.substring(total.lastIndexOf(' '));
+            assertTrue(lineas.stream().anyMatch(l -> !l.startsWith("TOTAL") && l.endsWith(numero)),
+                    ancho + "mm: la fila no lleva el monto [" + numero + "]: " + lineas);
+            for (String l : lineas) assertTrue(l.length() <= (ancho == 80 ? 48 : 32), ancho + "mm se pasa: [" + l + "]");
+        }
+    }
 
     private static void assertTicketContiene(String base64, String... esperados) {
         List<String> lineas = ReciboTicketEscPosTest.lineas(base64);

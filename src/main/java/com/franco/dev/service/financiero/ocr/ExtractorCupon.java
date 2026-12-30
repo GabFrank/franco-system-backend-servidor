@@ -495,6 +495,10 @@ public class ExtractorCupon {
             if ("dd/MM/yyyy".equals(formato) && v.matches("\\d{1,2}[/-]\\d{1,2}[/-]\\d{4}")) {
                 String[] p = v.split("[/-]");
                 dia = Integer.parseInt(p[0]); mes = Integer.parseInt(p[1]); anio = Integer.parseInt(p[2]);
+            } else if ("dd/MM/yy".equals(formato) && v.matches("\\d{1,2}[/-]\\d{1,2}[/-]\\d{2}")) {
+                // Ideal (Tec Toy A910) y BullPag (Positivo L300) imprimen 17/12/26.
+                String[] p = v.split("[/-]");
+                dia = Integer.parseInt(p[0]); mes = Integer.parseInt(p[1]); anio = 2000 + Integer.parseInt(p[2]);
             } else if ("yyyy-MM-dd".equals(formato) && v.matches("\\d{4}[/-]\\d{1,2}[/-]\\d{1,2}")) {
                 String[] p = v.split("[/-]");
                 anio = Integer.parseInt(p[0]); mes = Integer.parseInt(p[1]); dia = Integer.parseInt(p[2]);

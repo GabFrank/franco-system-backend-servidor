@@ -16,5 +16,7 @@ public class FacturaPendientePedido {
     private String monedaSimbolo;
     private Double montoPendiente;
     private Double montoDescartado;
+    /** Las sucursales de entrega del pedido: con varias, cargar un renglón pide el reparto. */
+    private List<OpcionMobile> sucursales = new ArrayList<>();
     private List<RenglonPendienteFactura> renglones = new ArrayList<>();
 }

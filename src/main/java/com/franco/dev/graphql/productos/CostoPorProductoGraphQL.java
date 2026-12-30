@@ -134,8 +134,7 @@ public class CostoPorProductoGraphQL implements GraphQLQueryResolver, GraphQLMut
                 return;
             }
 
-            List<String> roles = notificationRoleService.getRolesForAjusteCosto();
-            List<Long> usuarioIds = notificationRoleService.getUserIdsParaTipo("AJUSTE_COSTO", roles);
+            List<Long> usuarioIds = notificationRoleService.getUserIdsParaTipo("AJUSTE_COSTO");
             if (usuarioIds.isEmpty()) {
                 return;
             }

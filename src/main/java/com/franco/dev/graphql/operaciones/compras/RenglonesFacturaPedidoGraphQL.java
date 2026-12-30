@@ -13,7 +13,7 @@ import java.util.List;
  * Los renglones de la factura que quedaron afuera de la compra creada con solo los reconocidos (#124): la lista para
  * la planificación y descartar / restaurar uno con su motivo.
  *
- * Usado en: Desktop sí (planificación del pedido) · Mobile no.
+ * Usado en: Desktop no · Mobile sí (PWA, el pedido en planificación).
  */
 @Component
 public class RenglonesFacturaPedidoGraphQL implements GraphQLQueryResolver, GraphQLMutationResolver {

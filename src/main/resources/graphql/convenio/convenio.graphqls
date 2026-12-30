@@ -203,6 +203,7 @@ type ConvenioVinculo {
     version: Int
     nombre_remoto: String
     limite_convenio: String
+    limite_asignado: String
     fecha_baja: String
     requiere_revision: Boolean
     motivo_revision: String
@@ -213,6 +214,12 @@ type ConvenioEstadoFuncionario {
     idRemoto: String
     estado: String
     fechaEgreso: String
+}
+
+type ConvenioCreditoFuncionario {
+    idRemoto: String
+    estado: String
+    credito: String
 }
 
 type ConvenioImportacionFila {
@@ -237,6 +244,7 @@ extend type Query {
     convenioAdhesiones(funcionarioId: ID, empresaParId: ID): [ConvenioAdhesion]
     convenioVinculos(empresaParId: ID, estado: String, soloRevision: Boolean): [ConvenioVinculo]
     convenioEstadoFuncionarios(idsRemotos: [String]!): [ConvenioEstadoFuncionario]
+    convenioCreditoFuncionarios(idsRemotos: [String]!): [ConvenioCreditoFuncionario]
 }
 
 extend type Mutation {

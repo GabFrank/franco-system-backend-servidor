@@ -12,6 +12,7 @@ import com.franco.dev.graphql.productos.resolver.ProductoResolver;
 import com.franco.dev.service.empresarial.SucursalService;
 import com.franco.dev.service.operaciones.MovimientoStockLoteService;
 import com.franco.dev.service.operaciones.MovimientoStockService;
+import com.franco.dev.service.operaciones.ReporteMovimientosProductoService;
 import com.franco.dev.service.productos.CostosPorProductoService;
 import com.franco.dev.service.productos.PrecioSecurityFalso;
 import com.franco.dev.service.productos.StockComprasVisibilidad;
@@ -132,6 +133,33 @@ class StockComprasYCostoRolTest {
 
         assertEquals(60.0, r.stockPorProducto(PRODUCTO, null));
         assertEquals(-40.0, r.stockPorProducto(PRODUCTO, COMPRAS));
+    }
+
+    @Test
+    void elReporteDeMovimientosNoTraeComprasSinRol() {
+        assertEquals(Collections.singletonList(LOCAL), sucursalesDelReporte(new PrecioSecurityFalso(), null));
+        // «Todas» en el desktop llega como [null], y es lo mismo que no filtrar.
+        assertEquals(Collections.singletonList(LOCAL),
+                sucursalesDelReporte(new PrecioSecurityFalso(), Collections.singletonList(null)));
+        assertEquals(Collections.emptyList(),
+                sucursalesDelReporte(new PrecioSecurityFalso(), Collections.singletonList(COMPRAS)));
+        assertEquals(Collections.singletonList(COMPRAS),
+                sucursalesDelReporte(new PrecioSecurityFalso("VER STOCK COMPRAS"), Collections.singletonList(COMPRAS)));
+    }
+
+    /** Las sucursales que el resolver le pasa al reporte para esa sesión. */
+    private static List<Long> sucursalesDelReporte(PrecioSecurityFalso seg, List<Long> pedidas) {
+        ReporteMovimientosProductoService reporte = mock(ReporteMovimientosProductoService.class);
+        StockComprasVisibilidad v = visibilidad(seg);
+        MovimientoGraphQL r = new ObjenesisStd().newInstance(MovimientoGraphQL.class);
+        ReflectionTestUtils.setField(r, "stockCompras", v);
+        ReflectionTestUtils.setField(r, "sucursalService", ReflectionTestUtils.getField(v, "sucursalService"));
+        ReflectionTestUtils.setField(r, "reporteMovimientosProducto", reporte);
+        r.reporteMovimientosProducto("2026-12-01 00:00", "2026-12-28 23:59", pedidas, PRODUCTO, null, null);
+        @SuppressWarnings("unchecked")
+        org.mockito.ArgumentCaptor<List<Long>> c = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(reporte).generar(any(), any(), c.capture(), eq(PRODUCTO), isNull(), isNull());
+        return c.getValue();
     }
 
     @Test

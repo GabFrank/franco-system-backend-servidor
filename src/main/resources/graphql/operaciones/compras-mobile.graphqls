@@ -339,6 +339,8 @@ input RepartoRenglonMobileInput {
 type RenglonPendienteFactura {
     id: ID!
     orden: Int
+    codigoProveedor: String
+    gtin: String
     descripcion: String
     cantidad: Float
     unidadMedida: String
@@ -350,6 +352,8 @@ type RenglonPendienteFactura {
     descartado: Boolean!
     motivoDescarte: String
     descartadoPor: String
+    # Productos parecidos, como al revisar la factura; vacío si está descartado. Se calcula solo si se pide
+    sugerencias: [SugerenciaProductoMobile!]!
 }
 
 # Una factura del pedido que espera la planificación y tiene renglones sin cargar. Montos en la moneda de la factura.
@@ -359,6 +363,8 @@ type FacturaPendientePedido {
     monedaSimbolo: String
     montoPendiente: Float!
     montoDescartado: Float!
+    # Las de entrega del pedido: con varias, cargar un renglón pide el reparto
+    sucursales: [OpcionMobile!]!
     renglones: [RenglonPendienteFactura!]!
 }
 
@@ -374,7 +380,7 @@ extend type Query {
     pedidosParaFacturaMobile(qr: String!): PedidosParaFacturaMobile
     facturaProveedorMobile(id: ID!, pedidoId: ID): FacturaProveedorMobile
     resumenFinalizarNotasMobile(pedidoId: ID!): ResumenFinalizarNotasMobile
-    # Desktop: los renglones de las facturas del pedido que faltan cargar y los descartados (#124)
+    # Los renglones de las facturas del pedido que faltan cargar y los descartados (#124)
     renglonesFacturaPendientesPedido(pedidoId: ID!): [FacturaPendientePedido!]!
 }
 
@@ -405,6 +411,8 @@ extend type Mutation {
     ): CompraPedidoMobile!
     leerFacturaProveedorMobile(pedidoId: ID!, qr: String!): FacturaProveedorMobile!
     vincularRenglonFacturaMobile(renglonId: ID!, presentacionId: ID!, factor: Float, recordar: Boolean): FacturaProveedorMobile!
+    # Un renglón que quedó afuera de la compra creada con solo los reconocidos: le asigna el producto y crea su ítem
+    cargarRenglonFacturaMobile(renglonId: ID!, presentacionId: ID!, factor: Float, recordar: Boolean, repartos: [RepartoRenglonMobileInput!]): CompraPedidoMobile!
     observarRenglonFacturaMobile(renglonId: ID!, observacion: String): FacturaProveedorMobile!
     confirmarFacturaMobile(documentoId: ID!, pedidoId: ID!): CompraNotaMobile!
     eliminarNotaComprasMobile(notaId: ID!): CompraPedidoMobile!

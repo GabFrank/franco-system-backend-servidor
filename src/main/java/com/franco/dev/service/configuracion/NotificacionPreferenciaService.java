@@ -56,13 +56,10 @@ public class NotificacionPreferenciaService {
             }
         }
 
-        // Un tipo configurado por cargo sale solo a los del cargo: sus roles
-        // no cuentan, y se agrega si el usuario lo recibe por su cargo.
-        Set<String> porCargo = notificacionCargoService.tiposConfigurados();
-        tiposMap.keySet().removeAll(porCargo);
-        List<String> propiosPorCargo = porCargo.isEmpty() ? Collections.emptyList()
-                : notificacionCargoService.tiposPorUsuario(usuario.getId());
-        for (String tipo : propiosPorCargo) {
+        // Los del catalogo salen solo por cargo: sus roles no cuentan, y se
+        // agregan los que el usuario recibe por su cargo.
+        tiposMap.keySet().removeAll(NotificacionCargoService.TIPOS_ASIGNABLES.keySet());
+        for (String tipo : notificacionCargoService.tiposPorUsuario(usuario.getId())) {
             NotificacionTipoRole porSuCargo = new NotificacionTipoRole();
             porSuCargo.setTipoNotificacion(tipo);
             porSuCargo.setDescripcion(NotificacionCargoService.TIPOS_ASIGNABLES.getOrDefault(tipo, tipo));
@@ -98,7 +95,7 @@ public class NotificacionPreferenciaService {
 
     @Transactional
     public boolean actualizarPreferencia(Usuario usuario, String tipoNotificacion, Boolean habilitado) {
-        if (notificacionCargoService.tieneConfiguracion(tipoNotificacion)) {
+        if (NotificacionCargoService.salePorCargo(tipoNotificacion)) {
             // Por cargo nunca es obligatoria; solo la puede tocar quien la recibe.
             if (!notificacionCargoService.tiposPorUsuario(usuario.getId()).contains(tipoNotificacion)) {
                 return false;
@@ -155,11 +152,11 @@ public class NotificacionPreferenciaService {
     }
 
     /**
-     * Si el tipo esta configurado por cargo, salen solo los del cargo (ver
-     * {@link NotificacionCargoService}); si no, el mapa tipo → rol de siempre.
+     * Los tipos del catalogo salen solo por cargo (ver
+     * {@link NotificacionCargoService}); el resto, por el mapa tipo → rol.
      */
     public List<Usuario> obtenerUsuariosPorTipoNotificacion(String tipoNotificacion) {
-        if (notificacionCargoService.tieneConfiguracion(tipoNotificacion)) {
+        if (NotificacionCargoService.salePorCargo(tipoNotificacion)) {
             List<Long> ids = notificacionCargoService.usuariosPorTipo(tipoNotificacion);
             return ids.isEmpty() ? new ArrayList<>() : usuarioRepository.findAllById(ids);
         }

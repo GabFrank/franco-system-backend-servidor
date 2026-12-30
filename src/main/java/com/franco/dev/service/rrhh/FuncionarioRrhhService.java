@@ -222,6 +222,8 @@ public class FuncionarioRrhhService {
         // en pie deja al funcionario activo y con una liquidacion final que dice que se fue;
         // si ademas esta PAGADA, ya salio plata de la caja por su salida.
         for (LiquidacionFinal lf : liquidacionFinalRepository.findByFuncionarioIdOrderByCreadoEnDesc(funcionarioId)) {
+            // El de un periodo anterior a su reincorporacion no es el de este egreso.
+            if (LiquidacionFinalService.esDePeriodoAnterior(lf, f)) continue;
             if (lf.getEstado() != null && lf.getEstado() != LiquidacionFinalEstado.ANULADA) {
                 throw new GraphQLException("El funcionario tiene una liquidacion final "
                         + lf.getEstado() + " (#" + lf.getId() + "). Anulala antes de revertir el egreso.");

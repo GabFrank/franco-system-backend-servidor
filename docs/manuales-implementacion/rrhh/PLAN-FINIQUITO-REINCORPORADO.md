@@ -46,7 +46,7 @@ tienen la fecha de ingreso actualizada.
 
 - `LiquidacionFinalService`:
   - control de la regla en `generarBorrador` y en `previewDefaults`;
-  - aguinaldo proporcional: meses (año y mes) posteriores al corte y hasta el egreso; el mes del corte cuenta solo si
+  - aguinaldo proporcional: meses (año y mes) posteriores al corte; el mes del corte cuenta solo si
     reingresó ese mismo mes. El fallback por sueldo ya cuenta desde el ingreso. El aguinaldo anual ya pagado se resta solo si
     se pagó después del corte;
   - vacaciones: con corte, solo filas cuyo año de servicio empieza en el ingreso o después (`fechaCorte` menos un año;

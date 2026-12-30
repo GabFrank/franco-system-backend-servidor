@@ -52,6 +52,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -117,12 +118,13 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
         LocalDate ingreso = in.getFechaIngreso() != null ? parseLocalDate(in.getFechaIngreso())
                 : (f.getFechaIngreso() != null ? f.getFechaIngreso().toLocalDate() : null);
         LocalDate egreso = in.getFechaEgreso() != null ? parseLocalDate(in.getFechaEgreso())
-                : (f.getFechaEgreso() != null ? f.getFechaEgreso().toLocalDate() : LocalDate.now());
+                : egresoPorDefecto(f);
+        LocalDate corte = corteDelPeriodo(funcionarioId, ingreso);
 
         // Overrides opcionales del diálogo (antes de generar). Si no vienen, se auto-calculan.
         BigDecimal salarioPromedio = in.getSalarioBase() != null ? in.getSalarioBase() : calcularSalarioPromedio(f);
-        int diasNoGozados = in.getDiasVacaciones() != null ? Math.max(0, in.getDiasVacaciones()) : calcularDiasVacacionesNoGozadas(funcionarioId);
-        BigDecimal aguinaldoProporcional = in.getAguinaldo() != null ? in.getAguinaldo() : calcularAguinaldoProporcional(f, egreso);
+        int diasNoGozados = in.getDiasVacaciones() != null ? Math.max(0, in.getDiasVacaciones()) : calcularDiasVacacionesNoGozadas(funcionarioId, corte, ingreso);
+        BigDecimal aguinaldoProporcional = in.getAguinaldo() != null ? in.getAguinaldo() : calcularAguinaldoProporcional(f, egreso, corte, ingreso);
         BigDecimal diasPorAnio = configuracionRrhhService.getNumber("INDEMNIZACION_DIAS_POR_ANIO", new BigDecimal("15"));
         int minDiasIndemnizacion = configuracionRrhhService.getNumber("INDEMNIZACION_ANTIGUEDAD_MIN_DIAS", new BigDecimal("90")).intValue();
         int diasMes = configuracionRrhhService.getNumber("DIAS_MES_PROMEDIO", new BigDecimal("30")).intValue();
@@ -174,7 +176,7 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
         List<LiquidacionFinalItem> items = new ArrayList<>();
         // Salario del mes (días trabajados no liquidados) — base sueldo mensual del funcionario.
         BigDecimal sueldoMensual = f.getSueldo() != null ? f.getSueldo() : BigDecimal.ZERO;
-        int diasTrabajadosMes = in.getDiasTrabajadosMes() != null ? Math.max(0, in.getDiasTrabajadosMes()) : egreso.getDayOfMonth();
+        int diasTrabajadosMes = in.getDiasTrabajadosMes() != null ? Math.max(0, in.getDiasTrabajadosMes()) : diasTrabajadosDelMes(ingreso, egreso);
         BigDecimal salarioDelMes = salarioPorDiasTrabajados(sueldoMensual, diasTrabajadosMes, diasMes);
         if (salarioDelMes.signum() > 0) {
             items.add(en(m, origen(f.getMoneda()), item(lf, LiquidacionFinalConcepto.SALARIO_MES,
@@ -234,7 +236,7 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
         boolean cobrarConvenios = in.getCobrarConvenios() == null || in.getCobrarConvenios();
         boolean cobrarPrestamos = in.getCobrarPrestamos() == null || in.getCobrarPrestamos();
         boolean descontarPenal = in.getDescontarPenalizaciones() == null || in.getDescontarPenalizaciones();
-        agregarDescuentosAutomaticos(m, lf, f, ipsBase, egreso, descontarIps, cobrarVales, cobrarConvenios, cobrarPrestamos, descontarPenal);
+        agregarDescuentosAutomaticos(m, lf, f, ipsBase, ingreso, egreso, descontarIps, cobrarVales, cobrarConvenios, cobrarPrestamos, descontarPenal);
 
         // El total sigue a los items (fuente única de verdad para la edición negociada).
         recalcularTotal(lf);
@@ -246,20 +248,20 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
         Funcionario f = funcionarioService.findById(funcionarioId)
                 .orElseThrow(() -> new GraphQLException("Funcionario no encontrado"));
         LocalDate ingreso = f.getFechaIngreso() != null ? f.getFechaIngreso().toLocalDate() : null;
-        LocalDate egreso = fechaEgreso != null ? fechaEgreso
-                : (f.getFechaEgreso() != null ? f.getFechaEgreso().toLocalDate() : LocalDate.now());
+        LocalDate egreso = fechaEgreso != null ? fechaEgreso : egresoPorDefecto(f);
+        LocalDate corte = corteDelPeriodo(funcionarioId, ingreso);
         int diasMes = configuracionRrhhService.getNumber("DIAS_MES_PROMEDIO", new BigDecimal("30")).intValue();
         int diasAnio = configuracionRrhhService.getNumber("DIAS_ANIO_ANTIGUEDAD", new BigDecimal("365")).intValue();
         LiquidacionFinalCalculator.Antiguedad ant = LiquidacionFinalCalculator.antiguedad(ingreso, egreso, diasMes, diasAnio);
         BigDecimal salarioPromedio = calcularSalarioPromedio(f);
-        BigDecimal aguinaldo = calcularAguinaldoProporcional(f, egreso);
-        int diasVac = calcularDiasVacacionesNoGozadas(funcionarioId);
+        BigDecimal aguinaldo = calcularAguinaldoProporcional(f, egreso, corte, ingreso);
+        int diasVac = calcularDiasVacacionesNoGozadas(funcionarioId, corte, ingreso);
         int preavisoDias = diasPreavisoPorTramo(ant.getAnios());
         // IPS: por defecto se descuenta salvo que el funcionario tenga ipsActivo=false explícito.
         boolean ipsActivo = !Boolean.FALSE.equals(f.getIpsActivo());
         // Salario del mes: días trabajados = día del mes del egreso; base = sueldo mensual.
         BigDecimal sueldoBase = f.getSueldo() != null ? f.getSueldo() : BigDecimal.ZERO;
-        int diasTrabajadosMes = egreso.getDayOfMonth();
+        int diasTrabajadosMes = diasTrabajadosDelMes(ingreso, egreso);
         BigDecimal salarioDelMes = salarioPorDiasTrabajados(sueldoBase, diasTrabajadosMes, diasMes);
         // El monto de las vacaciones no lo traia el preview: solo los dias. Sin el, el
         // dialogo no puede precargar la base del IPS, que es justamente donde entran.
@@ -268,7 +270,54 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
         return new LiquidacionFinalPreview(
                 ingreso != null ? ingreso.toString() : null,
                 ant.getAnios(), (int) ant.getDias(), salarioPromedio, sueldoBase, diasTrabajadosMes, salarioDelMes,
-                aguinaldo, diasVac, montoVac, preavisoDias, ipsBase, ipsActivo);
+                aguinaldo, diasVac, montoVac, preavisoDias, ipsBase, ipsActivo,
+                corte != null ? corte.toString() : null);
+    }
+
+    /**
+     * Egreso del finiquito anterior de un reincorporado, o null si no hay. El periodo nuevo empieza en
+     * {@code ingreso}, asi que tiene que ser posterior: si no, se le pagaria otra vez lo ya liquidado.
+     */
+    private LocalDate corteDelPeriodo(Long funcionarioId, LocalDate ingreso) {
+        LocalDate corte = repository.ultimoEgresoLiquidado(funcionarioId);
+        if (corte != null && (ingreso == null || !ingreso.isAfter(corte))) {
+            throw new GraphQLException("El funcionario ya tiene un finiquito hasta el "
+                    + corte.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                    + ". Si se reincorporo, actualiza la fecha de ingreso en su legajo.");
+        }
+        return corte;
+    }
+
+    /** true si el funcionario se reincorporo despues de este finiquito. */
+    static boolean esDePeriodoAnterior(LiquidacionFinal lf, Funcionario f) {
+        return lf.getFechaEgreso() != null && f.getFechaIngreso() != null
+                && lf.getFechaEgreso().isBefore(f.getFechaIngreso().toLocalDate());
+    }
+
+    /** El egreso cargado en el legajo, salvo que sea de antes de su ingreso (reincorporado): entonces hoy. */
+    private static LocalDate egresoPorDefecto(Funcionario f) {
+        return f.getFechaEgreso() != null && !egresoVencido(f) ? f.getFechaEgreso().toLocalDate() : LocalDate.now();
+    }
+
+    private static boolean egresoVencido(Funcionario f) {
+        return f.getFechaIngreso() != null
+                && f.getFechaEgreso().toLocalDate().isBefore(f.getFechaIngreso().toLocalDate());
+    }
+
+    /** Baja definitiva al pagar. Pagar tarde el finiquito de un periodo anterior no da de baja al reincorporado. */
+    private void darDeBaja(LiquidacionFinal lf) {
+        Funcionario f = lf.getFuncionario();
+        if (f == null || esDePeriodoAnterior(lf, f)) return;
+        f.setActivo(false);
+        if (lf.getFechaEgreso() != null && (f.getFechaEgreso() == null || egresoVencido(f)))
+            f.setFechaEgreso(lf.getFechaEgreso().atStartOfDay());
+        funcionarioService.save(f);
+    }
+
+    /** Dias del mes de egreso, desde el ingreso si fue ese mismo mes. */
+    private static int diasTrabajadosDelMes(LocalDate ingreso, LocalDate egreso) {
+        boolean mismoMes = ingreso != null && !ingreso.isAfter(egreso) && YearMonth.from(ingreso).equals(YearMonth.from(egreso));
+        return mismoMes ? egreso.getDayOfMonth() - ingreso.getDayOfMonth() + 1 : egreso.getDayOfMonth();
     }
 
     /**
@@ -369,7 +418,7 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
      * desde el diálogo. Se agregan como ítems DESCUENTO editables; el total los resta
      * vía recalcularTotal().
      */
-    private void agregarDescuentosAutomaticos(MonedaItemRrhh m, LiquidacionFinal lf, Funcionario f, BigDecimal ipsBase, LocalDate egreso,
+    private void agregarDescuentosAutomaticos(MonedaItemRrhh m, LiquidacionFinal lf, Funcionario f, BigDecimal ipsBase, LocalDate ingreso, LocalDate egreso,
                                               boolean descontarIps, boolean cobrarVales, boolean cobrarConvenios,
                                               boolean cobrarPrestamos, boolean descontarPenalizaciones) {
         Long fid = f.getId();
@@ -427,6 +476,8 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
         // Penalizaciones no anuladas del mes de egreso.
         if (descontarPenalizaciones && egreso != null) {
             LocalDate inicioMes = egreso.withDayOfMonth(1);
+            // Reingreso en el mismo mes: las anteriores ya las desconto el finiquito anterior.
+            if (ingreso != null && ingreso.isAfter(inicioMes)) inicioMes = ingreso;
             BigDecimal totalPenal = BigDecimal.ZERO;
             for (Penalizacion p : penalizacionRepository.findByFuncionarioIdAndFechaBetweenAndAnuladaFalse(fid, inicioMes, egreso)) {
                 // Las amonestaciones no son plata: se registran y se cuentan, no se descuentan.
@@ -655,9 +706,11 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
         return f.getSueldo() != null ? f.getSueldo() : BigDecimal.ZERO;
     }
 
-    private int calcularDiasVacacionesNoGozadas(Long funcionarioId) {
+    private int calcularDiasVacacionesNoGozadas(Long funcionarioId, LocalDate corte, LocalDate ingreso) {
         int dias = 0;
         for (Vacacion v : vacacionRepository.findByFuncionarioIdAndPrescritaFalse(funcionarioId)) {
+            // Con corte, las filas de antes del reingreso ya las pago el finiquito anterior.
+            if (corte != null && !VacacionService.esDelPeriodo(v, ingreso)) continue;
             int gen = v.getDiasGenerados() != null ? v.getDiasGenerados() : 0;
             int goz = v.getDiasGozados() != null ? v.getDiasGozados() : 0;
             dias += Math.max(0, gen - goz);
@@ -671,11 +724,17 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
      * <p>Sale del mismo {@link BaseRemunerativaService} que el aguinaldo anual. Antes cada
      * uno tenia su propia copia de la formula y el aguinaldo anual usaba otra: el mismo
      * funcionario cobraba distinto segun si se quedaba o si se iba.</p>
+     *
+     * <p>Con {@code corte} (reincorporado) cuentan los meses posteriores: los otros los pago el finiquito
+     * anterior. El mes del corte entra solo si reingreso ese mismo mes: su liquidacion es del periodo nuevo.</p>
      */
-    private BigDecimal calcularAguinaldoProporcional(Funcionario f, LocalDate egreso) {
+    private BigDecimal calcularAguinaldoProporcional(Funcionario f, LocalDate egreso, LocalDate corte, LocalDate ingreso) {
         int anio = egreso.getYear();
+        YearMonth desde = corte == null ? null
+                : YearMonth.from(ingreso).equals(YearMonth.from(corte)) ? YearMonth.from(corte)
+                : YearMonth.from(corte).plusMonths(1);
         com.franco.dev.service.rrhh.builder.BaseRemunerativa.Resultado base =
-                baseRemunerativaService.percibidoAnual(f.getId(), anio);
+                baseRemunerativaService.percibidoAnual(f.getId(), anio, desde);
         BigDecimal proporcional;
         if (!base.vacio()) {
             proporcional = com.franco.dev.service.rrhh.builder.BaseRemunerativa.aguinaldo(base.total);
@@ -683,8 +742,8 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
             // fallback: sueldo × meses trabajados en el año / 12
             BigDecimal sueldo = f.getSueldo() != null ? f.getSueldo() : BigDecimal.ZERO;
             int mesesTrabajados = egreso.getMonthValue();
-            if (f.getFechaIngreso() != null && f.getFechaIngreso().getYear() == anio) {
-                mesesTrabajados = egreso.getMonthValue() - f.getFechaIngreso().getMonthValue() + 1;
+            if (ingreso != null && ingreso.getYear() == anio) {
+                mesesTrabajados = egreso.getMonthValue() - ingreso.getMonthValue() + 1;
             }
             mesesTrabajados = Math.max(0, mesesTrabajados);
             proporcional = sueldo.multiply(new BigDecimal(mesesTrabajados)).divide(new BigDecimal("12"), 0, RoundingMode.HALF_UP);
@@ -694,6 +753,7 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
         // en el finiquito. Si ya se pago igual o mas que el proporcional, no queda saldo.
         BigDecimal yaPagado = aguinaldoRepository.findByFuncionarioIdAndAnio(f.getId(), anio)
                 .filter(a -> a.getEstado() == com.franco.dev.domain.rrhh.enums.AguinaldoEstado.PAGADO)
+                .filter(a -> corte == null || a.getFechaPago() == null || a.getFechaPago().isAfter(corte))
                 .map(a -> a.getMontoCalculado() != null ? a.getMontoCalculado() : BigDecimal.ZERO)
                 .orElse(BigDecimal.ZERO);
         return proporcional.subtract(yaPagado).max(BigDecimal.ZERO);
@@ -779,13 +839,7 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
         // resulto write-only (nadie la lee) y mezclaba criterios de signo. Ver issue #159.
 
         // egreso definitivo
-        Funcionario f = lf.getFuncionario();
-        if (f != null) {
-            f.setActivo(false);
-            if (f.getFechaEgreso() == null && lf.getFechaEgreso() != null)
-                f.setFechaEgreso(lf.getFechaEgreso().atStartOfDay());
-            funcionarioService.save(f);
-        }
+        darDeBaja(lf);
 
         // Saldar las obligaciones descontadas (vales DESCONTADO, cuotas PAGADA).
         aplicarEfectosCruzados(lf, true);
@@ -887,13 +941,7 @@ public class LiquidacionFinalService extends CrudService<LiquidacionFinal, Liqui
                 }
             }
             lf.setFechaPago(LocalDateTime.now());
-            Funcionario f = lf.getFuncionario();
-            if (f != null) {
-                f.setActivo(false);
-                if (f.getFechaEgreso() == null && lf.getFechaEgreso() != null)
-                    f.setFechaEgreso(lf.getFechaEgreso().atStartOfDay());
-                funcionarioService.save(f);
-            }
+            darDeBaja(lf);
         } else if (sp.getMontoPagado() == null || sp.getMontoPagado().signum() <= 0) {
             // Solo se sueltan los links cuando NO queda plata aplicada. Si la obligacion quedo
             // PARCIAL (se pago en dos eventos y se anulo uno solo), parte del dinero sigue

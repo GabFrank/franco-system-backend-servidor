@@ -102,6 +102,19 @@ class FuncionarioServiceCascadaEstadoTest {
     }
 
     @Test
+    void unActivoNoConservaElEgresoAnterior() {
+        when(repository.findActivoById(1L)).thenReturn(false);
+        Funcionario f = funcionario(true);
+        f.setFechaEgreso(java.time.LocalDateTime.of(2026, 11, 14, 0, 0));
+        f.setMotivoEgreso("RENUNCIA");
+
+        Funcionario guardado = service.save(f);
+
+        assertEquals(null, guardado.getFechaEgreso());
+        assertEquals(null, guardado.getMotivoEgreso());
+    }
+
+    @Test
     void siElEstadoNoCambia_noTocaUsuarioNiCliente() {
         when(repository.findActivoById(1L)).thenReturn(true);
 

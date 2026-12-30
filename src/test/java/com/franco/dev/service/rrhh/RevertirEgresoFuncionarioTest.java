@@ -214,6 +214,20 @@ class RevertirEgresoFuncionarioTest {
         assertTrue(Boolean.TRUE.equals(r.getActivo()));
     }
 
+    /** El finiquito que cobro antes de reincorporarse no es el de este egreso. */
+    @Test
+    void elFiniquitoDeUnPeriodoAnteriorNoBloquea() {
+        LiquidacionFinal anterior = new LiquidacionFinal();
+        anterior.setId(57L);
+        anterior.setEstado(LiquidacionFinalEstado.PAGADA);
+        anterior.setFechaEgreso(java.time.LocalDate.of(2026, 5, 10));
+        funcionario.setFechaIngreso(LocalDateTime.of(2026, 7, 1, 0, 0));
+        when(liquidacionFinalRepository.findByFuncionarioIdOrderByCreadoEnDesc(FUNC_ID))
+                .thenReturn(Collections.singletonList(anterior));
+
+        assertTrue(service.revertirEgreso(FUNC_ID, CREDITO_PREVIO, null).getActivo());
+    }
+
     @Test
     void rechazaSiElFuncionarioNoExiste() {
         when(funcionarioRepository.findById(99L)).thenReturn(Optional.empty());

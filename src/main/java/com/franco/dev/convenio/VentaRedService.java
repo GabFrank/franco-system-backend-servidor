@@ -54,10 +54,13 @@ public class VentaRedService {
     private final BandejaSalidaService bandeja;
     private final ObjectMapper objectMapper;
     private final VentaRedDescuentos descuentos;
+    private final ConvenioFuncionarioReceptor funcionarios;
     private final String rucPropio;
 
     public VentaRedService(JdbcTemplate jdbc, BandejaSalidaService bandeja, ObjectMapper objectMapper,
-                           VentaRedDescuentos descuentos, @Value("${convenio.propio.ruc:}") String rucPropio) {
+                           VentaRedDescuentos descuentos, ConvenioFuncionarioReceptor funcionarios,
+                           @Value("${convenio.propio.ruc:}") String rucPropio) {
+        this.funcionarios = funcionarios;
         this.jdbc = jdbc;
         this.bandeja = bandeja;
         this.objectMapper = objectMapper;
@@ -254,13 +257,16 @@ public class VentaRedService {
         if (descontable != null && otros.add(limite).compareTo(descontable) > 0)
             throw new IllegalArgumentException("La suma de los límites (" + VentaRedHash.monto(otros.add(limite))
                     + ") pasa de lo descontable del sueldo (" + VentaRedHash.monto(descontable) + ")");
-        jdbc.update("insert into convenio.limite_empleadora (funcionario_id, empresa_par_id, limite, usuario_id) values (?, ?, ?, ?)"
+        // La versión sale de la base con la fila ya bloqueada: dos cambios seguidos quedan siempre en orden.
+        Long version = jdbc.queryForObject("insert into convenio.limite_empleadora (funcionario_id, empresa_par_id, limite, usuario_id) values (?, ?, ?, ?)"
                 + " on conflict (funcionario_id, empresa_par_id) do update set limite = excluded.limite, usuario_id = excluded.usuario_id,"
-                + " actualizado_en = now()", funcionarioId, par, limite, usuarioId);
+                + " actualizado_en = now() returning cast(extract(epoch from clock_timestamp()) * 1000000 as bigint)",
+                Long.class, funcionarioId, par, limite, usuarioId);
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("idRemotoFuncionario", String.valueOf(funcionarioId));
         m.put("limite", VentaRedHash.monto(limite.setScale(0, java.math.RoundingMode.DOWN)));
         m.put("vigenteDesde", java.time.LocalDate.now(VentaRedHash.ZONA).toString());
+        m.put("version", version);
         bandeja.encolar(par, LIMITE_ASIGNADO, m);
     }
 
@@ -393,13 +399,8 @@ public class VentaRedService {
 
     private void recibirLimite(Long par, JsonNode p) {
         BigDecimal limite = new BigDecimal(texto(p, "limite"));
-        List<Map<String, Object>> l = jdbc.queryForList("select id, cliente_id from convenio.vinculo where empresa_par_id = ? and id_remoto = ?"
-                + " for update", par, texto(p, "idRemotoFuncionario"));
-        if (l.isEmpty()) throw new IllegalStateException("Vínculo " + texto(p, "idRemotoFuncionario") + " todavía no recibido: se reintenta");
-        jdbc.update("update convenio.vinculo set limite_asignado = ?, limite_vigente_desde = cast(? as date) where id = ?",
-                limite, texto(p, "vigenteDesde"), l.get(0).get("id"));
-        if (l.get(0).get("cliente_id") != null)
-            jdbc.update("update personas.cliente set credito = ? where id = ?", limite.doubleValue(), l.get(0).get("cliente_id"));
+        if (limite.signum() < 0) throw new ConvenioErrorPermanente("Límite no válido");
+        funcionarios.recibirLimite(par, texto(p, "idRemotoFuncionario"), limite, texto(p, "vigenteDesde"), p.path("version").asLong(0));
     }
 
     private void recibirDescuento(Long par, JsonNode p) {

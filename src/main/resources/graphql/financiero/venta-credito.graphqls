@@ -65,9 +65,31 @@ type ConvenioRemoto {
     utilizado: Float
 }
 
+"Compra a credito que otra empresa de la red le mando a la empleadora: lo que falta descontar."
+type ConvenioRedCompra {
+    id: ID
+    fecha: String
+    numeroComprobante: String
+    monto: Float
+    montoOriginal: Float
+    estado: String
+    periodo: String
+    fueraTermino: Boolean
+    detalle: String
+}
+
+"Compras abiertas en una empresa de la red; total > compras.size si se corto en el tope (100)."
+type ConvenioRedCompras {
+    empresa: String
+    total: Int
+    compras: [ConvenioRedCompra]
+}
+
 extend type Query {
     # Credito por convenio de la persona en sesion en el central de la otra empresa (bodega <-> farmacia).
     convenioOtraEmpresa: ConvenioRemoto
+    convenioRedMisCreditos: [ConvenioRemoto]
+    convenioRedMisCompras: [ConvenioRedCompras]
     ventaCredito(id:ID!, sucId:ID!):VentaCredito
     ventaCreditos(page:Int = 0, size:Int = 10):[VentaCredito]!
     countVentaCredito: Int

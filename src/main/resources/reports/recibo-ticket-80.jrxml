@@ -6,6 +6,10 @@
 	<parameter name="documento" class="java.lang.String"/>
 	<parameter name="fecha" class="java.lang.String"/>
 	<parameter name="clausula" class="java.lang.String"/>
+	<!-- Moneda del total. Quien no lo manda imprime en guaranies, como siempre (#836). -->
+	<parameter name="simbolo" class="java.lang.String">
+		<defaultValueExpression><![CDATA["Gs."]]></defaultValueExpression>
+	</parameter>
 	<parameter name="total" class="java.lang.String"/>
 	<parameter name="totalEnLetras" class="java.lang.String"/>
 	<parameter name="observacion" class="java.lang.String"/>
@@ -89,15 +93,17 @@
 				<textElement><font fontName="SansSerif" size="10" isBold="true"/></textElement>
 				<text><![CDATA[TOTAL]]></text>
 			</staticText>
-			<textField>
+			<textField isStretchWithOverflow="true">
 				<reportElement x="90" y="5" width="125" height="14"/>
 				<textElement textAlignment="Right"><font fontName="SansSerif" size="10" isBold="true"/></textElement>
-				<textFieldExpression><![CDATA["Gs. " + ($P{total} != null ? $P{total} : "")]]></textFieldExpression>
+				<textFieldExpression><![CDATA[$P{simbolo} + " " + ($P{total} != null ? $P{total} : "")]]></textFieldExpression>
 			</textField>
+			<!-- El renglon vacio del final reserva la linea de mas que puede ocupar el PDF: el fill mide con la fuente
+			     de la JVM y el PDF dibuja con Helvetica; sin el, un importe largo perdia el final de la frase (#836). -->
 			<textField isStretchWithOverflow="true">
 				<reportElement x="0" y="38" width="215" height="30" positionType="Float"/>
 				<textElement textAlignment="Justified"><font fontName="SansSerif" size="8"/></textElement>
-				<textFieldExpression><![CDATA[($P{clausula} != null ? $P{clausula} : "") + " la suma de " + ($P{totalEnLetras} != null ? $P{totalEnLetras} : "") + " (Gs. " + ($P{total} != null ? $P{total} : "") + ")."]]></textFieldExpression>
+				<textFieldExpression><![CDATA[($P{clausula} != null ? $P{clausula} : "") + " la suma de " + ($P{totalEnLetras} != null ? $P{totalEnLetras} : "") + " (" + $P{simbolo} + " " + ($P{total} != null ? $P{total} : "") + ").\n "]]></textFieldExpression>
 			</textField>
 			<line>
 				<reportElement x="45" y="111" width="125" height="1" positionType="Float"/>

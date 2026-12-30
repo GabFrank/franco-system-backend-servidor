@@ -100,6 +100,14 @@ public class ConvenioFuncionarioGraphQL implements GraphQLQueryResolver, GraphQL
 
     // ---- acreedora ----
 
+    /** Para la empleadora (lista blanca): crédito actual acá de sus propios funcionarios (#830). */
+    @ConvenioPar
+    public List<Map<String, Object>> convenioCreditoFuncionarios(List<String> idsRemotos) {
+        ConvenioParAuthentication par = ConvenioParAuthentication.actual();
+        if (idsRemotos.size() > 2000) throw new GraphQLException("Demasiados ids (máximo 2000)");
+        return receptor.creditosParaPar(par.getEmpresaParId(), idsRemotos);
+    }
+
     public Boolean convenioEmpresaParGrupo(Long empresaParId, Long grupoConvenioId, String limiteCreditoAlta) {
         exigirAdmin();
         jdbc.update("update convenio.empresa_par set grupo_convenio_id = ?, limite_credito_alta = ? where id = ?",

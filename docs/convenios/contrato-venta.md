@@ -22,12 +22,19 @@ Transporte, bandeja, duplicados (F1), deudas/pagos/compensación (F2) y padrón 
 | RECLAMO_RETIRADO | empleadora | ventaUuid, version, vistoDelPar |
 | RECLAMO_RECHAZADO | vendedora | ventaUuid, version, vistoDelPar, evidencia |
 | NO_DESCONTAR | empleadora | ventaUuid, version, vistoDelPar, motivo |
-| LIMITE_ASIGNADO | empleadora | idRemotoFuncionario, limite, vigenteDesde |
+| LIMITE_ASIGNADO | empleadora | idRemotoFuncionario, limite, vigenteDesde, [version] |
 | DESCUENTO_APLICADO | empleadora | descuentoUuid, ventaUuid, periodo, montoDescontado, remanente, descontadoAlFuncionario, liquidacionRef |
 | DESCUENTO_REVERTIDO | empleadora | descuentoUuid, motivo (BORRADOR_REARMADO, LIQUIDACION_ANULADA) |
 | CIERRE_PERIODO | vendedora | cierreUuid, version, rucVendedora, rucEmpleadora, periodo, total, ventas[ventaUuid, version, estado, monto], ajustes, [cierreAnteriorUuid, saldoAnterior], huella |
 | CIERRE_CONFIRMADO | empleadora | cierreUuid, version, periodo, huella |
 | CIERRE_DESCUADRE | empleadora | cierreUuid, version, periodo, huella, detalle |
+
+## Límite que asigna la empleadora (#830)
+- Manda la empleadora: su límite reemplaza al crédito que el cliente tenía en la vendedora, hacia arriba o hacia abajo, y sobrevive a cualquier recálculo.
+- Con varias empleadoras rige el límite mayor. Al dar de baja el último vínculo vuelve el crédito propio.
+- Un límite que llega para un vínculo que no está ACTIVO se guarda, pero no da crédito.
+- `version` (opcional, crece con cada cambio): la vendedora descarta una menor o igual a la última que aplicó. Sin `version` se aplica siempre.
+- Consulta de la empleadora a la vendedora: `convenioCreditoFuncionarios(idsRemotos)` → `idRemoto, estado, credito`. Si la par no la tiene, la empleadora muestra solo lo que asignó.
 
 ## Estados, período, liquidación, crédito y deuda
 Ver la página Loom (texto completo). Resumen: entra VIGENTE (o PENDIENTE_VINCULO); EN_RECLAMO no se descuenta y pasa al período siguiente;

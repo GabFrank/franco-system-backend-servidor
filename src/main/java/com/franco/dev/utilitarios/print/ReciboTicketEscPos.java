@@ -38,6 +38,14 @@ public final class ReciboTicketEscPos {
     public static String build(String empresa, String titulo, String funcionario, String documento,
                                String fecha, List<Row> filas, String totalGs, String totalEnLetras,
                                String clausula, String observacion, Integer anchoMm) {
+        return build(empresa, titulo, funcionario, documento, fecha, filas, "Gs", totalGs, totalEnLetras,
+                clausula, observacion, anchoMm);
+    }
+
+    /** Igual, con el simbolo de la moneda del total (#836). */
+    public static String build(String empresa, String titulo, String funcionario, String documento,
+                               String fecha, List<Row> filas, String simbolo, String total, String totalEnLetras,
+                               String clausula, String observacion, Integer anchoMm) {
         int cols = (anchoMm != null && anchoMm >= 80) ? 48 : 32;
         try {
             ByteArrayOutputStream baos = new ByteArrayOutputStream();
@@ -64,7 +72,7 @@ public final class ReciboTicketEscPos {
                 }
             }
             esc.writeLF(linea(cols));
-            esc.writeLF(bold, dosColumnas("TOTAL", "Gs " + nz(totalGs), cols));
+            esc.writeLF(bold, dosColumnas("TOTAL", na(nz(simbolo)) + " " + nz(total), cols));
             String obs = textoEnUnaLinea(observacion);
             if (obs != null) {
                 for (String l : wrapAncho(na("Obs.: " + obs), cols, cols)) esc.writeLF(l);

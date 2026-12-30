@@ -57,7 +57,32 @@ type ConvenioReportePeriodoLinea {
     neto: String
 }
 
+# Empleadora: crédito de un funcionario propio en una empresa de la red (#830).
+type ConvenioLimite {
+    empresa_par_id: Int
+    empresa: String
+    funcionario_id: Int
+    nombre: String
+    documento: String
+    # lo que asignó la empleadora; null si nunca asignó
+    limite_asignado: String
+    # el que tiene hoy en la otra empresa; null si no contestó o no está vinculado
+    credito_actual: String
+    # compras de la red todavía no descontadas
+    pendiente: String
+    # ACTIVO, BAJA, A_REVISAR, SUSPENDIDO, SIN_VINCULO; null si la otra empresa no contestó
+    estado_vinculo: String
+    # último envío del límite: PENDIENTE, ENVIANDO, ENVIADO, ERROR; null si nunca se envió
+    envio: String
+}
+
+type ConvenioLimites {
+    aviso: String
+    filas: [ConvenioLimite]
+}
+
 extend type Query {
+    convenioLimites: ConvenioLimites
     convenioVentasRed(rol: String!, empresaParId: ID, estado: String, periodo: String, funcionarioId: ID, limite: Int, offset: Int): [ConvenioVentaRed]
     convenioCierresPeriodo(empresaParId: ID, periodo: String): [ConvenioCierrePeriodo]
     convenioAnexoLiquidacion(liquidacionTipo: String!, liquidacionId: ID!): [ConvenioAnexoLinea]

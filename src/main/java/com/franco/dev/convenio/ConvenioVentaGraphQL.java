@@ -36,10 +36,12 @@ public class ConvenioVentaGraphQL implements GraphQLQueryResolver, GraphQLMutati
     private final CierrePeriodoService cierres;
     private final CierreConfigService configuracion;
     private final JdbcTemplate jdbc;
+    private final LimiteRedService limites;
 
     public ConvenioVentaGraphQL(ConvenioConfig config, TesoreriaSecurityService seguridad, VentaRedService ventas,
                                 VentaRedDescuentos descuentos, CierrePeriodoService cierres, CierreConfigService configuracion,
-                                JdbcTemplate jdbc) {
+                                JdbcTemplate jdbc, LimiteRedService limites) {
+        this.limites = limites;
         this.config = config;
         this.seguridad = seguridad;
         this.ventas = ventas;
@@ -137,6 +139,12 @@ public class ConvenioVentaGraphQL implements GraphQLQueryResolver, GraphQLMutati
     public Map<String, Object> convenioVentaVincular(String uuid, Long funcionarioId) {
         exigir(ROLES_RRHH);
         return salida(capturar(() -> ventas.vincular(uuid, funcionarioId, usuarioId())));
+    }
+
+    /** Crédito de los funcionarios adheridos en cada empresa de la red, para verlo y cambiarlo (#830). */
+    public LimiteRedService.Limites convenioLimites() {
+        exigir(ROLES_LECTURA);
+        return limites.listar();
     }
 
     public Boolean convenioLimiteAsignar(Long empresaParId, Long funcionarioId, String limite, String descontable) {

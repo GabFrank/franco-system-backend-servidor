@@ -29,6 +29,15 @@ public class JornadaMarcacionRules {
     public static final long HORAS_SALIDA_NOCTURNA_OLVIDADA = 16;
     public static final long MINUTOS_JORNADA_AJUSTADA = 8 * 60;
 
+    /**
+     * La mas nueva por dia y hora de entrada. El id no sirve entre sucursales: se numera en cada
+     * una, y la jornada de ayer en una grande le ganaba a la de hoy en una chica.
+     */
+    private static final Comparator<Jornada> MAS_RECIENTE = Comparator
+            .comparing(Jornada::getFecha)
+            .thenComparing(JornadaMarcacionRules::horaDeEntrada, Comparator.nullsFirst(Comparator.naturalOrder()))
+            .thenComparing(Jornada::getId);
+
     private final JornadaService jornadaService;
 
     /**
@@ -171,7 +180,7 @@ public class JornadaMarcacionRules {
         }
 
         List<Jornada> abiertas = jornadas.stream()
-                .filter(this::esJornadaAbiertaSinSalida)
+                .filter(j -> esJornadaAbiertaSinSalida(j) && esJornadaActiva(j, fechaConsulta))
                 .collect(Collectors.toList());
 
         if (!abiertas.isEmpty()) {
@@ -180,15 +189,17 @@ public class JornadaMarcacionRules {
                     .collect(Collectors.toList());
             List<Jornada> candidatas = nocturnas.isEmpty() ? abiertas : nocturnas;
             return candidatas.stream()
-                    .max(Comparator.comparing(Jornada::getId))
+                    .max(MAS_RECIENTE)
                     .orElse(null);
         }
 
         return jornadas.stream()
-                .max(Comparator
-                        .comparing((Jornada j) -> j.getFecha().equals(fechaConsulta))
-                        .thenComparing(Jornada::getId))
+                .max(MAS_RECIENTE)
                 .orElse(null);
+    }
+
+    private static LocalDateTime horaDeEntrada(Jornada jornada) {
+        return jornada.getMarcacionEntrada() != null ? jornada.getMarcacionEntrada().getFechaEntrada() : null;
     }
 
     public EstadoMarcacionUsuario construirEstado(List<Jornada> jornadas, LocalDate fechaConsulta) {
